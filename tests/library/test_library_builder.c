@@ -504,10 +504,12 @@ typedef struct Opened {
     Library library;
 } Opened;
 
-static void build_tracks(const BuilderTrack *tracks, size_t count, Opened *opened)
+static void build_tracks_order(const BuilderTrack *tracks, size_t count, FolderOrder order,
+                               Opened *opened)
 {
     LibraryBuilder builder;
     start(&builder);
+    library_builder_folder_order(&builder, order);
     for (size_t index = 0; index < count; index++) {
         CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &tracks[index]));
     }
@@ -517,6 +519,11 @@ static void build_tracks(const BuilderTrack *tracks, size_t count, Opened *opene
         (MemorySource){.bytes = opened->built.output.bytes, .size = opened->built.length};
     CHECK_EQUAL(LIBRARY_OK, library_open(&opened->library, memory_source(&opened->memory),
                                          opened->built.length));
+}
+
+static void build_tracks(const BuilderTrack *tracks, size_t count, Opened *opened)
+{
+    build_tracks_order(tracks, count, FOLDER_ORDER_AUTO, opened);
 }
 
 static bool album_is(const Opened *opened, uint32_t index, const char *artist, uint16_t tracks)
@@ -760,6 +767,29 @@ static void single_album_folders_follow_track_numbers_before_file_names(void)
     free(opened.built.output.bytes);
 }
 
+static void folder_order_can_choose_names_or_tags_for_the_same_book(void)
+{
+    const BuilderTrack tracks[] = {
+        disc_track("Book/10.mp3", "Ten", "Book", 1, 1),
+        disc_track("Book/2.mp3", "Two", "Book", 1, 2),
+        disc_track("Book/1.mp3", "One", "Book", 2, 1),
+    };
+    const char *const expected[2][3] = {{"1", "2", "10"}, {"10", "2", "1"}};
+    for (int mode = 0; mode < 2; mode++) {
+        Opened opened;
+        build_tracks_order(tracks, 3, mode == 0 ? FOLDER_ORDER_NAMES : FOLDER_ORDER_TAGS, &opened);
+        BrowseQuery root = browse_root_query(BROWSE_FOLDER);
+        BrowseQuery book;
+        CHECK(browse_child(root, folder_named(&opened.library, root, "Book"), &book));
+        for (uint32_t index = 0; index < 3; index++) {
+            char label[32];
+            CHECK(browse_label(&opened.library, book, index, label, sizeof label));
+            CHECK_EQUAL(0, strcmp(expected[mode][index], label));
+        }
+        free(opened.built.output.bytes);
+    }
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -783,6 +813,7 @@ int main(void)
         TEST_CASE(mixed_album_folders_sort_by_numbered_file_name),
         TEST_CASE(single_album_folders_keep_their_discs_together),
         TEST_CASE(single_album_folders_follow_track_numbers_before_file_names),
+        TEST_CASE(folder_order_can_choose_names_or_tags_for_the_same_book),
     };
     int result = test_run_all(cases, TEST_CASE_COUNT(cases));
     free(scratch_of_size(1)->bytes);

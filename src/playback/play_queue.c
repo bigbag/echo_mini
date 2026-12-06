@@ -124,6 +124,10 @@ static bool build_album_queue(PlayQueue *queue)
 
 bool play_queue_build(PlayQueue *queue, const Library *library, PlayQueuePlan plan)
 {
+    if ((plan.source.kind == BROWSE_FOLDER || plan.source.kind == BROWSE_FOLDER_TRACKS) &&
+        plan.shuffle == SHUFFLE_ALBUMS) {
+        plan.shuffle = SHUFFLE_SONGS;
+    }
     *queue = (PlayQueue){.library = library, .plan = plan};
     return shuffles_albums(queue) ? build_album_queue(queue) : build_track_queue(queue);
 }

@@ -108,7 +108,7 @@ static void a_32_byte_version_8_settings_file_loads_and_is_saved_as_version_9(vo
     int writes = fake_hal_write_count();
     CHECK(settings_store_save(&settings));
     CHECK_EQUAL(writes + 1, fake_hal_write_count());
-    CHECK_EQUAL(9, settings.saved[VERSION_FIELD]);
+    CHECK_EQUAL(10, settings.saved[VERSION_FIELD]);
     uint32_t size = 0;
     fake_hal_file_bytes(SETTINGS_STORE_PATH, &size);
     CHECK_EQUAL(SETTINGS_FILE_SIZE, size);

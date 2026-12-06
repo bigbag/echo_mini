@@ -1,6 +1,6 @@
 # Echo Mini Player — EchoPod fork
 
-This working branch adds a File manager, Play mode, Equalizer, System settings and Recent interface to upstream EchoPod `88f9055`. See [the interface notes](docs/terminal-player.md) and [the stabilization notes](docs/stabilization.md) for behavior, Linux builds and remaining hardware checks. Its images are experimental builds, not an upstream EchoPod release.
+This working branch adds a three-item Home carousel (Recent, File manager, Settings), paused last-track startup and configurable folder playback order to upstream EchoPod `88f9055`. See [the current navigation and audiobook guide](docs/home-views-ru.md), [the interface notes](docs/terminal-player.md) and [the stabilization notes](docs/stabilization.md). Its images are experimental builds, not an upstream EchoPod release.
 
 Replacement firmware for the Snowsky (FiiO) Echo Mini 8 GB and 512 MB music players. It has a file browser, recent folder positions, a music library built on the player, album favorites, M3U playlists and an Up Next queue. It isn't made or supported by FiiO.
 

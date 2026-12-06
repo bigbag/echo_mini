@@ -13,7 +13,7 @@ enum {
     CHECKSUM_FIELD = 20,
     OPTIONS_FIELD = 20,
     V8_CHECKSUM_FIELD = 28,
-    OPTIONS_CHECKSUM_FIELD = 44,
+    OPTIONS_CHECKSUM_FIELD = 48,
     V8_OPTION_COUNT = 8,
     NOW_PLAYING_FACE_FIELD = 41,
     NEVER_OPTION = 6
@@ -53,7 +53,7 @@ static void defaults_are_comfortable(void)
     CHECK_EQUAL(30000, settings_screen_timeout_ms(&settings));
     CHECK_EQUAL(GAIN_LOW, settings.gain);
     CHECK_EQUAL(OUTPUT_AUTO, settings.output);
-    CHECK_EQUAL(START_MAIN_MENU, settings.start_screen);
+    CHECK_EQUAL(START_NOW_PLAYING, settings.start_screen);
     CHECK_EQUAL(SHUFFLE_OFF, settings.shuffle);
     CHECK_EQUAL(REPEAT_OFF, settings.repeat);
     CHECK_EQUAL(12, settings.volume);
@@ -105,7 +105,7 @@ static void the_usb_mode_and_dac_volume_are_saved_at_bytes_fifteen_and_sixteen(v
     Settings settings = custom_settings();
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
-    CHECK_EQUAL(9, bytes[VERSION_FIELD]);
+    CHECK_EQUAL(10, bytes[VERSION_FIELD]);
     CHECK_EQUAL(USB_MODE_DAC, bytes[USB_MODE_FIELD]);
     CHECK_EQUAL(37, bytes[DAC_VOLUME_FIELD]);
 }
@@ -228,7 +228,7 @@ static void a_newer_version_is_rejected(void)
     Settings settings = custom_settings();
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
-    bytes[VERSION_FIELD] = 8;
+    bytes[VERSION_FIELD] = 11;
     rewrite_checksum(bytes);
     CHECK(!settings_decode(bytes, sizeof bytes, &settings));
 }
@@ -464,19 +464,19 @@ static void the_animation_speed_scales_animation_times(void)
     CHECK_EQUAL(70u, settings_animation_ms(NULL, 70));
 }
 
-static void a_version_9_file_is_48_bytes_with_the_checksum_at_the_end(void)
+static void a_version_10_file_is_52_bytes_with_the_checksum_at_the_end(void)
 {
     Settings settings = settings_with_every_option_at_its_top();
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
-    CHECK_EQUAL(48, SETTINGS_FILE_SIZE);
-    CHECK_EQUAL(9, bytes[VERSION_FIELD]);
+    CHECK_EQUAL(52, SETTINGS_FILE_SIZE);
+    CHECK_EQUAL(10, bytes[VERSION_FIELD]);
     CHECK_EQUAL(ANIMATION_FASTER, bytes[OPTIONS_FIELD + OPTION_ANIMATION_SPEED]);
     CHECK_EQUAL(1, bytes[OPTIONS_FIELD + OPTION_LISTEN_HISTORY]);
     CHECK_EQUAL(NP_FACE_OPTION_SLOTS - 1, bytes[NOW_PLAYING_FACE_FIELD]);
     uint32_t checksum = hash_update(HASH_START, bytes, OPTIONS_CHECKSUM_FIELD);
-    CHECK_EQUAL(checksum, (uint32_t)bytes[44] | (uint32_t)bytes[45] << 8 |
-                              (uint32_t)bytes[46] << 16 | (uint32_t)bytes[47] << 24);
+    CHECK_EQUAL(checksum, (uint32_t)bytes[48] | (uint32_t)bytes[49] << 8 |
+                              (uint32_t)bytes[50] << 16 | (uint32_t)bytes[51] << 24);
     Settings decoded;
     CHECK(!settings_decode(bytes, SETTINGS_FILE_SIZE - 1, &decoded));
     CHECK(!settings_decode(bytes, SETTINGS_V8_FILE_SIZE, &decoded));
@@ -523,7 +523,27 @@ static void a_version_8_file_keeps_every_value_and_gets_the_new_defaults(void)
     CHECK_EQUAL(0, from_a_longer_file.options[OPTION_LISTEN_HISTORY]);
 }
 
-static void a_version_8_file_is_saved_again_as_version_9(void)
+static void a_version_9_file_keeps_settings_and_defaults_to_file_name_order(void)
+{
+    Settings settings = settings_with_every_option_at_its_top();
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    settings_encode(&settings, bytes);
+    bytes[VERSION_FIELD] = 9;
+    put_checksum(bytes, SETTINGS_V9_FILE_SIZE - 4);
+    Settings decoded;
+    CHECK(settings_decode(bytes, SETTINGS_V9_FILE_SIZE, &decoded));
+    check_same_values(&settings, &decoded);
+    for (int option = 0; option < OPTION_FOLDER_ORDER; option++) {
+        CHECK_EQUAL(settings.options[option], decoded.options[option]);
+    }
+    CHECK_EQUAL(0, decoded.options[OPTION_FOLDER_ORDER]);
+    settings_encode(&decoded, bytes);
+    Settings reloaded;
+    CHECK(settings_decode(bytes, sizeof bytes, &reloaded));
+    CHECK_EQUAL(0, reloaded.options[OPTION_FOLDER_ORDER]);
+}
+
+static void a_version_8_file_is_saved_again_as_version_10(void)
 {
     Settings settings = settings_with_every_option_at_its_top();
     uint8_t bytes[SETTINGS_FILE_SIZE];
@@ -533,7 +553,7 @@ static void a_version_8_file_is_saved_again_as_version_9(void)
     uint8_t again[SETTINGS_FILE_SIZE];
     settings_encode(&decoded, again);
     Settings reloaded;
-    CHECK_EQUAL(9, again[VERSION_FIELD]);
+    CHECK_EQUAL(10, again[VERSION_FIELD]);
     CHECK(settings_decode(again, sizeof again, &reloaded));
     check_same_values(&settings, &reloaded);
     CHECK_EQUAL(ROCKER_MODE_COUNT - 1, reloaded.options[OPTION_ROCKER]);
@@ -554,14 +574,14 @@ static void a_short_or_corrupted_version_8_file_is_rejected(void)
     CHECK(!settings_decode(bytes, SETTINGS_V8_FILE_SIZE, &decoded));
 }
 
-static void the_now_playing_face_is_saved_at_byte_41_in_a_version_9_file(void)
+static void the_now_playing_face_stays_at_byte_41(void)
 {
     CHECK_EQUAL(NOW_PLAYING_FACE_FIELD, OPTIONS_FIELD + OPTION_NOW_PLAYING_FACE);
     Settings settings = custom_settings();
     settings.options[OPTION_NOW_PLAYING_FACE] = NP_FACE_TURNTABLE;
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
-    CHECK_EQUAL(9, bytes[VERSION_FIELD]);
+    CHECK_EQUAL(10, bytes[VERSION_FIELD]);
     CHECK_EQUAL(NP_FACE_TURNTABLE, bytes[NOW_PLAYING_FACE_FIELD]);
     Settings decoded;
     CHECK(settings_decode(bytes, sizeof bytes, &decoded));
@@ -648,12 +668,13 @@ int main(void)
         TEST_CASE(the_new_options_are_saved_and_read_back),
         TEST_CASE(the_new_options_default_to_their_first_choice),
         TEST_CASE(the_animation_speed_scales_animation_times),
-        TEST_CASE(a_version_9_file_is_48_bytes_with_the_checksum_at_the_end),
+        TEST_CASE(a_version_10_file_is_52_bytes_with_the_checksum_at_the_end),
         TEST_CASE(a_file_from_the_internal_storage_switch_still_loads),
         TEST_CASE(a_version_8_file_keeps_every_value_and_gets_the_new_defaults),
-        TEST_CASE(a_version_8_file_is_saved_again_as_version_9),
+        TEST_CASE(a_version_9_file_keeps_settings_and_defaults_to_file_name_order),
+        TEST_CASE(a_version_8_file_is_saved_again_as_version_10),
         TEST_CASE(a_short_or_corrupted_version_8_file_is_rejected),
-        TEST_CASE(the_now_playing_face_is_saved_at_byte_41_in_a_version_9_file),
+        TEST_CASE(the_now_playing_face_stays_at_byte_41),
         TEST_CASE(a_file_with_nothing_in_byte_41_reads_the_standard_face),
         TEST_CASE(a_face_from_a_newer_firmware_is_accepted_up_to_the_eighth_slot),
         TEST_CASE(the_checksum_covers_the_now_playing_face_byte),

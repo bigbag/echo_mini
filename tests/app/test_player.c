@@ -234,6 +234,67 @@ static void seeking_a_resumed_track_moves_where_it_will_start(void)
     CHECK_EQUAL(9000, fake_hal_audio_play_start());
 }
 
+static void seeking_while_paused_survives_a_restart(void)
+{
+    Player *started = playing(1);
+    player_toggle_pause(started);
+    player_flush_save(started);
+    Player resumed;
+    player_init(&resumed, &fixture.library);
+    CHECK(player_restore(&resumed));
+    player_seek(&resumed, 29000);
+    player_flush_save(&resumed);
+    Player restarted;
+    player_init(&restarted, &fixture.library);
+    CHECK(player_restore(&restarted));
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&restarted).state);
+    CHECK_EQUAL(29000, player_status(&restarted).position_ms);
+}
+
+static void folder_playback_advances_and_stops_at_the_folder_end(void)
+{
+    Player *started = fresh_player();
+    CHECK(player_play_path(started, HELLS_BELLS_PATH, 0, SEED));
+    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
+    fake_hal_audio_finish_track();
+    player_update(started, 100);
+    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
+    CHECK(fake_hal_audio_queued_path() == NULL);
+    fake_hal_audio_finish_track();
+    player_update(started, 200);
+    CHECK_EQUAL(PLAYER_IDLE, player_status(started).state);
+}
+
+static void album_shuffle_cannot_leave_a_folder_queue(void)
+{
+    Player *started = fresh_player();
+    player_set_shuffle(started, SHUFFLE_ALBUMS, SEED);
+    CHECK(player_play_path(started, HELLS_BELLS_PATH, 0, SEED));
+    CHECK_EQUAL(2, player_status(started).place.total);
+    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
+    player_set_shuffle(started, SHUFFLE_OFF, SEED);
+    player_set_shuffle(started, SHUFFLE_ALBUMS, SEED);
+    CHECK_EQUAL(2, player_status(started).place.total);
+    fake_hal_audio_finish_track();
+    player_update(started, 100);
+    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
+    CHECK(fake_hal_audio_queued_path() == NULL);
+}
+
+static void selecting_a_file_replaces_pending_tracks_from_another_book(void)
+{
+    Player *started = playing(0);
+    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_play_next(started, HELP));
+    CHECK(player_play_path(started, HELLS_BELLS_PATH, 0, SEED));
+    CHECK_EQUAL(0, started->up_next.count);
+    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
+    CHECK(player_save(started));
+    Player restored;
+    player_init(&restored, &fixture.library);
+    CHECK(player_restore(&restored));
+    CHECK_EQUAL(0, restored.up_next.count);
+}
+
 static void pausing_and_resuming_follow_the_toggle(void)
 {
     Player *started = playing(0);
@@ -689,6 +750,10 @@ int main(void)
         TEST_CASE(skipping_back_from_the_first_track_restarts_it),
         TEST_CASE(seeking_moves_the_playing_track),
         TEST_CASE(seeking_a_resumed_track_moves_where_it_will_start),
+        TEST_CASE(seeking_while_paused_survives_a_restart),
+        TEST_CASE(folder_playback_advances_and_stops_at_the_folder_end),
+        TEST_CASE(album_shuffle_cannot_leave_a_folder_queue),
+        TEST_CASE(selecting_a_file_replaces_pending_tracks_from_another_book),
         TEST_CASE(pausing_and_resuming_follow_the_toggle),
         TEST_CASE(an_unplayable_track_is_skipped),
         TEST_CASE(a_chosen_track_that_cannot_open_is_skipped),

@@ -15,6 +15,7 @@
 #include "screens/date_time_screen.h"
 #include "screens/equalizer_screen.h"
 #include "screens/file_manager_screen.h"
+#include "screens/home_screen.h"
 #include "screens/now_playing_screen.h"
 #include "screens/recent_screen.h"
 #include "screens/test_pattern_screen.h"
@@ -26,7 +27,6 @@
 #include "ui/toast.h"
 
 enum {
-    HOME_ITEM_COUNT = 8,
     SHELF_COUNT = 2,
     MUSIC_ITEM_COUNT = 8,
     DIAGNOSTICS_ITEM_COUNT = 23,
@@ -59,6 +59,7 @@ typedef struct BrowseEntry {
 
 typedef struct AppScreens {
     MenuScreen home;
+    MenuScene home_scene;
     MenuScreen music;
     SettingsScreens settings;
     MenuScreen diagnostics;
@@ -68,7 +69,6 @@ typedef struct AppScreens {
     UpNextScreen up_next;
     FileManagerScreen files;
     RecentScreen recent;
-    MenuScreen play_mode;
     BrowseEntry browse_entries[MUSIC_ITEM_COUNT];
     BrowseEntry shelf_entries[SHELF_COUNT];
     TestPatternScreen test_pattern;

@@ -251,7 +251,7 @@ static void run_passes(const LibraryScanEntry *entry, const ScanJob *job, Rescan
     (void)hal_file_write(RESCAN_TIMES_PATH, spent, sizeof spent);
 }
 
-RescanOutcome library_rescan_run(RescanProgress progress)
+RescanOutcome library_rescan_run(RescanProgress progress, FolderOrder folder_order)
 {
     static RescanFiles files;
     RescanOutcome outcome = {.result = SCAN_NO_MUSIC_ROOT, .cover_result = SCAN_OK};
@@ -295,6 +295,7 @@ RescanOutcome library_rescan_run(RescanProgress progress)
         .sink = {write_library, NULL},
         .capacity = capacity,
         .progress = {report, &files},
+        .folder_order = folder_order,
     };
     run_passes(entry, &job, &outcome);
     hal_file_close(&files.scratch);

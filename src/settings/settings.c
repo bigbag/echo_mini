@@ -5,7 +5,7 @@
 #include "core/hash.h"
 
 enum {
-    VERSION = 9,
+    VERSION = 10,
     FIRST_VERSION = 1,
     AUTO_OFF_VERSION = 2,
     USB_MODE_VERSION = 3,
@@ -15,6 +15,7 @@ enum {
     DAC_VERSION = 7,
     OPTIONS_VERSION = 8,
     WIDE_VERSION = 9,
+    FOLDER_ORDER_VERSION = 10,
     FILTER_SHIFT = 5,
     BALANCE_MASK = 0x1F,
     MAGIC_SIZE = 4,
@@ -37,6 +38,8 @@ enum {
     OPTIONS_FIELD = 20,
     V8_OPTION_COUNT = 8,
     V8_CHECKSUM_FIELD = OPTIONS_FIELD + V8_OPTION_COUNT,
+    V9_OPTION_COUNT = 24,
+    V9_CHECKSUM_FIELD = SETTINGS_V9_FILE_SIZE - 4,
     CHECKSUM_FIELD = SETTINGS_FILE_SIZE - 4,
     DEFAULT_BRIGHTNESS = 7,
     DEFAULT_TIMEOUT_OPTION = 2,
@@ -76,7 +79,8 @@ static const uint8_t OPTION_COUNTS[SETTINGS_OPTION_COUNT] = {
     [OPTION_POWER_ON] = 2,
     [OPTION_NOW_PLAYING_FACE] = NP_FACE_OPTION_SLOTS,
     [OPTION_REPLAY_GAIN] = REPLAY_GAIN_COUNT,
-    [OPTION_PLAY_MODE_ICONS] = 2};
+    [OPTION_PLAY_MODE_ICONS] = 2,
+    [OPTION_FOLDER_ORDER] = 2};
 
 _Static_assert(OPTIONS_FIELD + SETTINGS_OPTION_COUNT <= CHECKSUM_FIELD,
                "the options must fit the file");
@@ -89,7 +93,7 @@ Settings settings_defaults(void)
         .screen_timeout = DEFAULT_TIMEOUT_OPTION,
         .gain = GAIN_LOW,
         .output = OUTPUT_AUTO,
-        .start_screen = START_MAIN_MENU,
+        .start_screen = START_NOW_PLAYING,
         .shuffle = SHUFFLE_OFF,
         .repeat = REPEAT_OFF,
         .volume = DEFAULT_VOLUME,
@@ -142,16 +146,18 @@ uint8_t settings_option_count(SettingOption option)
 
 static int checksum_field_of(uint8_t version)
 {
-    return version < OPTIONS_VERSION ? OLD_CHECKSUM_FIELD
-           : version < WIDE_VERSION  ? V8_CHECKSUM_FIELD
-                                     : CHECKSUM_FIELD;
+    return version < OPTIONS_VERSION        ? OLD_CHECKSUM_FIELD
+           : version < WIDE_VERSION         ? V8_CHECKSUM_FIELD
+           : version < FOLDER_ORDER_VERSION ? V9_CHECKSUM_FIELD
+                                            : CHECKSUM_FIELD;
 }
 
 static int option_count_of(uint8_t version)
 {
-    return version < OPTIONS_VERSION ? 0
-           : version < WIDE_VERSION  ? V8_OPTION_COUNT
-                                     : SETTINGS_OPTION_COUNT;
+    return version < OPTIONS_VERSION        ? 0
+           : version < WIDE_VERSION         ? V8_OPTION_COUNT
+           : version < FOLDER_ORDER_VERSION ? V9_OPTION_COUNT
+                                            : SETTINGS_OPTION_COUNT;
 }
 
 static uint32_t checksum_of(const uint8_t *bytes)

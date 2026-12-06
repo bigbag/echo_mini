@@ -197,6 +197,7 @@ typedef struct BuilderState {
     ScanTime *scan;
     Prepared *prepared;
     bool prepare_done;
+    FolderOrder folder_order;
     BuilderResult prepare_result;
 } BuilderState;
 

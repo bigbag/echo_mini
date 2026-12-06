@@ -510,7 +510,7 @@ def build_groups(index, albums, album_tracks, membership, order):
     return groups
 
 
-def build_folders(tracks):
+def build_folders(tracks, folder_order="auto"):
     tree = {"children": {}, "tracks": []}
     for position, track in enumerate(tracks):
         node = tree
@@ -518,22 +518,23 @@ def build_folders(tracks):
             node = node["children"].setdefault(part, {"children": {}, "tracks": []})
         node["tracks"].append(position)
     folders = []
-    add_folder(folders, tree, "", NONE, tracks)
+    add_folder(folders, tree, "", NONE, tracks, folder_order)
     return folders
 
 
-def add_folder(folders, node, name, parent, tracks):
+def add_folder(folders, node, name, parent, tracks, folder_order):
     position = len(folders)
     folder = Folder(name, parent)
     folders.append(folder)
     for child_name in sorted(node["children"], key=lambda child: (sort_key(child), child)):
         folder.subfolders.append(add_folder(folders, node["children"][child_name], child_name,
-                                            position, tracks))
+                                            position, tracks, folder_order))
     same_album = len({album_key(tracks[index]) for index in node["tracks"]}) <= 1
+    tags = folder_order == "tags" or (folder_order == "auto" and same_album)
     folder.tracks = sorted(
         node["tracks"],
-        key=lambda index: (tracks[index].disc if same_album else 0,
-                           tracks[index].number if same_album else 0,
+        key=lambda index: (tracks[index].disc if tags else 0,
+                           tracks[index].number if tags else 0,
                            natural_sort_key(PurePosixPath(tracks[index].path).name)))
     return position
 
@@ -586,7 +587,7 @@ def guess_album_artists(track_infos):
     return guessed
 
 
-def build_library(track_infos, raw_playlists=()):
+def build_library(track_infos, raw_playlists=(), folder_order="auto"):
     track_infos = guess_album_artists(track_infos)
     album_artists = name_index(track_infos, lambda track: track.album_artist)
     artists = name_index(track_infos, lambda track: track.artist)
@@ -595,7 +596,7 @@ def build_library(track_infos, raw_playlists=()):
     albums = [album for album, _ in album_pairs]
     album_tracks = [members for _, members in album_pairs]
     tracks, track_albums = order_tracks(album_pairs)
-    folders = build_folders(tracks)
+    folders = build_folders(tracks, folder_order)
     return LibraryModel(
         tracks=tracks,
         track_albums=track_albums,
@@ -828,6 +829,8 @@ def scan(root, internal=None, excluded=frozenset()):
 
 def parse_arguments():
     parser = argparse.ArgumentParser(description="Index a music folder into an Echo Mini library")
+    parser.add_argument("--folder-order", choices=("names", "tags", "auto"), default="names",
+                        help="folder playback order; names uses natural numeric sorting")
     parser.add_argument("--music", type=Path, required=True, help="music root (read only)")
     parser.add_argument("--internal", type=Path,
                         help="the player's internal storage, indexed as the folder "
@@ -846,7 +849,7 @@ def main():
     tracks, playlists, failures = scan(arguments.music.resolve(), internal, excluded)
     for failure in failures:
         print(f"skipped {failure}", file=sys.stderr)
-    model = build_library(tracks, playlists)
+    model = build_library(tracks, playlists, arguments.folder_order)
     for playlist in model.playlists:
         if playlist.unresolved:
             print(f"playlist {playlist.name}: {playlist.unresolved} entries not found",

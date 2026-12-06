@@ -33,8 +33,8 @@ static const char *const DISPLAY[] = {"Theme",
                                       "Portrait status bar",
                                       "Clock",
                                       "Shuffle and repeat icons"};
-static const char *const LIBRARY[] = {"Music folders", "Rescan library", "Start screen", "Lyrics",
-                                      "Listen history"};
+static const char *const LIBRARY[] = {"Music folders", "Rescan library", "Start screen",
+                                      "Lyrics",        "Listen history", "Folder order"};
 static const char *const BUTTONS[] = {"Volume buttons", "Swap volume buttons", "Menu button",
                                       "Power on"};
 static const char *const SYSTEM[] = {"Language", "Date & time", "Auto off", "USB mode",
@@ -76,7 +76,9 @@ static void the_top_level_lists_the_quick_settings_then_the_groups(void)
 {
     Screen *top = start();
     CHECK_EQUAL(0, strcmp("Settings", top->title));
-    CHECK_EQUAL(SETTINGS_TOP_COUNT, screens.menu.config.item_count);
+    CHECK_EQUAL(SETTINGS_MENU_COUNT, screens.menu.config.item_count);
+    CHECK_EQUAL(0, strcmp("Music", screens.items[SETTINGS_TOP_COUNT].label));
+    CHECK_EQUAL(0, strcmp("Diagnostics", screens.items[SETTINGS_TOP_COUNT + 1].label));
     for (int index = 0; index < SETTINGS_TOP_COUNT; index++) {
         CHECK_EQUAL(0, strcmp(TOP[index], screens.items[index].label));
         CHECK(screens.items[index].opens);

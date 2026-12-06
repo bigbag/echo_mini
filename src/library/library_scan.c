@@ -509,6 +509,7 @@ static bool split_memory(ScanState **state, const ScanJob *job)
     (*state)->playlist_count = 0;
     library_builder_init(&(*state)->builder, memory + header + taken, size - header - taken,
                          job->scratch);
+    library_builder_folder_order(&(*state)->builder, job->folder_order);
     return true;
 }
 

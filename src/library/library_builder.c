@@ -125,6 +125,14 @@ static void remember_folder(ScanTime *scan, uint32_t node, uint32_t parent, uint
     }
 }
 
+void library_builder_folder_order(LibraryBuilder *builder, FolderOrder order)
+{
+    BuilderState *state = builder->state;
+    if (state != NULL && !state->prepare_done) {
+        state->folder_order = order;
+    }
+}
+
 void library_builder_init(LibraryBuilder *builder, void *memory, uint32_t size,
                           BuilderScratch scratch)
 {

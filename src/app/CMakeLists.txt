@@ -19,6 +19,7 @@ add_library(echo_app STATIC
     screens/date_time_screen.c
     screens/equalizer_screen.c
     screens/file_manager_screen.c
+    screens/home_screen.c
     screens/recent_screen.c
     screens/folders_screen.c
     screens/font_sample_screen.c

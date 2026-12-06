@@ -25,8 +25,9 @@ typedef enum SettingsGroup {
 } SettingsGroup;
 
 enum {
-    SETTINGS_CHOICE_COUNT = 35,
+    SETTINGS_CHOICE_COUNT = 36,
     SETTINGS_TOP_COUNT = 5 + SETTINGS_GROUP_COUNT,
+    SETTINGS_MENU_COUNT = SETTINGS_TOP_COUNT + 2,
     SETTINGS_GROUP_ROWS_MAX = 11
 };
 
@@ -40,6 +41,8 @@ typedef struct SettingsContext {
     EqualizerScreen *equalizer;
     DateTimeScreen *date_time;
     FoldersScreen *folders;
+    Screen *music;
+    Screen *diagnostics;
     int sleep_option;
 } SettingsContext;
 
@@ -76,7 +79,7 @@ struct SettingsScreens {
     SettingsGroupLink links[SETTINGS_GROUP_COUNT];
     uint8_t selected[SETTINGS_GROUP_COUNT];
     uint8_t shown;
-    MenuItem items[SETTINGS_TOP_COUNT];
+    MenuItem items[SETTINGS_MENU_COUNT];
     MenuItem rows[SETTINGS_GROUP_ROWS_MAX];
 };
 

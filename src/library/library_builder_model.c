@@ -856,8 +856,10 @@ static bool emit_folder_links(BuilderState *state, Prepared *prepared, const uin
         uint32_t mixed = ((uint32_t)mixed_albums[row.folder / MIXED_ALBUM_BITS] >>
                           (row.folder % MIXED_ALBUM_BITS)) &
                          1u;
-        if (!put_link_tuple(&tail, phase->new_index[row.folder], KIND_TRACK, mixed ? 0 : row.disc,
-                            mixed ? 0 : row.number, files[track], position)) {
+        bool tags = state->folder_order == FOLDER_ORDER_TAGS ||
+                    (state->folder_order == FOLDER_ORDER_AUTO && mixed == 0);
+        if (!put_link_tuple(&tail, phase->new_index[row.folder], KIND_TRACK, tags ? row.disc : 0,
+                            tags ? row.number : 0, files[track], position)) {
             return false;
         }
     }

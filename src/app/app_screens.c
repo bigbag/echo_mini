@@ -35,6 +35,7 @@ static const int8_t START_ENTRIES[START_SCREEN_COUNT] = {
     [START_GENRES] = 3,
     [START_FOLDERS] = START_HOME_ONLY,
     [START_ALL_SONGS] = 5,
+    [START_VIEWS] = START_HOME_ONLY,
 };
 
 static const MusicEntry MUSIC_ENTRIES[MUSIC_ITEM_COUNT] = {
@@ -47,11 +48,6 @@ static const MusicEntry MUSIC_ENTRIES[MUSIC_ITEM_COUNT] = {
     {STR_MENU_PLAYLISTS, MUSIC_LIBRARY, BROWSE_PLAYLISTS},
     {STR_MENU_FAVORITES, MUSIC_FAVORITES, BROWSE_ALBUMS},
 };
-
-static bool player_has_track(const void *context)
-{
-    return player_status(context).has_track;
-}
 
 MenuItem app_screens_open_item(const char *label, Screen *target)
 {
@@ -139,6 +135,8 @@ static void build_settings(AppScreens *screens, AppScreensContext context)
         .equalizer = &screens->equalizer,
         .date_time = &screens->date_time,
         .folders = &screens->folders,
+        .music = &screens->music.screen,
+        .diagnostics = &screens->diagnostics.screen,
         .sleep_option = 0,
     };
     DateTimeConfig date_time = {.clock = context.clock,
@@ -192,26 +190,13 @@ static void build_home(AppScreens *screens, AppScreensContext context)
                                                         .now_playing = &screens->now_playing.screen,
                                                         .theme = context.theme,
                                                         .toast = context.toast});
-    app_screens_build_menu(&screens->play_mode, "Play mode", screens->settings.items, 2,
-                           context.theme);
-    screens->home_items[0] = app_screens_open_item("File manager", &screens->files.screen);
-    screens->home_items[1] = app_screens_open_item("Play mode", &screens->play_mode.screen);
-    screens->home_items[2] = screens->settings.items[3];
-    screens->home_items[3] =
-        app_screens_open_item("System settings", &screens->settings.menu.screen);
-    screens->home_items[4] = app_screens_open_item("Recent", &screens->recent.screen);
-    screens->home_items[5] =
-        app_screens_open_item(i18n_text(STR_RESCAN_MUSIC_TITLE), &screens->music.screen);
-    screens->home_items[6] =
-        app_screens_open_item(i18n_text(STR_DIAG_TITLE), &screens->diagnostics.screen);
-    screens->home_items[7] =
-        app_screens_open_item(i18n_text(STR_MENU_NOW_PLAYING), &screens->now_playing.screen);
-    screens->home_items[7].shown = player_has_track;
-    screens->home_items[7].shown_context = context.player;
+    screens->home_items[HOME_RECENT] = app_screens_open_item("Recent", &screens->recent.screen);
+    screens->home_items[HOME_FILES] = app_screens_open_item("File manager", &screens->files.screen);
+    screens->home_items[HOME_SETTINGS] =
+        app_screens_open_item(i18n_text(STR_MENU_SETTINGS), &screens->settings.menu.screen);
     screens->music_items[MUSIC_ITEM_COUNT] = shelf_item(screens, context, SPOKEN_AUDIOBOOK);
     screens->music_items[MUSIC_ITEM_COUNT + 1] = shelf_item(screens, context, SPOKEN_PODCAST);
-    app_screens_build_menu(&screens->home, "Echo Mini", screens->home_items, HOME_ITEM_COUNT,
-                           context.theme);
+    home_screen_init(&screens->home, &screens->home_scene, screens->home_items, context.theme);
 }
 
 ECHO_STARTUP_CODE Screen *app_screens_init(AppScreens *screens, AppScreensContext context)
@@ -257,14 +242,36 @@ static int music_path(AppScreens *screens, int entry, Screen **path)
     return path[1] != NULL ? START_PATH_CAPACITY : 1;
 }
 
+static bool resume_file_available(const AppScreens *screens)
+{
+    const NowPlayingConfig *playing = &screens->now_playing.config;
+    PlayerStatus status = player_status(playing->player);
+    LibraryTrack track;
+    char path[PLAYER_PATH_CAPACITY];
+    path[0] = '/';
+    if (!status.has_track || !library_read_track(playing->library, status.track, &track) ||
+        !library_read_string(playing->library, track.path, path + 1, sizeof path - 1)) {
+        return false;
+    }
+    HalFile file;
+    if (!hal_file_open(&file, path)) {
+        return false;
+    }
+    hal_file_close(&file);
+    return true;
+}
+
 int app_screens_start_path(AppScreens *screens, StartScreen start, Screen **path)
 {
     if (start == START_FOLDERS) {
+        list_view_select(&screens->home.list, HOME_FILES, 0);
         path[0] = &screens->files.screen;
         return 1;
     }
-    if (start == START_NOW_PLAYING) {
-        list_view_select(&screens->home.list, 7, 0);
+    if (start == START_NOW_PLAYING || start == START_MAIN_MENU) {
+        if (!resume_file_available(screens)) {
+            return 0;
+        }
         path[0] = &screens->now_playing.screen;
         return 1;
     }

@@ -106,3 +106,4 @@ void player_release_output(Player *player);
 bool player_restore(Player *player);
 PlayerStatus player_status(const Player *player);
 bool player_play_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed);
+bool player_restore_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed);

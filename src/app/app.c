@@ -981,6 +981,11 @@ static void start_playback(void)
     favorites_store_load(&app.favorites, &app.library.library);
     spoken_store_load(&app.spoken, &app.library.library);
     recent_store_load(&app.recent, &app.library.library);
+    if (!player_status(&app.player).has_track && app.recent.count > 0) {
+        const RecentEntry *last = &app.recent.entries[0];
+        (void)player_restore_path(&app.player, last->path, last->position_ms,
+                                  hal_clock_microseconds());
+    }
     player_set_resume(&app.player, spoken_store_resume(&app.spoken));
     cover_cache_open(&app.covers, &app.library.library);
 }
@@ -1003,7 +1008,7 @@ static void open_start_screen(uint32_t now_ms)
     }
 }
 
-static void start_screens(uint32_t now_ms)
+ECHO_STARTUP_CODE static void start_screens(uint32_t now_ms)
 {
     AppScreensContext context = {
         .options = &app.options,
@@ -1212,7 +1217,9 @@ static void run_rescan(void)
     listen_history_close(&app.history, hal_clock_milliseconds());
     app_show_notice(i18n_text(STR_RESCAN_TITLE), i18n_text(STR_RESCAN_STARTING));
     RescanProgress progress = {show_rescan_progress, show_cover_progress};
-    RescanOutcome outcome = library_rescan_run(progress);
+    FolderOrder order = app.settings.settings.options[OPTION_FOLDER_ORDER] == 0 ? FOLDER_ORDER_NAMES
+                                                                                : FOLDER_ORDER_TAGS;
+    RescanOutcome outcome = library_rescan_run(progress, order);
     static char message[MESSAGE_TEXT_CAPACITY];
     const char *text = library_rescan_message(outcome, message, sizeof message);
     if (outcome.result == SCAN_OK) {
@@ -1711,4 +1718,9 @@ void app_forget_clock(void)
 int app_home_selection(void)
 {
     return app.screens.home.list.selected;
+}
+
+int app_settings_selection(void)
+{
+    return app.screens.settings.menu.list.selected;
 }

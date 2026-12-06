@@ -407,6 +407,7 @@ void player_seek(Player *player, uint32_t position_ms)
     } else {
         player->paused_position_ms = position_ms;
     }
+    save_later(player);
 }
 
 void player_change_volume(Player *player, int delta)
@@ -769,8 +770,14 @@ bool player_play_path(Player *player, const char *path, uint32_t position_ms, ui
                 item.index == index) {
                 PlayerListStart start = {
                     .source = folder, .position = position, .seed = seed, .exact = true};
+                UpNext previous = player->up_next;
+                up_next_clear(&player->up_next);
                 if (!player_play_from(player, start)) {
+                    player->up_next = previous;
                     return false;
+                }
+                if (previous.count > 0) {
+                    save_up_next(player);
                 }
                 if (track.duration_ms > 0 && position_ms >= track.duration_ms) {
                     position_ms = 0;
@@ -782,4 +789,17 @@ bool player_play_path(Player *player, const char *path, uint32_t position_ms, ui
         return false;
     }
     return false;
+}
+
+bool player_restore_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed)
+{
+    HalFile file;
+    if (!hal_file_open(&file, path)) {
+        return false;
+    }
+    hal_file_close(&file);
+    player->cueing = true;
+    bool restored = player_play_path(player, path, position_ms, seed);
+    player->cueing = false;
+    return restored;
 }

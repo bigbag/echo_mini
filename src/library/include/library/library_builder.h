@@ -45,8 +45,15 @@ typedef struct LibraryBuilder {
     void *state;
 } LibraryBuilder;
 
+typedef enum FolderOrder {
+    FOLDER_ORDER_AUTO,
+    FOLDER_ORDER_NAMES,
+    FOLDER_ORDER_TAGS
+} FolderOrder;
+
 void library_builder_init(LibraryBuilder *builder, void *memory, uint32_t size,
                           BuilderScratch scratch);
+void library_builder_folder_order(LibraryBuilder *builder, FolderOrder order);
 BuilderResult library_builder_add_track(LibraryBuilder *builder, const BuilderTrack *track);
 BuilderResult library_builder_prepare(LibraryBuilder *builder);
 BuilderResult library_builder_begin_playlist(LibraryBuilder *builder, const char *name,

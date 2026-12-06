@@ -12,3 +12,4 @@ void app_forget_clock(void);
 void app_now_playing_layout(ThemeLayout *out);
 
 int app_home_selection(void);
+int app_settings_selection(void);

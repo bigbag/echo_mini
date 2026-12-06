@@ -49,7 +49,7 @@ ECHO_RESIDENT static const StringId OUTPUT_OPTIONS[OUTPUT_JACK_COUNT] = {
     STR_SETTINGS_AUTO, STR_SETTINGS_JACK_35, STR_SETTINGS_JACK_44};
 ECHO_RESIDENT static const StringId OUTPUT_MESSAGES[OUTPUT_JACK_COUNT] = {
     STR_SETTINGS_OUTPUT_FOLLOWS, STR_SETTINGS_OUTPUT_USING_35, STR_SETTINGS_OUTPUT_USING_44};
-ECHO_RESIDENT static const StringId START_OPTIONS[START_SCREEN_COUNT - 1] = {
+ECHO_RESIDENT static const StringId START_OPTIONS[START_SCREEN_COUNT - 2] = {
     STR_SETTINGS_MAIN_MENU, STR_MENU_NOW_PLAYING, STR_MENU_ALBUMS,        STR_MENU_ARTISTS,
     STR_MENU_FAVORITES,     STR_MENU_PLAYLISTS,   STR_MENU_ALBUM_ARTISTS, STR_MENU_GENRES,
     STR_MENU_FOLDERS,       STR_MENU_ALL_SONGS};
@@ -94,6 +94,8 @@ ECHO_RESIDENT static const StringId THEME_OPTIONS[THEME_COUNT] = {
 ECHO_RESIDENT static const StringId STATUS_BAR_OPTIONS[2] = {STR_SETTINGS_STANDARD,
                                                              STR_SETTINGS_LARGE};
 ECHO_RESIDENT static const StringId POWER_ON_OPTIONS[2] = {STR_SETTINGS_PRESS, STR_SETTINGS_HOLD};
+ECHO_RESIDENT static const StringId FOLDER_ORDER_OPTIONS[2] = {STR_SETTINGS_FILE_NAMES,
+                                                               STR_SETTINGS_DISC_TRACK};
 ECHO_RESIDENT static const StringId USB_MODE_OPTIONS[USB_MODE_COUNT] = {STR_SETTINGS_STORAGE,
                                                                         STR_SETTINGS_DAC};
 ECHO_RESIDENT static const StringId USB_MODE_MESSAGES[USB_MODE_COUNT] = {STR_SETTINGS_USB_DRIVES,
@@ -111,14 +113,16 @@ static Settings *editable_settings(void *context)
     return &settings->store->settings;
 }
 
-static void save(SettingsContext *context)
+static bool save(SettingsContext *context)
 {
     settings_store_capture(context->store, player_status(context->player));
     if (!settings_store_save(context->store)) {
         StringId text =
             hal_storage_card_ready() ? STR_SETTINGS_SAVE_FAILED : STR_SETTINGS_SAVE_NEEDS_CARD;
         toast_show(context->toast, i18n_text(text), hal_clock_milliseconds());
+        return false;
     }
+    return true;
 }
 
 static void apply_and_save(SettingsContext *context)
@@ -291,13 +295,19 @@ static const char *describe_output(int current)
 static int current_start(const void *context)
 {
     int start = (int)settings_of(context)->start_screen;
+    if (start == START_VIEWS) {
+        return 0;
+    }
+    if (start == START_MAIN_MENU) {
+        return START_NOW_PLAYING;
+    }
     return start == START_COVER_FLOW ? START_ALBUMS : start > START_COVER_FLOW ? start - 1 : start;
 }
 
 static void choose_start(void *context, int index)
 {
     editable_settings(context)->start_screen =
-        (StartScreen)(index >= START_COVER_FLOW ? index + 1 : index);
+        index == 0 ? START_VIEWS : (StartScreen)(index >= START_COVER_FLOW ? index + 1 : index);
     save(context);
 }
 
@@ -345,8 +355,8 @@ static void choose_slot(void *context, int index)
     if (entry->choice->slot - 1 == OPTION_USB_PROMPT ||
         entry->choice->slot - 1 == OPTION_REPLAY_GAIN) {
         apply_and_save(settings);
-    } else {
-        save(settings);
+    } else if (save(settings) && entry->choice->slot - 1 == OPTION_FOLDER_ORDER) {
+        toast_show(settings->toast, i18n_text(STR_SETTINGS_ORDER_RESCAN), hal_clock_milliseconds());
     }
 }
 
@@ -375,7 +385,7 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
      choose_balance, NULL, 0},
     {STR_SETTINGS_OUTPUT, OUTPUT_OPTIONS, NULL, OUTPUT_JACK_COUNT, current_output, choose_output,
      describe_output, 0},
-    {STR_SETTINGS_START_SCREEN, START_OPTIONS, NULL, START_SCREEN_COUNT - 1, current_start,
+    {STR_SETTINGS_START_SCREEN, START_OPTIONS, NULL, START_SCREEN_COUNT - 2, current_start,
      choose_start, NULL, 0},
     {STR_SETTINGS_USB_MODE, USB_MODE_OPTIONS, NULL, USB_MODE_COUNT, current_usb_mode,
      choose_usb_mode, NULL, 0},
@@ -403,6 +413,7 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     OPTION_CHOICE(STR_SETTINGS_POWER_ON, POWER_ON_OPTIONS, OPTION_POWER_ON),
     OPTION_CHOICE(STR_SETTINGS_REPLAY_GAIN, REPLAY_GAIN_OPTIONS, OPTION_REPLAY_GAIN),
     OPTION_CHOICE(STR_SETTINGS_PLAY_MODE_ICONS, SWITCH_OPTIONS, OPTION_PLAY_MODE_ICONS),
+    OPTION_CHOICE(STR_SETTINGS_FOLDER_ORDER, FOLDER_ORDER_OPTIONS, OPTION_FOLDER_ORDER),
 };
 
 static int current_theme(const void *context)
@@ -571,6 +582,7 @@ enum {
     CHOICE_POWER_ON,
     CHOICE_REPLAY_GAIN,
     CHOICE_PLAY_MODE_ICONS,
+    CHOICE_FOLDER_ORDER,
     ROW_BLUETOOTH = SETTINGS_CHOICE_COUNT,
     ROW_EQUALIZER,
     ROW_DATE_TIME,
@@ -610,17 +622,17 @@ ECHO_RESIDENT static const uint8_t ROWS[] = {
     CHOICE_ORIENTATION, CHOICE_ANIMATIONS, CHOICE_BATTERY,
     CHOICE_STATUS_BAR,  CHOICE_CLOCK,      CHOICE_PLAY_MODE_ICONS,
     ROW_FOLDERS,        ROW_RESCAN,        CHOICE_START,
-    CHOICE_LYRICS,      CHOICE_HISTORY,    CHOICE_ROCKER,
-    CHOICE_SWAP,        CHOICE_MENU_KEY,   CHOICE_POWER_ON,
-    CHOICE_LANGUAGE,    ROW_DATE_TIME,     CHOICE_AUTO_OFF,
-    CHOICE_USB_MODE,    CHOICE_USB_PROMPT};
+    CHOICE_LYRICS,      CHOICE_HISTORY,    CHOICE_FOLDER_ORDER,
+    CHOICE_ROCKER,      CHOICE_SWAP,       CHOICE_MENU_KEY,
+    CHOICE_POWER_ON,    CHOICE_LANGUAGE,   ROW_DATE_TIME,
+    CHOICE_AUTO_OFF,    CHOICE_USB_MODE,   CHOICE_USB_PROMPT};
 
 enum {
     SOUND_ROWS = 6,
     DISPLAY_FIRST = SETTINGS_TOP_COUNT + SOUND_ROWS,
     DISPLAY_ROWS = 11,
     LIBRARY_FIRST = DISPLAY_FIRST + DISPLAY_ROWS,
-    LIBRARY_ROWS = 5,
+    LIBRARY_ROWS = 6,
     BUTTONS_FIRST = LIBRARY_FIRST + LIBRARY_ROWS,
     BUTTONS_ROWS = 4,
     SYSTEM_FIRST = BUTTONS_FIRST + BUTTONS_ROWS,
@@ -719,9 +731,17 @@ Screen *settings_screens_init(SettingsScreens *screens, SettingsContext context,
         screens->selected[group] = 0;
     }
     fill_rows(screens, screens->items, 0, SETTINGS_TOP_COUNT);
+    screens->items[SETTINGS_TOP_COUNT] = (MenuItem){.label = i18n_text(STR_RESCAN_MUSIC_TITLE),
+                                                    .select = menu_open_screen,
+                                                    .context = context.music,
+                                                    .opens = true};
+    screens->items[SETTINGS_TOP_COUNT + 1] = (MenuItem){.label = i18n_text(STR_DIAG_TITLE),
+                                                        .select = menu_open_screen,
+                                                        .context = context.diagnostics,
+                                                        .opens = true};
     MenuConfig menu = {.title = i18n_text(STR_MENU_SETTINGS),
                        .items = screens->items,
-                       .item_count = SETTINGS_TOP_COUNT,
+                       .item_count = SETTINGS_MENU_COUNT,
                        .theme = theme};
     return menu_screen_init(&screens->menu, menu);
 }

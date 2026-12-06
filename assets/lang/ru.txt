@@ -1,4 +1,8 @@
 STR_ON = Вкл
+STR_SETTINGS_FOLDER_ORDER = Порядок в папке
+STR_SETTINGS_FILE_NAMES = Имена (1, 2, 10)
+STR_SETTINGS_DISC_TRACK = Теги Disc / Track
+STR_SETTINGS_ORDER_RESCAN = Пересканировать
 STR_OFF = Выкл
 STR_MENU_COVER_FLOW = Cover Flow
 STR_MENU_ARTISTS = Исполнители

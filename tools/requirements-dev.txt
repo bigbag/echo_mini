@@ -1,0 +1,4 @@
+-r requirements.txt
+cmake==4.5.1
+ninja==1.13.0
+clang-format==21.1.8

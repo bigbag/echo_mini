@@ -5,7 +5,7 @@ EchoPod is early firmware made by one person and tested on one player. It comes 
 ## Safety
 
 - **Volume:** EchoPod's top volume is close to FiiO's maximum, and sensitive earphones can be very loud. Turn the volume down before you put them in.
-- **Battery:** EchoPod switches off when the battery runs low, but doesn't yet refuse to start on an almost empty battery. If it switches off by itself, charge it before using it again.
+- **Battery:** EchoPod switches off when the battery runs low and refuses battery-only startup below 3400 mV. This branch also postpones firmware installation unless a known measurement no older than two seconds is between 3800 and 4400 mV. USB power does not bypass that check. These update limits are conservative software policy and still need hardware validation.
 - **Bricking:** custom firmware has left Echo Mini players unable to start during development (all were recovered through maskrom). EchoPod's updater writes one firmware slot at a time and reads every chunk back, but a power cut during an install is still a risk: install with the battery charged.
 
 ## Installing

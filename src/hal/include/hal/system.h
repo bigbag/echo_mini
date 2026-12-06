@@ -15,7 +15,7 @@ enum {
     HAL_SAVING_PANEL_SLEEP = 1u << 3,
     HAL_SAVING_AMP_OFF = 1u << 4,
     HAL_SAVINGS_DEFAULT = HAL_SAVING_CORE1_SLEEP | HAL_SAVING_SLOW_CLOCK | HAL_SAVING_PAUSE_OFF |
-        HAL_SAVING_PANEL_SLEEP
+                          HAL_SAVING_PANEL_SLEEP
 };
 
 typedef struct HalPowerInfo {

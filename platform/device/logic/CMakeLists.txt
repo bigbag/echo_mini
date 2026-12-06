@@ -124,6 +124,7 @@ set(ECHO_DEVICE_LOGIC_SOURCES
     usb_audio_sink.c
     usb_device.c
     usb_fallback.c
+    usb_connection.c
     vbus_debounce.c
     wav_source.c
 )
@@ -138,6 +139,7 @@ if(CMAKE_CROSSCOMPILING)
         emmc_layout.c
         exfat.c
         exfat_create.c
+        fat.c
         fat_create.c
         fat_layout.c
         fat_names.c
@@ -145,6 +147,7 @@ if(CMAKE_CROSSCOMPILING)
         fat_reserve.c
         image_crc.c
         image_date.c
+        key_scanner.c
         mp3_probe.c
         msc.c
         np_faces_gate.c
@@ -158,6 +161,7 @@ if(CMAKE_CROSSCOMPILING)
         updater.c
         usb_audio.c
         usb_device.c
+        usb_connection.c
         PROPERTIES COMPILE_OPTIONS -Os
     )
 endif()

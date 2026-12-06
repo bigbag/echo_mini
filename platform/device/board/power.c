@@ -148,7 +148,8 @@ HalBattery hal_power_battery(void)
                                                           usb_power, hal_clock_milliseconds()),
                         .charging = charging,
                         .usb_power = usb_power,
-                        .millivolts = (uint16_t)battery_gauge_recent_millivolts(&gauge)};
+                        .millivolts = (uint16_t)battery_gauge_recent_millivolts(&gauge),
+                        .sample_age_ms = board_battery_sample_age()};
 }
 
 static void drive_low(GpioPin pin)

@@ -7,9 +7,11 @@
 #include "board.h"
 #include "core/i18n.h"
 #include "core/string_builder.h"
+#include "device/battery_gauge.h"
 #include "device/fat.h"
 #include "device/updater.h"
 #include "emmc.h"
+#include "hal/power.h"
 #include "storage_reset.h"
 
 enum {
@@ -173,6 +175,12 @@ static void remember(HalUpdateRecord record)
 
 static void install(const UpdateFile *update, const UpdateStorage *storage, bool stock)
 {
+    HalBattery battery = hal_power_battery();
+    if (!battery_update_allowed(battery.known, battery.millivolts, battery.sample_age_ms)) {
+        app_show_notice("Update postponed", "Charge the player, then reconnect USB to retry");
+        board_wait_for_key();
+        return;
+    }
     install_title = i18n_text(stock ? STR_UPDATE_INSTALLING_FIIO : STR_UPDATE_INSTALLING);
     last_percent = 0;
     show_percent(0);

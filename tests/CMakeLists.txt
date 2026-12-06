@@ -8,7 +8,7 @@ function(echo_add_unit_test)
     if(WIN32)
         target_sources(${TEST_NAME} PRIVATE ${PROJECT_SOURCE_DIR}/cmake/windows_utf8.rc)
     endif()
-    target_link_libraries(${TEST_NAME} PRIVATE echo_check echo_options echo_builtin_themes
+    target_link_libraries(${TEST_NAME} PRIVATE echo_check echo_options echo_builtin_themes $<$<PLATFORM_ID:Linux>:m>
         ${TEST_LIBRARIES})
     target_include_directories(${TEST_NAME} PRIVATE ${TEST_PRIVATE_INCLUDES})
     add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME})
@@ -305,7 +305,7 @@ echo_add_unit_test(NAME test_test_pattern_screen
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 
-foreach(device_test audio_math backlight image_date battery_gauge watchdog panic_text stall_watch bt_module card_write core1_control start_record stack_mark dac_sequence dma_loop flac_accel jack_sense key_ladder key_scanner msc np_faces_gate panel pcf8563 pll sd_card sleep_meter stream_drift tick_clock updater usb_audio usb_audio_sink usb_device usb_fallback wav_source vbus_debounce wheel_decoder)
+foreach(device_test audio_math backlight image_date battery_gauge watchdog panic_text stall_watch bt_module card_write core1_control start_record stack_mark dac_sequence dma_loop flac_accel jack_sense key_ladder key_scanner msc np_faces_gate panel pcf8563 pll sd_card sleep_meter stream_drift tick_clock updater usb_audio usb_audio_sink usb_device usb_fallback usb_connection wav_source vbus_debounce wheel_decoder)
     echo_add_unit_test(NAME test_${device_test}
         SOURCES device/test_${device_test}.c
         LIBRARIES echo_device_logic
@@ -525,7 +525,7 @@ else()
     message(STATUS "arm-none-eabi-gcc not found: the target_audit test is skipped")
 endif()
 
-set(ECHO_TOOLS_PYTHON ${PROJECT_SOURCE_DIR}/.venv/bin/python)
+set(ECHO_TOOLS_PYTHON ${PROJECT_SOURCE_DIR}/.venv/bin/python CACHE FILEPATH "Python with the pinned tool dependencies")
 if(EXISTS ${ECHO_TOOLS_PYTHON})
     add_test(NAME tools_unit_tests
         COMMAND ${ECHO_TOOLS_PYTHON} -m unittest discover -s ${PROJECT_SOURCE_DIR}/tools/tests

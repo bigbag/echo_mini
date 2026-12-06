@@ -9,6 +9,7 @@
 #endif
 #include "device/battery_gauge.h"
 #include "device/sleep_meter.h"
+#include "device/usb_connection.h"
 #include "hal/clock.h"
 #include "hal/power.h"
 #include "hal/system.h"
@@ -20,29 +21,14 @@
 
 enum {
     START_CLOCK_MHZ = 96,
-    HOST_WAIT_MS = 3000,
-    ASK_TIMEOUT_MS = 5000,
     EMPTY_NOTICE_MS = 2000,
-    DARK_PASS_MS = 4,
-    USB_CHOICE_STORAGE = 0,
-    USB_CHOICE_DAC = 1,
-    USB_CHOICE_CHARGE_ONLY = 2,
-    USB_CHOICE_COUNT = 3
+    DARK_PASS_MS = 4
 };
-
-typedef enum UsbState {
-    USB_STATE_UNPLUGGED,
-    USB_STATE_LISTENING,
-    USB_STATE_ASKING,
-    USB_STATE_HANDLED
-} UsbState;
 
 static const StringId USB_CHOICES[USB_CHOICE_COUNT] = {STR_SETTINGS_STORAGE, STR_SETTINGS_DAC,
                                                        STR_USB_CHARGE_ONLY};
 
-static UsbState usb_state;
-static uint32_t listen_started_ms;
-static uint32_t ask_started_ms;
+static UsbConnectionState usb_state;
 static HalUsbMode usb_mode;
 static bool usb_prompt;
 static bool dac_session;
@@ -178,34 +164,13 @@ static void start_listening(void)
         usb_state = USB_STATE_HANDLED;
         return;
     }
-    listen_started_ms = hal_clock_milliseconds();
-    usb_state = USB_STATE_LISTENING;
 }
 
 static void start_asking(void)
 {
     stop_listening();
-    app_choice_show(i18n_text(STR_USB_PROMPT_TITLE), USB_CHOICES, USB_CHOICE_COUNT, saved_choice());
-    ask_started_ms = hal_clock_milliseconds();
-    usb_state = USB_STATE_ASKING;
-}
-
-static void keep_listening(void)
-{
-    if (usb_session_host_seen()) {
-        bool ask = usb_prompt && !resume_storage;
-        resume_storage = false;
-        if (ask) {
-            start_asking();
-        } else {
-            usb_state = USB_STATE_HANDLED;
-            run_session();
-        }
-    } else if (hal_clock_milliseconds() - listen_started_ms >= HOST_WAIT_MS) {
-        resume_storage = false;
-        stop_listening();
-        usb_state = USB_STATE_HANDLED;
-    }
+    app_choice_show(i18n_text(STR_USB_PROMPT_TITLE), USB_CHOICES, USB_CHOICE_COUNT, saved_choice(),
+                    USB_CHOICE_CHARGE_ONLY);
 }
 
 static void start_chosen_session(int choice)
@@ -217,35 +182,41 @@ static void start_chosen_session(int choice)
     }
 }
 
-static void keep_asking(void)
-{
-    int choice = app_choice_step();
-    bool timed_out = hal_clock_milliseconds() - ask_started_ms >= ASK_TIMEOUT_MS;
-    if (choice < 0 && !timed_out) {
-        return;
-    }
-    app_choice_close();
-    usb_state = USB_STATE_HANDLED;
-    start_chosen_session(choice < 0 ? saved_choice() : choice);
-}
-
 static void check_usb(void)
 {
     bool vbus = usb_vbus_present();
+    int choice = vbus && usb_state == USB_STATE_ASKING ? app_choice_step() : -1;
+    vbus = usb_vbus_present();
+    bool host = usb_state == USB_STATE_LISTENING && usb_session_host_seen();
+    UsbConnectionAction action =
+        usb_connection_step(&usb_state, vbus, host, usb_prompt && !resume_storage, choice);
     if (!vbus) {
         resume_storage = false;
-        if (usb_state == USB_STATE_LISTENING) {
-            stop_listening();
-        } else if (usb_state == USB_STATE_ASKING) {
-            app_choice_close();
-        }
-        usb_state = USB_STATE_UNPLUGGED;
-    } else if (usb_state == USB_STATE_UNPLUGGED) {
+    }
+    switch (action) {
+    case USB_CONNECTION_LISTEN:
         start_listening();
-    } else if (usb_state == USB_STATE_LISTENING) {
-        keep_listening();
-    } else if (usb_state == USB_STATE_ASKING) {
-        keep_asking();
+        break;
+    case USB_CONNECTION_PROMPT:
+        resume_storage = false;
+        start_asking();
+        break;
+    case USB_CONNECTION_RUN_DEFAULT:
+        resume_storage = false;
+        run_session();
+        break;
+    case USB_CONNECTION_RUN_CHOICE:
+        app_choice_close();
+        start_chosen_session(choice);
+        break;
+    case USB_CONNECTION_STOP_LISTENING:
+        stop_listening();
+        break;
+    case USB_CONNECTION_CLOSE_PROMPT:
+        app_choice_close();
+        break;
+    case USB_CONNECTION_NONE:
+        break;
     }
 }
 

@@ -1,6 +1,8 @@
 # EchoPod
 
-Replacement firmware for the Snowsky (FiiO) Echo Mini 8 GB music player. It has an iPod-style Cover Flow browser, a music library built on the player, album favorites, M3U playlists and an Up Next queue. It isn't made or supported by FiiO.
+This working branch stabilizes upstream `88f9055` for an ECHO MINI player interface. See [the stabilization notes](docs/stabilization.md) for changes, Linux build instructions, and remaining hardware checks. Its images are experimental builds, not an upstream EchoPod release.
+
+Replacement firmware for the Snowsky (FiiO) Echo Mini 8 GB and 512 MB music players. It has an iPod-style Cover Flow browser, a music library built on the player, album favorites, M3U playlists and an Up Next queue. It isn't made or supported by FiiO.
 
 <p align="center">
   <a href="https://basilskywalk.github.io/echopod/"><img src="docs/images/theme-editor.gif" alt="The theme editor with the Aurora theme open: its colours change with one click, then Home, then the Capsule, Deck and Millennium themes on Now Playing"></a>

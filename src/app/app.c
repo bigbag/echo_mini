@@ -168,6 +168,7 @@ typedef struct AppState {
     ChoiceScreen prompt;
     ChoiceScreen clock_prompt;
     int prompt_default;
+    int prompt_cancelled;
     int prompt_result;
     FrameDiff frame_diff;
     Fade splash;
@@ -1305,9 +1306,11 @@ static void prompt_choose(void *context, int index)
     state->prompt_result = index;
 }
 
-void app_choice_show(const char *title, const StringId *options, int count, int current)
+void app_choice_show(const char *title, const StringId *options, int count, int current,
+                     int cancelled)
 {
     app.prompt_default = current;
+    app.prompt_cancelled = cancelled;
     app.prompt_result = -1;
     ChoiceConfig config = {.title = title,
                            .options = NULL,
@@ -1319,6 +1322,7 @@ void app_choice_show(const char *title, const StringId *options, int count, int 
                            .theme = current_theme()};
     Screen *screen = choice_screen_init(&app.prompt, config);
     app.now_ms = hal_clock_milliseconds();
+    power_policy_wake(&app.power, app.now_ms);
     screen->enter(screen->context, app.now_ms);
     key_tracker_init(&app.keys, &KEY_CONFIG);
     key_tracker_set_behavior(&app.keys, KEY_PLAY, KEY_BEHAVIOR_PRESS);
@@ -1339,13 +1343,34 @@ static void follow_prompt_keys(uint32_t now_ms)
     KeyEvent event;
     Screen *screen = &app.prompt.screen;
     while (app.prompt_result < 0 && key_tracker_next_event(&app.keys, &event)) {
+        PowerKeyOutcome outcome = power_policy_key(&app.power, event, now_ms);
+        if (outcome.shutdown) {
+            app.prompt_result = app.prompt_cancelled;
+            shut_down(GOODBYE_TEXT, true);
+            continue;
+        }
+        if (outcome.consumed) {
+            continue;
+        }
         ScreenAction action = screen->handle_key(screen->context, event, now_ms);
         bool dismissed =
             action.type == SCREEN_ACTION_POP || action.type == SCREEN_ACTION_POP_TO_ROOT;
         if (dismissed && app.prompt_result < 0) {
-            app.prompt_result = app.prompt_default;
+            app.prompt_result = app.prompt_cancelled;
         }
     }
+}
+
+static void service_playback(uint32_t now_ms)
+{
+    clock_store_step(&app.clock, now_ms);
+    player_update(&app.player, now_ms);
+    bluetooth_link_step(&app.bluetooth, &app.player, now_ms);
+    PlayerStatus status = player_status(&app.player);
+    spoken_store_follow(&app.spoken, status, now_ms);
+    follow_history(&status, now_ms);
+    explain_refusals(now_ms);
+    update_power(now_ms);
 }
 
 int app_choice_step(void)
@@ -1357,10 +1382,21 @@ int app_choice_step(void)
     read_input();
     key_tracker_update(&app.keys, now_ms);
     follow_prompt_keys(now_ms);
+    if (!app.powered_off && !app.charging) {
+        service_playback(now_ms);
+        flush_save();
+    } else if (app.charging) {
+        update_power(now_ms);
+    }
+    if (app.saying_goodbye || app.powered_off) {
+        return app.prompt_cancelled;
+    }
     Screen *screen = &app.prompt.screen;
     screen->update(screen->context, now_ms);
-    render((FrameDrawer){.draw = draw_prompt, .context = screen}, false, STRIP_HEIGHT);
-    light_after_first_frame();
+    if (app.display_on) {
+        render((FrameDrawer){.draw = draw_prompt, .context = screen}, false, STRIP_HEIGHT);
+        light_after_first_frame();
+    }
     return app.prompt_result;
 }
 
@@ -1545,14 +1581,7 @@ void app_step(void)
         finish_shut_down();
     }
     if (!app.powered_off) {
-        clock_store_step(&app.clock, now_ms);
-        player_update(&app.player, now_ms);
-        bluetooth_link_step(&app.bluetooth, &app.player, now_ms);
-        PlayerStatus status = player_status(&app.player);
-        spoken_store_follow(&app.spoken, status, now_ms);
-        follow_history(&status, now_ms);
-        explain_refusals(now_ms);
-        update_power(now_ms);
+        service_playback(now_ms);
     }
     if (app.powered_off) {
         return;

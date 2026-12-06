@@ -271,12 +271,17 @@ static void every_folder_is_closed_after_the_walk(void)
 static void a_card_deeper_than_the_limit_is_incomplete_and_closed(void)
 {
     static char parents[FINGERPRINT_MAX_DEPTH + 2][FINGERPRINT_PATH_CAPACITY];
+    _Static_assert(2 * (FINGERPRINT_MAX_DEPTH + 1) < FINGERPRINT_PATH_CAPACITY,
+                   "the nested test path fits");
     memset(&tree, 0, sizeof tree);
     strcpy(parents[0], "/");
     for (int level = 0; level <= FINGERPRINT_MAX_DEPTH; level++) {
         add(parents[level], "d", true, 0, 1);
-        snprintf(parents[level + 1], FINGERPRINT_PATH_CAPACITY, "%s%sd", parents[level],
-                 level == 0 ? "" : "/");
+        for (int part = 0; part <= level; part++) {
+            parents[level + 1][2 * part] = '/';
+            parents[level + 1][2 * part + 1] = 'd';
+        }
+        parents[level + 1][2 * (level + 1)] = '\0';
     }
     CHECK(!fingerprint().complete);
     CHECK_EQUAL(0, tree.open_dirs);

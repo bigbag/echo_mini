@@ -38,6 +38,8 @@ ECHO_STARTUP_CODE void spoken_store_load(SpokenStore *store, const Library *libr
     store->follow = (SpokenFollow){.known = false, .active = false};
     store->last_state = PLAYER_IDLE;
     store->dirty = false;
+    store->save_failed = false;
+    store->last_save_attempt_ms = 0;
     store->last_put_ms = 0;
     store->last_save_ms = 0;
     if (!read_bookmarks(bytes, &length) || !bookmarks_decode(bytes, length, &store->bookmarks)) {
@@ -49,7 +51,11 @@ static void save(SpokenStore *store, uint32_t now_ms)
 {
     uint8_t bytes[BOOKMARKS_FILE_CAPACITY];
     uint32_t length = bookmarks_encode(&store->bookmarks, bytes);
-    (void)hal_file_write(SPOKEN_STORE_PATH, bytes, length);
+    store->last_save_attempt_ms = now_ms;
+    store->save_failed = !hal_file_write(SPOKEN_STORE_PATH, bytes, length);
+    if (store->save_failed) {
+        return;
+    }
     store->dirty = false;
     store->last_save_ms = now_ms;
 }
@@ -115,7 +121,9 @@ static void save_when_due(SpokenStore *store, PlayerState state, uint32_t now_ms
 {
     bool stopped_playing = state != PLAYER_PLAYING && store->last_state == PLAYER_PLAYING;
     bool due = now_ms - store->last_save_ms >= SPOKEN_SAVE_INTERVAL_MS;
-    if (store->dirty && (stopped_playing || !store->follow.active || due)) {
+    bool retry = now_ms - store->last_save_attempt_ms >= SPOKEN_SAVE_RETRY_MS;
+    bool ready = store->save_failed ? retry : stopped_playing || !store->follow.active || due;
+    if (store->dirty && ready) {
         save(store, now_ms);
     }
 }
@@ -150,7 +158,7 @@ void spoken_store_flush(SpokenStore *store, PlayerStatus status, uint32_t now_ms
     if (store->follow.active) {
         put(store, store->follow.bookmark, now_ms);
     }
-    if (store->dirty) {
+    if (store->dirty && (!store->save_failed || store->last_save_attempt_ms != now_ms)) {
         save(store, now_ms);
     }
 }

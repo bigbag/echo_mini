@@ -65,8 +65,14 @@ int main(int argument_count, char **arguments)
     UpdateFile file = {read_image, (uint32_t)image_size, NULL};
     UpdateStorage storage = {read_blank,   refuse_write,     NULL, 0x2000, 0x2000 + SLOT_SECTORS,
                              SLOT_SECTORS, 2 * SLOT_SECTORS, false};
-    UpdateCheck check = updater_check(&file, &storage);
+    bool valid = true;
+    for (int model = 0; model < 2; model++) {
+        storage.small_model = model != 0;
+        UpdateCheck check = updater_check(&file, &storage);
+        printf("updater check (%s): %s\n", model == 0 ? "8 GB" : "512 MB",
+               check == UPDATE_VALID ? "valid" : "INVALID");
+        valid = valid && check == UPDATE_VALID;
+    }
     free(image);
-    printf("updater check: %s\n", check == UPDATE_VALID ? "valid" : "INVALID");
-    return check == UPDATE_VALID ? 0 : 1;
+    return valid ? 0 : 1;
 }

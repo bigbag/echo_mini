@@ -16,6 +16,7 @@ enum {
     PLAYER_DEFAULT_VOLUME = 12,
     PLAYER_RESTART_THRESHOLD_MS = 3000,
     PLAYER_SAVE_INTERVAL_MS = 15000,
+    PLAYER_SAVE_RETRY_MS = 1000,
     PLAYER_PATH_CAPACITY = 260
 };
 
@@ -68,6 +69,8 @@ typedef struct Player {
     PlayerNextSource next_source;
     uint32_t last_save_ms;
     bool save_pending;
+    bool save_failed;
+    uint32_t last_save_attempt_ms;
     HalAudioJack jack;
     uint32_t refusal_count;
     HalAudioRefusal refusal;

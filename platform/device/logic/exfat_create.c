@@ -18,8 +18,8 @@ enum {
     FLAG_NO_FAT_CHAIN = 0x02,
     MAXIMUM_GROW_SET = 19,
     NAME_UNITS_PER_ENTRY = 15,
-    MAXIMUM_SET_ENTRIES = 2 +
-        (FAT_RESERVE_NAME_LIMIT + NAME_UNITS_PER_ENTRY - 1) / NAME_UNITS_PER_ENTRY,
+    MAXIMUM_SET_ENTRIES =
+        2 + (FAT_RESERVE_NAME_LIMIT + NAME_UNITS_PER_ENTRY - 1) / NAME_UNITS_PER_ENTRY,
     MAXIMUM_DIRECTORY_ENTRIES = 0x100000,
     BITS_PER_BYTE = 8,
     BITS_PER_SECTOR = FAT_SECTOR_SIZE * BITS_PER_BYTE
@@ -76,7 +76,7 @@ static FatReserveResult find_free_run(FatVolume *volume, FatFile *bitmap, uint32
         }
         uint32_t within = bit % BITS_PER_SECTOR;
         uint8_t byte = fat_cached_sector(volume)[within / BITS_PER_BYTE];
-        run = (byte >> (within % BITS_PER_BYTE) & 1u) == 0 ? run + 1 : 0;
+        run = ((uint32_t)byte >> (within % BITS_PER_BYTE) & 1u) == 0 ? run + 1 : 0;
         if (run == needed) {
             *first = bit + 1 - needed + FIRST_CLUSTER;
             return FAT_RESERVE_CREATED;
@@ -274,7 +274,8 @@ static bool bitmap_free(FatVolume *volume, void *context, uint32_t cluster, bool
     }
     uint32_t within = bit % BITS_PER_SECTOR;
     *free =
-        (fat_cached_sector(volume)[within / BITS_PER_BYTE] >> (within % BITS_PER_BYTE) & 1u) == 0;
+        ((uint32_t)fat_cached_sector(volume)[within / BITS_PER_BYTE] >> (within % BITS_PER_BYTE) &
+         1u) == 0;
     return true;
 }
 

@@ -80,11 +80,11 @@ typedef struct CoverState {
     uint32_t decode_size;
 } CoverState;
 
-static uint8_t *take(uint8_t **cursor, uint8_t *end, uint32_t bytes)
+static uint8_t *take(uint8_t **cursor, uint8_t *end, size_t bytes)
 {
     uintptr_t address = (uintptr_t)*cursor;
     uint8_t *start = *cursor + (ALIGNMENT - address % ALIGNMENT) % ALIGNMENT;
-    if (start > end || (uint32_t)(end - start) < bytes) {
+    if (start > end || (size_t)(end - start) < bytes) {
         return NULL;
     }
     *cursor = start + bytes;
@@ -105,7 +105,7 @@ static uint32_t bit_bytes(uint32_t bits)
 
 static bool bit_set(const uint8_t *bits, uint32_t index)
 {
-    return (bits[index / BITS_PER_BYTE] >> (index % BITS_PER_BYTE) & 1u) != 0;
+    return ((uint32_t)bits[index / BITS_PER_BYTE] >> (index % BITS_PER_BYTE) & 1u) != 0;
 }
 
 static void set_bit(uint8_t *bits, uint32_t index)

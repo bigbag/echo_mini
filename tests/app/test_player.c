@@ -434,6 +434,42 @@ static void saving_at_once_clears_the_pending_save(void)
     CHECK_EQUAL(writes, fake_hal_write_count());
 }
 
+static void a_failed_paused_save_retries_without_spinning(void)
+{
+    Player *started = playing(0);
+    player_flush_save(started);
+    fake_hal_audio_set_position(42000);
+    player_toggle_pause(started);
+    fake_hal_fail_writes(1);
+    fake_hal_set_milliseconds(UINT32_MAX - 500);
+    player_flush_save(started);
+    CHECK(started->save_pending);
+    CHECK(started->save_failed);
+    int attempts = fake_hal_write_attempts();
+    fake_hal_set_milliseconds(498);
+    player_flush_save(started);
+    CHECK_EQUAL(attempts, fake_hal_write_attempts());
+    fake_hal_set_milliseconds(499);
+    player_flush_save(started);
+    CHECK_EQUAL(attempts + 1, fake_hal_write_attempts());
+    CHECK(!started->save_pending);
+    CHECK(!started->save_failed);
+    Player resumed;
+    player_init(&resumed, &fixture.library);
+    CHECK(player_restore(&resumed));
+    CHECK_EQUAL(42000, player_status(&resumed).position_ms);
+}
+
+static void an_explicit_save_retries_before_the_background_deadline(void)
+{
+    Player *started = playing(0);
+    fake_hal_fail_writes(1);
+    CHECK(!player_save(started));
+    CHECK(started->save_pending);
+    CHECK(player_save(started));
+    CHECK(!started->save_pending);
+}
+
 static void finish_playing(Player *started)
 {
     fake_hal_audio_finish_track();
@@ -671,6 +707,8 @@ int main(void)
         TEST_CASE(the_session_is_saved_regularly_while_playing),
         TEST_CASE(pausing_writes_the_session_only_when_it_is_flushed),
         TEST_CASE(saving_at_once_clears_the_pending_save),
+        TEST_CASE(a_failed_paused_save_retries_without_spinning),
+        TEST_CASE(an_explicit_save_retries_before_the_background_deadline),
         TEST_CASE(an_added_song_plays_after_the_current_track),
         TEST_CASE(play_next_goes_before_earlier_added_songs),
         TEST_CASE(skipping_forward_takes_the_next_added_song),

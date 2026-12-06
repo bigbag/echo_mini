@@ -39,6 +39,7 @@ WheelDecoder board_input_wheel(void);
 #endif
 bool board_input_pending(void);
 BatteryGauge board_battery_gauge(void);
+uint32_t board_battery_sample_age(void);
 void board_battery_restart(void);
 void board_systick_handler(const uint32_t *frame);
 void device_systick_entry(void);

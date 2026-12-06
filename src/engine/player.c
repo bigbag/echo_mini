@@ -6,6 +6,7 @@
 #include "core/format.h"
 #include "core/i18n.h"
 #include "core/string_builder.h"
+#include "hal/clock.h"
 #include "hal/storage.h"
 #include "playback/resume_state.h"
 #include "playback/spoken.h"
@@ -272,6 +273,9 @@ void player_init(Player *player, const Library *library)
     player->token_counter = 0;
     player->current_token = 0;
     player->last_save_ms = 0;
+    player->save_pending = false;
+    player->save_failed = false;
+    player->last_save_attempt_ms = 0;
     player->jack = hal_audio_jack();
     player->refusal_count = 0;
     player->refusal = (HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_NONE};
@@ -591,15 +595,18 @@ void player_update(Player *player, uint32_t now_ms)
 
 void player_flush_save(Player *player)
 {
-    if (player->save_pending) {
+    if (player->save_pending &&
+        (!player->save_failed ||
+         hal_clock_milliseconds() - player->last_save_attempt_ms >= PLAYER_SAVE_RETRY_MS)) {
         player_save(player);
     }
 }
 
 bool player_save(Player *player)
 {
-    player->save_pending = false;
     if (!player->has_track) {
+        player->save_pending = false;
+        player->save_failed = false;
         return false;
     }
     ResumeState state = {
@@ -614,7 +621,11 @@ bool player_save(Player *player)
     };
     uint8_t bytes[RESUME_STATE_SIZE];
     resume_state_encode(&state, bytes);
-    return hal_file_write(PLAYER_RESUME_PATH, bytes, sizeof bytes);
+    player->last_save_attempt_ms = hal_clock_milliseconds();
+    bool saved = hal_file_write(PLAYER_RESUME_PATH, bytes, sizeof bytes);
+    player->save_pending = !saved;
+    player->save_failed = !saved;
+    return saved;
 }
 
 static bool read_resume_state(ResumeState *state)

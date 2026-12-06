@@ -214,6 +214,16 @@ static void a_boot_below_3400_mv_on_battery_switches_off(void)
     CHECK(!battery_boot_cutoff(3000, true));
 }
 
+static void updates_require_a_charged_battery_and_a_recent_known_reading(void)
+{
+    CHECK(!battery_update_allowed(false, 4200, 0));
+    CHECK(!battery_update_allowed(true, 3799, 0));
+    CHECK(battery_update_allowed(true, 3800, 2000));
+    CHECK(!battery_update_allowed(true, 4200, 2001));
+    CHECK(!battery_update_allowed(true, 4200, UINT32_MAX));
+    CHECK(!battery_update_allowed(true, 4401, 0));
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -238,6 +248,7 @@ int main(void)
         TEST_CASE(unplugging_holds_then_does_not_raise_the_shown_percent),
         TEST_CASE(the_clock_wrapping_keeps_the_steps),
         TEST_CASE(a_boot_below_3400_mv_on_battery_switches_off),
+        TEST_CASE(updates_require_a_charged_battery_and_a_recent_known_reading),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

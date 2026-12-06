@@ -258,6 +258,7 @@ if(CMAKE_CROSSCOMPILING)
         board/cru.c
         board/dac.c
         board/dmac.c
+        board/display.c
         board/emmc.c
         board/neo_image.c
         board/glyphs.c
@@ -268,6 +269,7 @@ if(CMAKE_CROSSCOMPILING)
         board/jack.c
         board/language.c
         board/main.c
+        board/mmc.c
         board/overlay.c
         board/panic.c
         board/power.c
@@ -292,7 +294,7 @@ target_link_libraries(echo_device PRIVATE ${ECHO_INTERFACE} echo_np_faces echo_d
 list(TRANSFORM ECHO_OVERLAY_IMPORTS PREPEND "-Wl,--require-defined=" OUTPUT_VARIABLE
     ECHO_OVERLAY_IMPORT_OPTIONS)
 target_link_options(echo_device PRIVATE
-    -flto -flto-partition=one
+    -Os -flto -flto-partition=one
     ${ECHO_OVERLAY_IMPORT_OPTIONS}
     -Wl,--require-defined=NOW_PLAYING_FACES
     -Wl,--require-defined=APP_STARTUP

@@ -214,6 +214,31 @@ static void a_finished_episode_is_marked_played(void)
     CHECK(bookmark_finished(found));
 }
 
+static void a_failed_bookmark_save_retries_while_paused(void)
+{
+    start();
+    play(SPOKEN_CHAPTER_TWO_PATH, true);
+    follow(0);
+    fake_hal_audio_set_position(MIDWAY_MS);
+    player_toggle_pause(&player);
+    fake_hal_fail_writes(1);
+    follow(UINT32_MAX - 500);
+    CHECK(store.dirty);
+    CHECK(store.save_failed);
+    int attempts = fake_hal_write_attempts();
+    follow(498);
+    CHECK_EQUAL(attempts, fake_hal_write_attempts());
+    follow(499);
+    CHECK_EQUAL(attempts + 1, fake_hal_write_attempts());
+    CHECK(!store.dirty);
+    CHECK(!store.save_failed);
+    spoken_store_load(&store, library);
+    Bookmark found;
+    CHECK(
+        spoken_store_track(&store, spoken_library_track(library, SPOKEN_CHAPTER_TWO_PATH), &found));
+    CHECK_EQUAL(MIDWAY_MS, found.position_ms);
+}
+
 static void a_played_episode_starts_from_the_top(void)
 {
     start();
@@ -484,6 +509,7 @@ int main(void)
         TEST_CASE(music_still_skips_tracks),
         TEST_CASE(a_chapter_resumes_where_it_stopped),
         TEST_CASE(the_bookmark_is_saved_to_the_card),
+        TEST_CASE(a_failed_bookmark_save_retries_while_paused),
         TEST_CASE(a_finished_episode_is_marked_played),
         TEST_CASE(a_played_episode_starts_from_the_top),
         TEST_CASE(the_music_lists_leave_out_spoken_word),

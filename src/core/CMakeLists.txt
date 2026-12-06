@@ -17,7 +17,7 @@ set(ECHO_CORE_SOURCES
 )
 add_library(echo_core STATIC ${ECHO_CORE_SOURCES})
 target_include_directories(echo_core PUBLIC include)
-target_link_libraries(echo_core PRIVATE echo_options echo_lto)
+target_link_libraries(echo_core PRIVATE echo_options echo_compact echo_lto)
 if(NOT CMAKE_CROSSCOMPILING)
     target_compile_definitions(echo_core PRIVATE ECHO_BUILTIN_ENGLISH)
 endif()

@@ -9,6 +9,7 @@ typedef struct HalBattery {
     bool charging;
     bool usb_power;
     uint16_t millivolts;
+    uint32_t sample_age_ms;
 } HalBattery;
 
 HalBattery hal_power_battery(void);

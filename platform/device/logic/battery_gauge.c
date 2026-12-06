@@ -22,6 +22,13 @@ bool battery_boot_cutoff(uint32_t millivolts, bool usb_power)
     return !usb_power && millivolts < BATTERY_BOOT_CUTOFF_MILLIVOLTS;
 }
 
+bool battery_update_allowed(bool known, uint32_t millivolts, uint32_t sample_age_ms)
+{
+    return known && millivolts >= BATTERY_UPDATE_MIN_MILLIVOLTS &&
+           millivolts <= BATTERY_UPDATE_MAX_MILLIVOLTS &&
+           sample_age_ms <= BATTERY_UPDATE_MAX_AGE_MS;
+}
+
 uint8_t battery_percent_for(uint32_t millivolts)
 {
     size_t points = sizeof CURVE_MILLIVOLTS / sizeof CURVE_MILLIVOLTS[0];

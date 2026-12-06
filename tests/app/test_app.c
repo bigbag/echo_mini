@@ -342,10 +342,10 @@ static void the_frame_overlay_splits_the_frame_time(void)
 static void the_frame_overlay_splits_the_drawing(void)
 {
     char text[FRAME_OVERLAY_TEXT_CAPACITY];
-    uint32_t parts[DRAW_PART_COUNT] = {[DRAW_PART_COVERS] = 9400, [DRAW_PART_REFLECTIONS] = 3100,
-                                       [DRAW_PART_TEXT] = 2000,   [DRAW_PART_BACKDROP] = 600,
-                                       [DRAW_PART_BOXES] = 4200,  [DRAW_PART_SHAPES] = 7600,
-                                       [DRAW_PART_HASH] = 1500,   [DRAW_PART_AUDIO] = 0};
+    uint32_t parts[DRAW_PART_COUNT] = {
+        [DRAW_PART_COVERS] = 9400,  [DRAW_PART_REFLECTIONS] = 3100, [DRAW_PART_TEXT] = 2000,
+        [DRAW_PART_BACKDROP] = 600, [DRAW_PART_BOXES] = 4200,       [DRAW_PART_SHAPES] = 7600,
+        [DRAW_PART_HASH] = 1500,    [DRAW_PART_AUDIO] = 0};
     frame_overlay_format_parts(parts, 0, text, sizeof text);
     CHECK(strcmp("c9 r3 t2 b1", text) == 0);
     frame_overlay_format_parts(parts, DRAW_PART_COUNT / 2, text, sizeof text);
@@ -906,7 +906,7 @@ static const StringId USB_PROMPT_OPTIONS[] = {STR_SETTINGS_STORAGE, STR_SETTINGS
 static void a_usb_choice_is_picked_with_play(void)
 {
     start_app_with_library();
-    app_choice_show("Computer found", USB_PROMPT_OPTIONS, 3, 1);
+    app_choice_show("Computer found", USB_PROMPT_OPTIONS, 3, 1, 2);
     CHECK_EQUAL(-1, app_choice_step());
     int presents = fake_hal_present_count();
     dac_press(KEY_VOLUME_UP, KEY_HOLD_MS);
@@ -922,13 +922,13 @@ static void a_usb_choice_is_picked_with_play(void)
     CHECK(title_is("Shuffle"));
 }
 
-static void a_dismissed_usb_choice_keeps_the_saved_one(void)
+static void a_dismissed_usb_choice_uses_charge_only(void)
 {
     start_app_with_library();
-    app_choice_show("Computer found", USB_PROMPT_OPTIONS, 3, 1);
+    app_choice_show("Computer found", USB_PROMPT_OPTIONS, 3, 1, 2);
     dac_press(KEY_BACK, KEY_HOLD_MS);
     dac_release(KEY_BACK);
-    CHECK_EQUAL(1, app_choice_step());
+    CHECK_EQUAL(2, app_choice_step());
     app_choice_close();
 }
 
@@ -938,10 +938,57 @@ static void the_usb_choice_lights_the_screen_and_keeps_the_audio_served(void)
     wait_ms(DEFAULT_TIMEOUT_MS + 1000);
     CHECK(!fake_hal_display_on());
     int before = fake_hal_audio_service_count();
-    app_choice_show("Computer found", USB_PROMPT_OPTIONS, 3, 0);
+    app_choice_show("Computer found", USB_PROMPT_OPTIONS, 3, 0, 2);
     app_choice_step();
     CHECK(fake_hal_display_on());
     CHECK(fake_hal_audio_service_count() > before);
+    app_choice_close();
+}
+
+static void a_long_usb_prompt_keeps_track_handover_and_saving_active(void)
+{
+    start_app_with_library();
+    open_top_setting(SETTINGS_REPEAT_INDEX);
+    move_down(2);
+    tap(KEY_PLAY);
+    hold_back();
+    move_up(HOME_SETTINGS_INDEX);
+    play_first_album_track();
+    CHECK_EQUAL(REPEAT_ALL, app_player_status().repeat);
+    CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
+    fake_hal_set_battery(
+        (HalBattery){.known = true, .percent = 80, .usb_power = true, .millivolts = 4000});
+    app_choice_show("Computer found", USB_PROMPT_OPTIONS, 3, 0, 2);
+    CHECK_EQUAL(-1, app_choice_step());
+    for (int next = 0; next < 2; next++) {
+        uint16_t previous = app_player_status().track;
+        CHECK(fake_hal_audio_queued_path() != NULL);
+        fake_hal_audio_finish_track();
+        CHECK_EQUAL(-1, app_choice_step());
+        CHECK(app_player_status().track != previous);
+    }
+    int writes = fake_hal_write_count();
+    now_ms += PLAYER_SAVE_INTERVAL_MS + 6000;
+    fake_hal_set_milliseconds(now_ms);
+    CHECK_EQUAL(-1, app_choice_step());
+    CHECK(fake_hal_write_count() > writes);
+    app_choice_close();
+}
+
+static void the_usb_prompt_keeps_the_screen_timeout_and_power_key(void)
+{
+    start_app_with_library();
+    fake_hal_set_battery(
+        (HalBattery){.known = true, .percent = 80, .usb_power = true, .millivolts = 4000});
+    app_choice_show("Computer found", USB_PROMPT_OPTIONS, 3, 0, 2);
+    now_ms += DEFAULT_TIMEOUT_MS + 1000;
+    fake_hal_set_milliseconds(now_ms);
+    CHECK_EQUAL(-1, app_choice_step());
+    CHECK(!fake_hal_display_on());
+    dac_press(KEY_POWER, KEY_HOLD_MS);
+    dac_release(KEY_POWER);
+    CHECK_EQUAL(-1, app_choice_step());
+    CHECK(fake_hal_display_on());
     app_choice_close();
 }
 
@@ -4461,8 +4508,10 @@ int main(void)
         TEST_CASE(dac_keys_keep_changing_the_volume_when_held_right_after_a_tap),
         TEST_CASE(dac_keys_leave_on_a_long_back_press_and_then_serve_the_screens_again),
         TEST_CASE(a_usb_choice_is_picked_with_play),
-        TEST_CASE(a_dismissed_usb_choice_keeps_the_saved_one),
+        TEST_CASE(a_dismissed_usb_choice_uses_charge_only),
         TEST_CASE(the_usb_choice_lights_the_screen_and_keeps_the_audio_served),
+        TEST_CASE(a_long_usb_prompt_keeps_track_handover_and_saving_active),
+        TEST_CASE(the_usb_prompt_keeps_the_screen_timeout_and_power_key),
         TEST_CASE(the_last_setting_asks_whether_to_prompt_on_usb),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

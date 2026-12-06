@@ -104,6 +104,8 @@ typedef struct FakeHal {
     FakeAudio audio;
     WrittenFile written[FILE_CAPACITY];
     int write_count;
+    int failed_writes;
+    int write_attempts;
     uint32_t clock_mhz;
     int stall_test_count;
     int watchdog_test_count;
@@ -923,6 +925,11 @@ static void register_written(const char *path, uint32_t length)
 
 bool hal_file_write(const char *path, const void *bytes, uint32_t length)
 {
+    fake.write_attempts++;
+    if (fake.failed_writes > 0) {
+        fake.failed_writes--;
+        return false;
+    }
     WrittenFile *slot = written_slot(path);
     if (fake.card_missing || slot == NULL || length > WRITTEN_CAPACITY) {
         return false;
@@ -932,6 +939,16 @@ bool hal_file_write(const char *path, const void *bytes, uint32_t length)
     register_written(path, length);
     fake.write_count++;
     return true;
+}
+
+void fake_hal_fail_writes(int count)
+{
+    fake.failed_writes = count;
+}
+
+int fake_hal_write_attempts(void)
+{
+    return fake.write_attempts;
 }
 
 const uint8_t *fake_hal_file_bytes(const char *path, uint32_t *size)

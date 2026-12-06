@@ -5,6 +5,7 @@
 #include "device/key_scanner.h"
 #include "device/wheel_decoder.h"
 #include "gpio.h"
+#include "hal/clock.h"
 #include "irq.h"
 #include "registers.h"
 
@@ -38,6 +39,7 @@ static BatteryGauge gauge;
 static bool conversion_started;
 static bool battery_pending;
 static uint32_t scans;
+static volatile uint32_t last_battery_ms;
 static bool power_released;
 
 static void start_conversion(uint32_t channel)
@@ -133,6 +135,7 @@ void board_input_sample(uint32_t now_ms)
     uint16_t reading = (uint16_t)(register_read(ADC_RESULT) & ADC_RESULT_MASK);
     if (battery_pending) {
         battery_gauge_add(&gauge, reading);
+        last_battery_ms = now_ms;
         battery_pending = false;
         record_battery();
     } else {
@@ -151,6 +154,14 @@ void board_battery_restart(void)
     uint32_t primask = irq_save();
     battery_gauge_restart(&gauge);
     irq_restore(primask);
+}
+
+uint32_t board_battery_sample_age(void)
+{
+    uint32_t primask = irq_save();
+    uint32_t age = hal_clock_milliseconds() - last_battery_ms;
+    irq_restore(primask);
+    return age;
 }
 
 BatteryGauge board_battery_gauge(void)

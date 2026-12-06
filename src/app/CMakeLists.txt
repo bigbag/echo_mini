@@ -18,6 +18,8 @@ add_library(echo_app STATIC
     screens/cover_flow_screen.c
     screens/date_time_screen.c
     screens/equalizer_screen.c
+    screens/file_manager_screen.c
+    screens/recent_screen.c
     screens/folders_screen.c
     screens/font_sample_screen.c
     screens/now_playing_screen.c

@@ -25,6 +25,7 @@
 #include "engine/listen_history.h"
 #include "engine/music_check.h"
 #include "engine/player.h"
+#include "engine/recent_store.h"
 #include "engine/settings_store.h"
 #include "frame_overlay.h"
 #include "gfx/frame_diff.h"
@@ -126,7 +127,6 @@ typedef struct AppState {
     uint32_t dac_volume_until_ms;
     ThemeColors colors;
     Theme theme;
-    Theme stage_theme;
     int shown_theme;
     FrameStats frame_stats;
     FrameStats update_stats;
@@ -141,6 +141,7 @@ typedef struct AppState {
     FavoritesStore favorites;
     SpokenStore spoken;
     ListenHistory history;
+    RecentStore recent;
     ClockStore clock;
     bool usb_written;
     CoverCache covers;
@@ -272,12 +273,11 @@ static void wear_fonts(ThemeFonts *fonts)
     }
 }
 
-static void wear_theme_file(Theme *theme, Theme *stage)
+static void wear_theme_file(Theme *theme)
 {
     const ThemePackage *package = theme_store_package();
     if (package != NULL) {
         wear_fonts(&theme->fonts);
-        wear_fonts(&stage->fonts);
         theme->icons = theme_store_icons();
         theme->wallpaper = theme_store_wallpaper(theme_is_portrait(theme));
         theme->layout = &package->layouts[theme_is_portrait(theme) ? THEME_WALLPAPER_PORTRAIT
@@ -311,14 +311,11 @@ static void apply_orientation(void)
                           .flat = settings->options[OPTION_HIGHLIGHT] != 0};
     const ThemePackage *package = theme_store_package();
     app.theme = default_theme_for(portrait);
-    app.stage_theme = app.theme;
     default_theme_dress(&app.theme, package, choice, &app.colors);
-    default_theme_stage(&app.stage_theme, package, choice, &app.colors);
     if (settings->options[OPTION_STATUS_BAR] == STATUS_BAR_LARGE) {
         default_theme_enlarge_status(&app.theme);
-        default_theme_enlarge_status(&app.stage_theme);
     }
-    wear_theme_file(&app.theme, &app.stage_theme);
+    wear_theme_file(&app.theme);
     hal_display_set_rotation(rotation_for(orientation));
     frame_diff_init(&app.frame_diff, row_hashes, app.theme.metrics.screen_height);
 }
@@ -426,6 +423,7 @@ static void save_session(void)
 {
     listen_history_close(&app.history, hal_clock_milliseconds());
     spoken_store_flush(&app.spoken, player_status(&app.player), hal_clock_milliseconds());
+    recent_store_flush(&app.recent, player_status(&app.player), hal_clock_milliseconds());
     player_save(&app.player);
     save_settings();
 }
@@ -982,6 +980,7 @@ static void start_playback(void)
     player_restore(&app.player);
     favorites_store_load(&app.favorites, &app.library.library);
     spoken_store_load(&app.spoken, &app.library.library);
+    recent_store_load(&app.recent, &app.library.library);
     player_set_resume(&app.player, spoken_store_resume(&app.spoken));
     cover_cache_open(&app.covers, &app.library.library);
 }
@@ -1009,10 +1008,10 @@ static void start_screens(uint32_t now_ms)
     AppScreensContext context = {
         .options = &app.options,
         .theme = &app.theme,
-        .stage_theme = &app.stage_theme,
         .store = &app.library,
         .player = &app.player,
         .spoken = &app.spoken,
+        .recent = &app.recent,
         .settings = &app.settings,
         .favorites = &app.favorites,
         .power = &app.power,
@@ -1204,6 +1203,12 @@ static void explain_refusals(uint32_t now_ms)
 
 static void run_rescan(void)
 {
+    uint32_t now_ms = hal_clock_milliseconds();
+    if (!recent_store_flush(&app.recent, player_status(&app.player), now_ms)) {
+        app_wake();
+        toast_show(&app.toast, i18n_text(STR_SETTINGS_SAVE_FAILED), now_ms);
+        return;
+    }
     listen_history_close(&app.history, hal_clock_milliseconds());
     app_show_notice(i18n_text(STR_RESCAN_TITLE), i18n_text(STR_RESCAN_STARTING));
     RescanProgress progress = {show_rescan_progress, show_cover_progress};
@@ -1220,6 +1225,7 @@ static void run_rescan(void)
 
 void app_release_audio(void)
 {
+    recent_store_flush(&app.recent, player_status(&app.player), hal_clock_milliseconds());
     if (history_on()) {
         listen_history_note_computer(&app.history, hal_clock_milliseconds());
     }
@@ -1368,6 +1374,7 @@ static void service_playback(uint32_t now_ms)
     bluetooth_link_step(&app.bluetooth, &app.player, now_ms);
     PlayerStatus status = player_status(&app.player);
     spoken_store_follow(&app.spoken, status, now_ms);
+    recent_store_follow(&app.recent, status, now_ms);
     follow_history(&status, now_ms);
     explain_refusals(now_ms);
     update_power(now_ms);
@@ -1699,4 +1706,9 @@ const char *app_diagnostics_value(int index)
 void app_forget_clock(void)
 {
     app.clock.started = false;
+}
+
+int app_home_selection(void)
+{
+    return app.screens.home.list.selected;
 }

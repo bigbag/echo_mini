@@ -3,6 +3,7 @@ set(ECHO_CORE_SOURCES
     draw_profile.c
     format.c
     frame_stats.c
+    path.c
     hash.c
     i18n.c
     key_tracker.c

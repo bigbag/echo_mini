@@ -10,7 +10,7 @@
 #include "ui/cover_flow.h"
 
 enum {
-    COVER_CACHE_SLOTS = COVER_FLOW_MAX_VISIBLE
+    COVER_CACHE_SLOTS = 1
 };
 
 typedef enum CoverState {

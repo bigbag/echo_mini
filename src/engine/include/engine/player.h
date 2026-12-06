@@ -44,6 +44,7 @@ typedef struct PlayerListStart {
     uint32_t seed;
     bool in_order;
     bool shuffled;
+    bool exact;
 } PlayerListStart;
 
 typedef struct Player {
@@ -104,3 +105,4 @@ void player_flush_save(Player *player);
 void player_release_output(Player *player);
 bool player_restore(Player *player);
 PlayerStatus player_status(const Player *player);
+bool player_play_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed);

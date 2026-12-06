@@ -626,3 +626,11 @@ if(EXISTS ${ECHO_TOOLS_PYTHON})
 else()
     message(STATUS "tools venv not found: run python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt")
 endif()
+
+foreach(terminal_test recent_store file_manager)
+    echo_add_unit_test(NAME test_${terminal_test}
+        SOURCES app/test_${terminal_test}.c app/fake_hal.c
+        LIBRARIES echo_app echo_library_fixtures
+        PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
+    )
+endforeach()

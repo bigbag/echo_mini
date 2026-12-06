@@ -1,6 +1,6 @@
 # ECHO MINI stabilization branch
 
-Based on upstream EchoPod `88f9055210a6a342f86ca4ca8aaffb6ce9093ca8`, reviewed on 2026-12-05. This branch prepares the 8 GB and 512 MB variants for a simpler player interface. The new File manager, Recent screen and replacement home menu are not implemented in this change.
+Based on upstream EchoPod `88f9055210a6a342f86ca4ca8aaffb6ce9093ca8`, reviewed on 2026-12-05. The first stabilization commit is `b1e60e5`. The later [interface phase](terminal-player.md) adds File manager, Recent and the replacement home menu for both variants.
 
 ## Changes
 
@@ -57,7 +57,7 @@ The cloud workspace lacks the SDL2 development package; it uses matching SDL2 2.
 
 The host suite covers simulated filesystems, updater failures, audio engine behavior, device protocol logic, application screens, generated assets and the headless simulator. New regression cases cover failed writes while paused, bounded retries, timestamp rollover, battery admission limits, a late USB host, cancellation, unplugging, continued track handover and screen/power controls during the prompt. Successful host tests are not hardware measurements.
 
-Code and RAM remain close to their limits. Consult the size report produced with each image. The next interface change must recover space from the existing interface or deliberately redesign code placement before adding features. The existing resident tables and face scene window are particularly tight. Changing a linker limit is not a valid way to create more memory.
+The initial stabilization build was close to its code and RAM limits. The later interface phase removes Cover Flow and most of its artwork cache to recover space. Consult the size report produced with each image. The existing resident tables and face scene window are particularly tight. Changing a linker limit is not a valid way to create more memory.
 
 Still requiring work or physical validation:
 
@@ -68,6 +68,6 @@ Still requiring work or physical validation:
 - External fsck of FAT/exFAT fixtures: the required utilities are not installed in the cloud workspace.
 - USB enumeration on Windows/Linux/macOS, phone power limits, and actual charger current. Keeping detection active for a late host can change idle power use; measure it on hardware. Charging itself is still controlled by the existing hardware, not by a software charging-disable feature.
 - Performance after the size-optimization changes, particularly library scanning, display refresh and storage throughput. Codec/DSP source settings were not changed, but timing still needs physical testing.
-- USB DAC remains UAC1 at 44.1/48 kHz, 16/24 bit, without EQ. APE/WMA/DSD, arbitrary filesystem editing, and a new Recent implementation are outside this change.
+- USB DAC remains UAC1 at 44.1/48 kHz, 16/24 bit, without EQ. APE/WMA/DSD and arbitrary filesystem editing remain outside this change. Recent is implemented in the later interface phase.
 
 No physical device was connected, flashed, recovered or measured during this work.

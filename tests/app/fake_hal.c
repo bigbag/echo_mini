@@ -23,7 +23,7 @@ extern const NowPlayingFaces NOW_PLAYING_FACES;
 enum {
     TRANSITION_CAPACITY = 16,
     FAKE_THEME_MEMORY_WORDS = HAL_THEME_MEMORY_BYTES / sizeof(uint32_t),
-    FILE_CAPACITY = 16,
+    FILE_CAPACITY = 32,
     DIR_CAPACITY = 48,
     WRITTEN_CAPACITY = 1100,
     PATH_CAPACITY = 260
@@ -1439,6 +1439,11 @@ static uint8_t *store_for(FakeFile *file)
 
 bool hal_file_write_at(const char *path, uint32_t offset, const void *bytes, uint32_t length)
 {
+    fake.write_attempts++;
+    if (fake.failed_writes > 0) {
+        fake.failed_writes--;
+        return false;
+    }
     FakeFile *file = fake_file(path);
     if (file == NULL || offset > file->size || length > file->size - offset) {
         return false;

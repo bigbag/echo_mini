@@ -1,4 +1,5 @@
 #include "engine/player.h"
+#include "core/path.h"
 #include "core/resident.h"
 
 #include <stddef.h>
@@ -312,8 +313,12 @@ bool player_play_from(Player *player, PlayerListStart start)
                                                       : player->shuffle,
                           .seed = start.seed,
                           .anchor_position = start.position};
-    if (!play_queue_build(&player->queue, player->library, plan) ||
-        !start_playable(player, 0, 1, player->repeat == REPEAT_ALL)) {
+    if (!play_queue_build(&player->queue, player->library, plan)) {
+        return false;
+    }
+    bool started = start.exact ? start_current(player, 0)
+                               : start_playable(player, 0, 1, player->repeat == REPEAT_ALL);
+    if (!started) {
         return false;
     }
     save_later(player);
@@ -736,4 +741,45 @@ void player_refusal_text(HalAudioRefusal refusal, char *text, size_t capacity)
         break;
     }
     string_builder_append(&builder, i18n_text(STR_PLAYER_UNREADABLE));
+}
+
+bool player_play_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed)
+{
+    if (path[0] != '/') {
+        return false;
+    }
+    const Library *library = player->library;
+    uint32_t count = library_count(library, LIBRARY_TRACKS);
+    for (uint32_t index = 0; index < count; index++) {
+        LibraryTrack track;
+        char candidate[PLAYER_PATH_CAPACITY];
+        hal_audio_service();
+        if (!library_read_track(library, index, &track) ||
+            !library_read_string(library, track.path, candidate, sizeof candidate) ||
+            !path_equal(candidate, path + 1)) {
+            continue;
+        }
+        BrowseQuery folder = browse_root_query(BROWSE_FOLDER);
+        folder.subject = track.folder;
+        uint32_t tracks = browse_count(library, folder);
+        for (uint32_t position = 0; position < tracks; position++) {
+            BrowseItem item;
+            hal_audio_service();
+            if (browse_item(library, folder, position, &item) && item.kind == BROWSE_ITEM_TRACK &&
+                item.index == index) {
+                PlayerListStart start = {
+                    .source = folder, .position = position, .seed = seed, .exact = true};
+                if (!player_play_from(player, start)) {
+                    return false;
+                }
+                if (track.duration_ms > 0 && position_ms >= track.duration_ms) {
+                    position_ms = 0;
+                }
+                player_seek(player, position_ms);
+                return true;
+            }
+        }
+        return false;
+    }
+    return false;
 }

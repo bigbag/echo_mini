@@ -10,3 +10,5 @@ bool app_now_playing_shows_lyrics_page(void);
 const char *app_diagnostics_value(int index);
 void app_forget_clock(void);
 void app_now_playing_layout(ThemeLayout *out);
+
+int app_home_selection(void);

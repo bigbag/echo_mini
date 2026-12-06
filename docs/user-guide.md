@@ -1,5 +1,7 @@
 # EchoPod user guide
 
+For this fork, read [the interface notes](terminal-player.md) first. File manager and Recent are new. Cover Flow and the Home artwork panel described in this upstream guide are removed. Audiobook and podcast shelves are under Music.
+
 EchoPod is a replacement firmware for the Snowsky (FiiO) Echo Mini music player. It has a Cover Flow album browser, a music library built on the player, favorites, playlists and an Up Next queue. It is not made or supported by FiiO.
 
 Read `docs/known-issues.md` before you install. EchoPod has been tested on one player so far.

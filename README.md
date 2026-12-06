@@ -1,12 +1,14 @@
-# EchoPod
+# Echo Mini Player — EchoPod fork
 
-This working branch stabilizes upstream `88f9055` for an ECHO MINI player interface. See [the stabilization notes](docs/stabilization.md) for changes, Linux build instructions, and remaining hardware checks. Its images are experimental builds, not an upstream EchoPod release.
+This working branch adds a File manager, Play mode, Equalizer, System settings and Recent interface to upstream EchoPod `88f9055`. See [the interface notes](docs/terminal-player.md) and [the stabilization notes](docs/stabilization.md) for behavior, Linux builds and remaining hardware checks. Its images are experimental builds, not an upstream EchoPod release.
 
-Replacement firmware for the Snowsky (FiiO) Echo Mini 8 GB and 512 MB music players. It has an iPod-style Cover Flow browser, a music library built on the player, album favorites, M3U playlists and an Up Next queue. It isn't made or supported by FiiO.
+Replacement firmware for the Snowsky (FiiO) Echo Mini 8 GB and 512 MB music players. It has a file browser, recent folder positions, a music library built on the player, album favorites, M3U playlists and an Up Next queue. It isn't made or supported by FiiO.
 
 <p align="center">
   <a href="https://basilskywalk.github.io/echopod/"><img src="docs/images/theme-editor.gif" alt="The theme editor with the Aurora theme open: its colours change with one click, then Home, then the Capsule, Deck and Millennium themes on Now Playing"></a>
 </p>
+
+The gallery below describes upstream themes. This fork uses a list-based Home screen.
 
 **[Make your own theme](https://basilskywalk.github.io/echopod/)** in the browser, with nothing to install, or take one from the **[gallery](https://basilskywalk.github.io/echopod/gallery.html)**. Theme files need EchoPod 0.13.0 or later.
 
@@ -30,14 +32,14 @@ The hardware knowledge it relies on comes largely from the [ReChord](https://git
 ## What it does
 
 - **Plays** FLAC, ALAC, MP3, AAC, Opus, Ogg Vorbis, QOA and WAV, from 8 to 192 kHz with 24-bit output, gapless.
-- **Cover Flow**, with every album and a Random album tile, and **Now Playing** with the cover, progress and seeking.
+- **File manager and Recent**, with direct directory browsing, five recent folders and position restore. **Now Playing** keeps the cover, progress and seeking.
 - **A library built on the player:** Artists, Album Artists, Albums, Genres, Folders, All Songs, Playlists (M3U and M3U8) and Favorites, with fast scroll and letter jumps. Or build it on a computer with **echo-sync**.
 - **Queue and modes:** shuffle songs or albums, repeat, and Up Next (Play Next, Add to Up Next). The queue and position come back after power-off.
 - **Equalizer:** FiiO's presets and a 7-band Custom EQ.
-- **Themes:** thirteen built in, four of which (Cassette, VU meters, Turntable and LCD deck) redraw Now Playing. From 0.13.0, a theme file on the card changes the colours, shapes, fonts and wallpaper, and can draw Home and Now Playing itself. Make one in the [theme editor](https://basilskywalk.github.io/echopod/).
+- **Themes:** thirteen built in, four of which (Cassette, VU meters, Turntable and LCD deck) redraw Now Playing. From 0.13.0, a theme file on the card changes the colours, shapes, fonts and wallpaper, and can draw Now Playing itself. This fork ignores custom Home scenes. Make one in the [theme editor](https://basilskywalk.github.io/echopod/).
 - **Portrait mode:** Settings → Orientation turns the screen upright either way, with layouts made for it. The volume rocker turns with it.
 - **Languages:** Settings → Language: English, Simplified Chinese, Japanese, Korean, German, French, Spanish, Italian, Portuguese, Dutch, Swedish, Danish, Norwegian, Finnish, Russian, Ukrainian, Polish, Indonesian and Vietnamese. The choice applies after a restart. Titles and artists in Cyrillic, Greek, Polish, Czech, Turkish, Romanian and Vietnamese letters draw too.
-- **Audiobooks and podcasts** on their own shelves, with a bookmark for each.
+- **Audiobooks and podcasts** on their own shelves under Music, with a bookmark for each.
 - **Bluetooth headphones:** pairing, up to six remembered, reconnecting by itself.
 - **USB:** both drives as mass storage, or the player as a USB DAC.
 - **Everyday controls:** pause, volume and skip with the screen off, a sleep timer, auto off and a charge screen.

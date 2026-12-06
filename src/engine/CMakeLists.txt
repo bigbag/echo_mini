@@ -12,6 +12,7 @@ add_library(echo_engine STATIC
     listen_history.c
     music_check.c
     player.c
+    recent_store.c
     $<$<NOT:$<BOOL:${CMAKE_CROSSCOMPILING}>>:scrobbler_log.c>
     settings_store.c
     spoken_store.c

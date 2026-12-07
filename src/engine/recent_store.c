@@ -2,6 +2,7 @@
 
 #include "core/hash.h"
 #include "core/path.h"
+#include "core/resident.h"
 #include "hal/audio.h"
 #include "hal/storage.h"
 
@@ -72,7 +73,7 @@ static bool valid_bank(const uint8_t *bytes)
     return true;
 }
 
-void recent_store_load(RecentStore *store, const Library *library)
+ECHO_STARTUP_CODE void recent_store_load(RecentStore *store, const Library *library)
 {
     *store = (RecentStore){.library = library, .bank = 1};
     HalFile file;

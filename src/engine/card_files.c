@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "app/update_record.h"
+#include "core/resident.h"
 #include "engine/bluetooth_store.h"
 #include "engine/cover_cache.h"
 #include "engine/equalizer_store.h"
@@ -95,7 +96,7 @@ HalReserveResult card_files_reserve(const char *path)
     return HAL_RESERVE_FAILED;
 }
 
-CardFilesReport card_files_prepare(void (*creating)(void))
+ECHO_STARTUP_CODE CardFilesReport card_files_prepare(void (*creating)(void))
 {
     CardFilesReport report = {.library_created = false, .card_full = false};
     for (size_t index = 0; index < file_count(); index++) {

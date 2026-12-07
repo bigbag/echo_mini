@@ -141,7 +141,7 @@ bool equalizer_store_file_curve(const char *name, EqualizerCurve *curve, Equaliz
     return parsed;
 }
 
-void equalizer_store_load(EqualizerStore *store)
+ECHO_STARTUP_CODE void equalizer_store_load(EqualizerStore *store)
 {
     uint8_t bytes[EQUALIZER_FILE_SIZE] = {0};
     uint32_t length = 0;

@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 #include "core/hash.h"
+#include "core/resident.h"
 #include "core/string_builder.h"
 #include "default_theme.h"
 #include "hal/storage.h"
@@ -210,7 +211,7 @@ static bool remembered(char *name)
     return read;
 }
 
-void theme_store_start(int builtin)
+ECHO_STARTUP_CODE void theme_store_start(int builtin)
 {
     ThemeMemory *block = memory();
     char name[THEME_PACKAGE_NAME_BYTES];

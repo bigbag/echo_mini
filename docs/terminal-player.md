@@ -19,7 +19,7 @@ Both indexers reject an audio path that exceeds 259 UTF-8 bytes, including the l
 
 Desktop sync uses the saved Folder order setting. Missing or invalid settings use File names.
 
-Settings → Display → Interface style selects Text or Icons. Text is the default. Both styles use the same navigation and playback state. Theme and Accent color remain separate choices. Existing theme packages retain their fonts, wallpaper, custom layouts and player faces. The standard player uses a smaller cover in Text and a larger cover in Icons. Portrait settings show values below their labels. Recent shows the folder, filename and position on separate portrait lines. New Home labels and file-manager errors are English.
+The interface uses Icons. There is no presentation-style selector. Theme and Accent color remain separate choices. Existing theme packages retain their fonts, wallpaper, custom layouts and player faces. Portrait settings show values below their labels. Recent shows the folder, filename and position on separate portrait lines. The interface uses English.
 
 ## Recent storage
 
@@ -31,7 +31,7 @@ Paths include the volume. Internal paths use the existing `/:internal/` namespac
 
 ## Memory and compatibility
 
-Cover Flow and the Home artwork panel are removed from the active interface. Their display settings are hidden. A saved Cover Flow start screen opens Albums. The Folders start screen opens File manager. Existing option numbers remain unchanged. Settings versions 1–10 migrate to version 11 (52 bytes). The new style defaults to Text when an older file is loaded. Older firmware rejects version 11 and uses default settings. Theme Home scenes are ignored; colours, fonts, wallpaper and Now Playing themes remain supported.
+Cover Flow and the Home artwork panel are removed from the active interface. Their display settings are hidden. A saved Cover Flow start screen opens Albums. The Folders start screen opens File manager. Existing option numbers remain unchanged. Settings versions 1–10 migrate to version 11 (52 bytes). The former style byte is reserved. Old Text and Icons settings keep all other values. Older firmware rejects version 11 and uses default settings. Theme Home scenes are ignored; colours, fonts, wallpaper and Now Playing themes remain supported.
 
 The half-size artwork cache shrinks from seven slots to one. Now Playing keeps its full-size cover. Existing Cover Flow helper code remains in the source for upstream unit coverage, but is not connected to the device interface. Restoring that interface requires restoring its cache capacity.
 

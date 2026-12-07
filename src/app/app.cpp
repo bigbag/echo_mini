@@ -202,8 +202,7 @@ static int theme_key(const Settings *settings)
 {
     return (int)shown_orientation(settings) | settings->options[OPTION_ACCENT] << 2 |
            settings->options[OPTION_HIGHLIGHT] << 5 | settings->options[OPTION_STATUS_BAR] << 7 |
-           settings->options[OPTION_UI_STYLE] << 6 | settings->options[OPTION_THEME] << 8 |
-           theme_store_revision() << 12;
+           settings->options[OPTION_THEME] << 8 | theme_store_revision() << 12;
 }
 
 static void wear_spacing(ThemeMetrics *metrics, const uint8_t *spacing)
@@ -277,7 +276,6 @@ static void apply_orientation(void)
         default_theme_enlarge_status(&app.theme);
     }
     wear_theme_file(&app.theme);
-    app.theme.ui_style = settings->options[OPTION_UI_STYLE];
     hal_display_set_rotation(rotation_for(orientation));
     app.renderer.reset(app.theme.metrics.screen_height);
 }

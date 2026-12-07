@@ -4212,31 +4212,27 @@ static void a_theme_worn_while_the_screen_is_idle_is_drawn_on_the_next_step(void
 
 static void played_keeps_the_current_track_position_and_pause_state(void)
 {
-    for (int style = THEME_UI_TEXT; style <= THEME_UI_ICONS; style++) {
-        for (int paused = 0; paused < 2; paused++) {
-            Settings settings = settings_defaults();
-            settings.options[OPTION_UI_STYLE] = (uint8_t)style;
-            start_app_with_settings(&settings);
-            play_first_album_track();
-            fake_hal_audio_set_position(42000);
-            step();
-            if (paused) {
-                tap(KEY_PLAY);
-            }
-            select_home(HOME_PLAYED_INDEX);
-            int plays = fake_hal_audio_play_count();
-            int seeks = fake_hal_audio_seek_count();
+    for (int paused = 0; paused < 2; paused++) {
+        start_app_with_library();
+        play_first_album_track();
+        fake_hal_audio_set_position(42000);
+        step();
+        if (paused) {
             tap(KEY_PLAY);
-            CHECK(title_is("Now Playing"));
-            CHECK(playing_path_is(HELLS_BELLS_PATH));
-            CHECK_EQUAL(42000, app_player_status().position_ms);
-            CHECK_EQUAL(paused ? PLAYER_PAUSED : PLAYER_PLAYING, app_player_status().state);
-            CHECK_EQUAL(plays, fake_hal_audio_play_count());
-            CHECK_EQUAL(seeks, fake_hal_audio_seek_count());
-            tap(KEY_BACK);
-            CHECK(title_is("Echo Mini"));
-            CHECK_EQUAL(HOME_PLAYED_INDEX, app_home_selection());
         }
+        select_home(HOME_PLAYED_INDEX);
+        int plays = fake_hal_audio_play_count();
+        int seeks = fake_hal_audio_seek_count();
+        tap(KEY_PLAY);
+        CHECK(title_is("Now Playing"));
+        CHECK(playing_path_is(HELLS_BELLS_PATH));
+        CHECK_EQUAL(42000, app_player_status().position_ms);
+        CHECK_EQUAL(paused ? PLAYER_PAUSED : PLAYER_PLAYING, app_player_status().state);
+        CHECK_EQUAL(plays, fake_hal_audio_play_count());
+        CHECK_EQUAL(seeks, fake_hal_audio_seek_count());
+        tap(KEY_BACK);
+        CHECK(title_is("Echo Mini"));
+        CHECK_EQUAL(HOME_PLAYED_INDEX, app_home_selection());
     }
 }
 
@@ -4250,36 +4246,18 @@ static Settings saved_ui_settings(void)
     return settings;
 }
 
-static void the_interface_style_changes_live_and_survives_a_palette_change(void)
+static void a_palette_change_survives_a_restart(void)
 {
     start_app_with_library();
-    wait_ms(SPLASH_MS + SPLASH_FADE_MS + SLIDE_DURATION_MS);
-    uint32_t text = screen_hash();
-    open_setting(SETTINGS_DISPLAY, 11);
-    CHECK(title_is("Interface style"));
-    move_down(1);
-    tap(KEY_PLAY);
-    select_home(HOME_PLAYED_INDEX);
-    wait_ms(SLIDE_DURATION_MS);
-    CHECK(text != screen_hash());
+    choose_theme(THEME_LIGHT);
     Settings saved = saved_ui_settings();
-    CHECK_EQUAL(THEME_UI_ICONS, saved.options[OPTION_UI_STYLE]);
-    CHECK_EQUAL(THEME_DARK, saved.options[OPTION_THEME]);
-    open_top_setting(SETTINGS_FIRST_GROUP_INDEX + SETTINGS_DISPLAY);
-    move_up(11 - DISPLAY_THEME_ROW);
-    tap(KEY_PLAY);
-    CHECK(title_is("Theme"));
-    move_down(1);
-    tap(KEY_PLAY);
-    saved = saved_ui_settings();
     CHECK_EQUAL(THEME_LIGHT, saved.options[OPTION_THEME]);
-    CHECK_EQUAL(THEME_UI_ICONS, saved.options[OPTION_UI_STYLE]);
     select_home(HOME_PLAYED_INDEX);
     wait_ms(SLIDE_DURATION_MS);
-    uint32_t icons = screen_hash();
+    uint32_t before = screen_hash();
     restart_app();
     wait_ms(SPLASH_MS + SPLASH_FADE_MS + SLIDE_DURATION_MS);
-    CHECK_EQUAL(icons, screen_hash());
+    CHECK_EQUAL(before, screen_hash());
 }
 
 static void home_views_open_recent_files_and_settings(void)
@@ -4703,7 +4681,7 @@ int main(void)
         TEST_CASE(a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_save),
         TEST_CASE(home_views_open_recent_files_and_settings),
         TEST_CASE(played_keeps_the_current_track_position_and_pause_state),
-        TEST_CASE(the_interface_style_changes_live_and_survives_a_palette_change),
+        TEST_CASE(a_palette_change_survives_a_restart),
         TEST_CASE(settings_keep_the_saved_shuffle_and_repeat_choices),
         TEST_CASE(recent_survives_audio_release_and_resumes_after_restart),
         TEST_CASE(recent_saves_on_shutdown_and_before_a_rescan),

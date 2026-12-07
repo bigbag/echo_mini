@@ -74,13 +74,10 @@ static bool draw(void *context, Canvas *canvas, MenuScreen *menu)
             box_draw(canvas, colors, theme_selection_box(theme), row);
         }
         Rect text = {row.x + padding, row.y, row.width - 2 * padding, row.height};
-        if (theme->ui_style == THEME_UI_ICONS) {
-            int side = portrait ? 28 : 22;
-            draw_icon(canvas, index, (Rect){text.x, row.y + (row.height - side) / 2, side, side},
-                      ink);
-            text.x += side + padding;
-            text.width -= side + padding;
-        }
+        int side = portrait ? 28 : 22;
+        draw_icon(canvas, index, (Rect){text.x, row.y + (row.height - side) / 2, side, side}, ink);
+        text.x += side + padding;
+        text.width -= side + padding;
         if (portrait) {
             int title_height = font_line_height(theme->fonts.title);
             int detail_height = font_line_height(theme->fonts.small);

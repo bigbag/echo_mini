@@ -149,11 +149,6 @@ _Static_assert((int)THEME_SELECTION_GRADIENT == (int)THEME_BOX_SELECTION &&
                "a selection shape is the id of the box that draws it");
 #endif
 
-typedef enum ThemeUiStyle {
-    THEME_UI_TEXT,
-    THEME_UI_ICONS
-} ThemeUiStyle;
-
 typedef struct Theme {
     const ThemeColors *colors;
     const ThemeBoxes *boxes;
@@ -165,7 +160,6 @@ typedef struct Theme {
     MarqueeTiming marquee;
     ThemeSelection selection;
     bool no_menu_panel;
-    uint8_t ui_style;
 } Theme;
 
 #ifdef __cplusplus

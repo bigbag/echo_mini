@@ -32,8 +32,7 @@ static const char *const DISPLAY[] = {"Theme",
                                       "Battery percent",
                                       "Portrait status bar",
                                       "Clock",
-                                      "Shuffle and repeat icons",
-                                      "Interface style"};
+                                      "Shuffle and repeat icons"};
 static const char *const LIBRARY[] = {"Music folders", "Rescan library", "Start screen",
                                       "Lyrics",        "Listen history", "Folder order"};
 static const char *const BUTTONS[] = {"Volume buttons", "Swap volume buttons", "Menu button",
@@ -356,14 +355,15 @@ static bool shown_display_row_is(int position, const char *label)
 static void hidden_rows_leave_the_other_display_rows_in_place(void)
 {
     SettingsStore store;
+    int rows = sizeof DISPLAY / sizeof DISPLAY[0];
     start_with_theme(&store, THEME_DARK);
-    CHECK_EQUAL(12, shown_display_rows());
+    CHECK_EQUAL(rows, shown_display_rows());
     start_with_theme(&store, THEME_NEON);
-    CHECK_EQUAL(10, shown_display_rows());
+    CHECK_EQUAL(rows - 2, shown_display_rows());
     CHECK(shown_display_row_is(0, "Theme"));
     CHECK(shown_display_row_is(1, "Brightness"));
     start_with_theme(&store, THEME_FJORD);
-    CHECK_EQUAL(11, shown_display_rows());
+    CHECK_EQUAL(rows - 1, shown_display_rows());
     CHECK(shown_display_row_is(1, "Highlight"));
     CHECK(shown_display_row_is(2, "Brightness"));
 }

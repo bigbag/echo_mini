@@ -149,7 +149,6 @@ static void legacy_languages_preserve_settings_and_are_reserved_on_save(void)
 {
     Settings original = custom_settings();
     original.options[OPTION_THEME] = THEME_DUSK;
-    original.options[OPTION_UI_STYLE] = 1;
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&original, bytes);
     for (int language = 1; language <= 18; language++) {
@@ -163,7 +162,6 @@ static void legacy_languages_preserve_settings_and_are_reserved_on_save(void)
         CHECK_EQUAL(original.volume, decoded.volume);
         CHECK_EQUAL(original.orientation, decoded.orientation);
         CHECK_EQUAL(THEME_DUSK, decoded.options[OPTION_THEME]);
-        CHECK_EQUAL(1, decoded.options[OPTION_UI_STYLE]);
         settings_encode(&decoded, bytes);
         CHECK_EQUAL(0, bytes[LANGUAGE_FIELD]);
     }
@@ -654,33 +652,34 @@ static void a_version_10_file_ignores_the_reserved_style_byte(void)
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
     bytes[VERSION_FIELD] = 10;
-    bytes[OPTIONS_FIELD + OPTION_UI_STYLE] = 0xFF;
+    bytes[45] = 0xFF;
     put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
     Settings decoded;
     CHECK(settings_decode(bytes, sizeof bytes, &decoded));
     check_same_values(&settings, &decoded);
-    for (int option = 0; option < OPTION_UI_STYLE; option++) {
+    for (int option = 0; option < SETTINGS_OPTION_COUNT; option++) {
         CHECK_EQUAL(settings.options[option], decoded.options[option]);
     }
-    CHECK_EQUAL(0, decoded.options[OPTION_UI_STYLE]);
 }
 
-static void the_style_is_validated_and_saved_independently_from_the_palette(void)
+static void retired_styles_preserve_settings_and_are_reserved_on_save(void)
 {
-    Settings settings = custom_settings();
-    settings.options[OPTION_THEME] = THEME_LIGHT;
-    settings.options[OPTION_ACCENT] = 3;
-    settings.options[OPTION_UI_STYLE] = 1;
+    Settings settings = settings_with_every_option_at_its_top();
     uint8_t bytes[SETTINGS_FILE_SIZE];
-    settings_encode(&settings, bytes);
-    Settings decoded;
-    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
-    CHECK_EQUAL(THEME_LIGHT, decoded.options[OPTION_THEME]);
-    CHECK_EQUAL(3, decoded.options[OPTION_ACCENT]);
-    CHECK_EQUAL(1, decoded.options[OPTION_UI_STYLE]);
-    bytes[OPTIONS_FIELD + OPTION_UI_STYLE] = 2;
-    put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
-    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+    const uint8_t styles[] = {0, 1, 0xFF};
+    for (unsigned int index = 0; index < sizeof styles; index++) {
+        settings_encode(&settings, bytes);
+        bytes[45] = styles[index];
+        put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
+        Settings decoded;
+        CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+        check_same_values(&settings, &decoded);
+        for (int option = 0; option < SETTINGS_OPTION_COUNT; option++) {
+            CHECK_EQUAL(settings.options[option], decoded.options[option]);
+        }
+        settings_encode(&decoded, bytes);
+        CHECK_EQUAL(0, bytes[45]);
+    }
 }
 
 int main(void)
@@ -691,7 +690,7 @@ int main(void)
         TEST_CASE(the_animation_speed_scales_animation_times),
         TEST_CASE(the_current_file_keeps_the_checksum_at_the_end),
         TEST_CASE(a_version_10_file_ignores_the_reserved_style_byte),
-        TEST_CASE(the_style_is_validated_and_saved_independently_from_the_palette),
+        TEST_CASE(retired_styles_preserve_settings_and_are_reserved_on_save),
         TEST_CASE(a_file_from_the_internal_storage_switch_still_loads),
         TEST_CASE(a_version_8_file_keeps_every_value_and_gets_the_new_defaults),
         TEST_CASE(a_version_9_file_keeps_settings_and_defaults_to_file_name_order),

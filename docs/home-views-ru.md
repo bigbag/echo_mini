@@ -13,7 +13,7 @@ Home contains four entries:
 
 Played opens Now Playing without a reload or seek. A paused track stays paused. If no track is loaded, the player shows its empty state.
 
-Settings → Display → Interface style selects Text or Icons. Theme and Accent color remain independent. Both styles use the same controls.
+The interface uses Icons. There is no presentation-style selector. Theme and Accent color remain independent.
 
 Качелька выбирает пункт по кругу, Play открывает его. Короткий Back возвращает на предыдущий экран, удержание Back — на Home. Отдельного окна Views и новой кнопки нет. Музыка продолжает играть при переходах. Menu с настройками по умолчанию открывает Now Playing; если действие Menu изменено в Settings, действует выбранная настройка.
 
@@ -79,7 +79,7 @@ Repeat → Off останавливает воспроизведение в ко
 
 ## Совместимость и обновление
 
-Settings use `/.echo/settings.bin`, version 11, 52 bytes. Versions 1–10 retain their existing values. The new interface style defaults to Text. Versions before 10 also default Folder order to File names. The old Internal storage slot remains unused. Older firmware rejects version 11 and uses default settings.
+Settings use `/.echo/settings.bin`, version 11, 52 bytes. Versions 1–10 retain their existing values. The former interface-style byte is reserved. Versions before 10 also default Folder order to File names. The old Internal storage slot remains unused. Older firmware rejects version 11 and uses default settings.
 
 В архиве один и тот же custom-образ имеет три имени. Для обновления **уже установленного EchoPod** используйте `ECHOMINI.IMG`: в этой сессии именно это имя сработало на устройстве пользователя. `HIFIEC90.IMG` и `MINIV898.IMG` сохранены для соответствующих штатных механизмов 8 ГБ и 512 МБ. Копировать сразу все три файла не нужно. Заводские образы восстановления разных моделей не взаимозаменяемы.
 

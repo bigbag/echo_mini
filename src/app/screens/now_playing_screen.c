@@ -22,7 +22,6 @@
 enum {
     COVER_TOP = 30,
     COVER_GAP = 12,
-    TEXT_COVER_SIZE = 88,
     TITLE_TOP = 28,
     ARTIST_TOP = 50,
     ALBUM_TOP = 70,
@@ -587,10 +586,9 @@ static Rect cover_box(const NowPlayingScreen *now_playing)
 {
     const Theme *theme = now_playing->config.theme;
     bool lyrics = lyrics_shown(now_playing);
-    int side = theme->ui_style == THEME_UI_TEXT && !lyrics ? TEXT_COVER_SIZE : COVER_FULL_SIZE;
-    Rect box = {theme->metrics.padding, COVER_TOP, side, side};
+    Rect box = {theme->metrics.padding, COVER_TOP, COVER_FULL_SIZE, COVER_FULL_SIZE};
     if (theme_is_portrait(theme)) {
-        box.x = (theme->metrics.screen_width - side) / 2;
+        box.x = (theme->metrics.screen_width - box.width) / 2;
         box.y = theme->metrics.header_height + PORTRAIT_COVER_MIN_GAP;
         if (box.y < PORTRAIT_COVER_TOP) {
             box.y = PORTRAIT_COVER_TOP;
@@ -1014,17 +1012,6 @@ static void draw_details(const NowPlayingScreen *now_playing, Canvas *canvas, co
                     THEME_LAYOUT_DETAIL);
     char modes[STATUS_CAPACITY];
     StringBuilder builder = string_builder_make(modes, sizeof modes);
-    if (theme->ui_style == THEME_UI_TEXT && !lyrics_shown(now_playing) && !now_playing->scrubbing &&
-        now_playing->feedback != NOW_PLAYING_FEEDBACK_VOLUME &&
-        showing(now_playing, now_playing->feedback)) {
-        string_builder_append(&builder, i18n_text(now_playing->status.state == PLAYER_PAUSED
-                                                      ? STR_MENU_PAUSED
-                                                      : STR_BT_PLAYING));
-        if (now_playing->status.shuffle != SHUFFLE_OFF ||
-            now_playing->status.repeat != REPEAT_OFF) {
-            string_builder_append(&builder, SEPARATOR);
-        }
-    }
     modes_text(&now_playing->status, &builder);
     if (now_playing->scrubbing) {
         StringBuilder seeking = string_builder_make(modes, sizeof modes);
@@ -1061,9 +1048,7 @@ static void draw_badge(const NowPlayingScreen *now_playing, Canvas *canvas, cons
 {
     Image cover;
     NowPlayingFeedback feedback = now_playing->feedback;
-    if ((now_playing->config.theme->ui_style == THEME_UI_TEXT && !layout->lyrics &&
-         shown(layout, THEME_LAYOUT_MODES)) ||
-        feedback == NOW_PLAYING_FEEDBACK_VOLUME || !showing(now_playing, feedback) ||
+    if (feedback == NOW_PLAYING_FEEDBACK_VOLUME || !showing(now_playing, feedback) ||
         !current_cover(now_playing, &cover) || !shown(layout, THEME_LAYOUT_COVER)) {
         return;
     }

@@ -7,8 +7,9 @@ add_library(echo_np_faces STATIC
 target_include_directories(echo_np_faces PUBLIC include PRIVATE .)
 if(CMAKE_CROSSCOMPILING)
     target_compile_definitions(echo_np_faces PRIVATE ECHO_NP_FACES_SECTIONS)
+    target_compile_options(echo_np_faces PRIVATE -Oz)
 endif()
 target_link_libraries(echo_np_faces
     PUBLIC echo_core echo_gfx echo_ui echo_playback echo_settings
-    PRIVATE echo_options echo_compact echo_lto
+    PRIVATE echo_options echo_lto
 )

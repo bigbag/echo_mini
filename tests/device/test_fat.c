@@ -70,6 +70,30 @@ static void the_fat32_card_mounts_from_its_mbr_partition(void)
     sparse_card_free(&card->sparse);
 }
 
+static void volumes_with_unmirrored_fats_are_refused_before_writing(void)
+{
+    static const char *const names[] = {"fat32_mbr", "exfat_mbr"};
+    for (int index = 0; index < 2; index++) {
+        Card *card = mounted(names[index]);
+        BlockDevice device = sparse_card_device(&card->sparse);
+        uint8_t boot[512];
+        uint32_t start = card->volume.volume_start;
+        CHECK(device.read(device.context, start, 1, boot));
+        if (index == 0) {
+            boot[40] = 0x81;
+            boot[41] = 0;
+        } else {
+            boot[110] = 2;
+            boot[106] |= 1;
+        }
+        CHECK(device.write(device.context, start, 1, boot));
+        uint32_t writes = card->sparse.writes;
+        CHECK(!fat_mount(&card->volume, device));
+        CHECK_EQUAL(writes, card->sparse.writes);
+        sparse_card_free(&card->sparse);
+    }
+}
+
 static void fat32_files_read_back_their_bytes(void)
 {
     Card *card = mounted("fat32_mbr");
@@ -649,6 +673,7 @@ int main(void)
 {
     static const TestCase cases[] = {
         TEST_CASE(the_fat32_card_mounts_from_its_mbr_partition),
+        TEST_CASE(volumes_with_unmirrored_fats_are_refused_before_writing),
         TEST_CASE(fat32_files_read_back_their_bytes),
         TEST_CASE(a_folder_spanning_many_clusters_is_searched_to_its_end),
         TEST_CASE(reads_at_offsets_cross_sector_and_cluster_boundaries),

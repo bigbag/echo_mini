@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from mutagen.flac import FLAC
+
 TOOLS_DIRECTORY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS_DIRECTORY))
 
@@ -526,7 +528,7 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(0, status, output)
         library = (self.echo / "library.db").read_bytes()
         expected = library_index.encode_library(library_index.build_library(
-            *library_index.scan(self.card)[:2]))
+            *library_index.scan(self.card)[:2], folder_order="names"))
         self.assertEqual(4 * MEBIBYTE, len(library))
         self.assertEqual(expected, library[:len(expected)])
         covers = (self.echo / "covers.bin").read_bytes()
@@ -542,6 +544,50 @@ class SyncTest(unittest.TestCase):
         self.assertIn("sets its clock", output)
         self.assertIsNotNone(echo_sync.stored_clock((self.echo / "clock.bin").read_bytes()))
         self.assertEqual(0, self.run_sync("--check")[0])
+
+    def test_an_unplayable_path_keeps_the_previous_library_and_fingerprint(self):
+        self.prepare_echo()
+        previous = {"library.db": b"previous library", "scan.bin": b"previous fingerprint"}
+        for name, data in previous.items():
+            (self.echo / name).write_bytes(data)
+        path = self.card / ("a" * 120) / ("b" * 140 + ".flac")
+        path.parent.mkdir()
+        write_silent_flac(path, 1)
+        status, output = self.run_sync("--no-covers", "--no-clock")
+        self.assertEqual(2, status, output)
+        self.assertIn("track path exceeds", output)
+        for name, data in previous.items():
+            self.assertEqual(data, (self.echo / name).read_bytes())
+
+    def test_folder_order_uses_the_saved_choice_and_defaults_to_file_names(self):
+        self.prepare_echo()
+        folder = self.card / "Ordered"
+        folder.mkdir()
+        for name, track_number in (("1.flac", 3), ("2.flac", 2), ("10.flac", 1)):
+            path = folder / name
+            write_silent_flac(path, 1)
+            tags = FLAC(path)
+            tags["album"] = "Ordered"
+            tags["tracknumber"] = str(track_number)
+            tags.save()
+        names = ["1.flac", "2.flac", "10.flac"]
+        for choice, valid, expected in ((None, True, names), (0, True, names),
+                                        (1, True, names[::-1]), (1, False, names),
+                                        (2, True, names)):
+            with self.subTest(choice=choice, valid=valid):
+                if choice is not None:
+                    data = bytearray(52)
+                    data[:6] = b"EMST\x0a\x00"
+                    data[6] = 7
+                    data[44] = choice
+                    checksum = cover_export.fnv1a(data[:48]) ^ (0 if valid else 1)
+                    struct.pack_into("<I", data, 48, checksum)
+                    (self.echo / "settings.bin").write_bytes(data)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    model, _ = echo_sync.build_library(self.card)
+                ordered = next(item for item in model.folders if item.name == "Ordered")
+                actual = [Path(model.tracks[index].path).name for index in ordered.tracks]
+                self.assertEqual(expected, actual)
 
     def test_no_clock_leaves_the_clock_record_out(self):
         self.prepare_echo()
@@ -625,7 +671,7 @@ class SyncTest(unittest.TestCase):
         self.assertIn(f"and the internal storage {internal}", output)
         library = (self.echo / "library.db").read_bytes()
         expected = library_index.encode_library(library_index.build_library(
-            *library_index.scan(self.card, internal)[:2]))
+            *library_index.scan(self.card, internal)[:2], folder_order="names"))
         self.assertEqual(expected, library[:len(expected)])
         self.assertIn(b":internal/Band/Live/01 - Tune.flac", library)
         self.assertNotIn(b"HIFIEC", library)
@@ -691,7 +737,7 @@ class SyncTest(unittest.TestCase):
         self.assertNotIn(b"Talks", library)
         excluded = library_index.read_excluded_folders(self.echo / "folders.bin")
         expected = library_index.encode_library(library_index.build_library(
-            *library_index.scan(self.card, None, excluded)[:2]))
+            *library_index.scan(self.card, None, excluded)[:2], folder_order="names"))
         self.assertEqual(expected, library[:len(expected)])
         volume = echo_sync.detect_volume(self.card)
         stored = echo_sync.stored_fingerprint((self.echo / "scan.bin").read_bytes())

@@ -262,14 +262,6 @@ ECHO_NP_FACES_CODE static Rect rect_from(const int32_t *values)
     return (Rect){values[0], values[1], values[2], values[3]};
 }
 
-ECHO_NP_FACES_CODE static void fill_gradient(Canvas *canvas, Rect area, Color top, Color bottom)
-{
-    for (int row = 0; row < area.height; row++) {
-        Color color = color_between(top, bottom, row, area.height - 1);
-        canvas_fill_rect(canvas, (Rect){area.x, area.y + row, area.width, 1}, color);
-    }
-}
-
 ECHO_NP_FACES_CODE static int32_t compute(Machine *machine, SceneOp op)
 {
     const int32_t *v = machine->values;
@@ -319,14 +311,20 @@ ECHO_NP_FACES_CODE static int32_t compute(Machine *machine, SceneOp op)
 
 ECHO_NP_FACES_CODE static void round_cover(Canvas *canvas, Image cover, const int32_t *v)
 {
+    if (v[2] <= 0 || v[2] > INT16_MAX || v[0] < INT16_MIN || v[0] > INT16_MAX || v[1] < INT16_MIN ||
+        v[1] > INT16_MAX) {
+        return;
+    }
     int side = 2 * v[2];
     int left = v[0] - v[2];
     int top = v[1] - v[2];
     Quad quad = {left, side, top, side, top, side};
-    for (int column = 0; column < side; column++) {
-        int across = 2 * column + 1 - side;
-        int half = (int)shape_isqrt((uint32_t)(side * side - across * across)) / 2;
-        Canvas strip = canvas_clipped(canvas, (Rect){left + column, v[1] - half, 1, 2 * half});
+    Rect visible = rect_intersection(canvas->clip, (Rect){left, top, side, side});
+    for (int x = visible.x; x < visible.x + visible.width && visible.height > 0; x++) {
+        int across = 2 * (x - left) + 1 - side;
+        uint32_t square = (uint32_t)side * (uint32_t)side - (uint32_t)across * (uint32_t)across;
+        int half = (int)shape_isqrt(square) / 2;
+        Canvas strip = canvas_clipped(canvas, (Rect){x, v[1] - half, 1, 2 * half});
         image_draw_quad(&strip, cover, quad);
     }
 }
@@ -427,10 +425,10 @@ ECHO_NP_FACES_CODE static void draw(Machine *machine, SceneOp op)
         shape_trapezoid(canvas, rect_from(v), v[4], (Color)v[5]);
         break;
     case SCENE_OP_GRADIENT:
-        fill_gradient(canvas, rect_from(v), (Color)v[4], (Color)v[5]);
+        canvas_fill_gradient(canvas, rect_from(v), (Color)v[4], (Color)v[5]);
         break;
     case SCENE_OP_LATTICE:
-        shape_lattice(canvas, rect_from(v), v[4], (Color)v[5]);
+        canvas_fill_lattice(canvas, rect_from(v), v[4], (Color)v[5]);
         break;
     case SCENE_OP_SEGMENT_STYLE:
         machine->style = (SegmentStyle){(uint8_t)v[0], (uint8_t)v[1], (uint8_t)v[2],

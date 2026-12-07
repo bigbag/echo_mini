@@ -183,6 +183,73 @@ static bool drawn_in(const NpTestScene *scene, Rect area)
     return false;
 }
 
+static void constant(Program *program, uint16_t target, int32_t value)
+{
+    op(program, OP_CONST);
+    put(program, target);
+    put(program, (uint16_t)value);
+    put(program, (uint16_t)((uint32_t)value >> 16));
+}
+
+static void an_extreme_gradient_keeps_its_visible_colors(void)
+{
+    Program program = {.size = 0};
+    constant(&program, FIRST_FREE, INT32_MAX);
+    constant(&program, FIRST_FREE + 1, -INT32_MAX / 2);
+    constant(&program, FIRST_FREE + 2, 0xFFFF);
+    op(&program, OP_GRADIENT);
+    put(&program, number(0));
+    put(&program, FIRST_FREE + 1);
+    put(&program, number(320));
+    put(&program, FIRST_FREE);
+    put(&program, number(0));
+    put(&program, FIRST_FREE + 2);
+    NpTestScene scene = run(&program, NULL, 0);
+    CHECK_EQUAL(0x7BEF, at(&scene, 0, 0));
+    CHECK_EQUAL(0x7BEF, at(&scene, 319, 169));
+}
+
+static void an_extreme_lattice_keeps_its_visible_spacing(void)
+{
+    Program program = {.size = 0};
+    constant(&program, FIRST_FREE, INT32_MAX);
+    op(&program, OP_LATTICE);
+    put(&program, number(-2));
+    put(&program, number(-2));
+    put(&program, FIRST_FREE);
+    put(&program, FIRST_FREE);
+    put(&program, number(3));
+    put(&program, number(31));
+    NpTestScene scene = run(&program, NULL, 0);
+    CHECK_EQUAL(31, at(&scene, 0, 1));
+    CHECK_EQUAL(31, at(&scene, 3, 1));
+    CHECK_EQUAL(NP_TEST_SENTINEL, at(&scene, 1, 1));
+}
+
+static void oversized_round_covers_do_not_block_later_drawing(void)
+{
+    Program program = {.size = 0};
+    constant(&program, FIRST_FREE, INT32_MAX);
+    op(&program, OP_ROUND_COVER);
+    put(&program, number(0));
+    put(&program, number(0));
+    put(&program, FIRST_FREE);
+    rect(&program, 10, 10, number(31));
+    NpTestScene scene = np_test_scene(NP_FACE_STANDARD, NP_TEST_LAYOUTS[0], NP_TEST_PLAYING);
+    static const Color cover[] = {RED};
+    scene.frame.cover = (Image){.pixels = cover, .width = 1, .height = 1};
+    run_scene(&scene, &program, NULL, 0);
+    CHECK_EQUAL(NP_TEST_SENTINEL, at(&scene, 1, 1));
+    CHECK_EQUAL(31, at(&scene, 11, 11));
+    constant(&program, FIRST_FREE, INT16_MAX);
+    op(&program, OP_ROUND_COVER);
+    put(&program, number(0));
+    put(&program, number(0));
+    put(&program, FIRST_FREE);
+    run_scene(&scene, &program, NULL, 0);
+    CHECK_EQUAL(RED, at(&scene, 319, 169));
+}
+
 static void a_scene_computes_and_draws(void)
 {
     Program program = {.size = 0};
@@ -546,6 +613,9 @@ int main(void)
         TEST_CASE(an_empty_or_missing_scene_draws_nothing),
         TEST_CASE(a_cut_short_or_unknown_op_stops_the_scene),
         TEST_CASE(an_endless_loop_stops_after_its_steps),
+        TEST_CASE(an_extreme_gradient_keeps_its_visible_colors),
+        TEST_CASE(an_extreme_lattice_keeps_its_visible_spacing),
+        TEST_CASE(oversized_round_covers_do_not_block_later_drawing),
         TEST_CASE(inputs_and_registers_out_of_range_cannot_be_written),
         TEST_CASE(text_past_the_string_table_is_left_out),
         TEST_CASE(a_scene_shows_the_lyric_lines_around_the_current_one),

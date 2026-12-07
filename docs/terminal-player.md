@@ -15,13 +15,17 @@ Home contains exactly Recent (R in a circle), File manager (folder) and Settings
 
 Directory order follows the filesystem. Lists page through a small cache. Long display names are clipped at a UTF-8 boundary; selection uses the complete name. Paths remain limited to 259 UTF-8 bytes plus the terminator. The file browser allows 32 directory transitions, but the scanner has a separate 32-level stack including its root; an internal-volume prefix consumes an additional level. The playback path limit can be reached first. Large directory walks and path searches can take time; they service audio while working.
 
+Both indexers reject an audio path that exceeds 259 UTF-8 bytes, including the leading slash and the internal-volume prefix. The scan reports the error before it replaces the library. Shorten the path and scan again.
+
+Desktop sync uses the saved Folder order setting. Missing or invalid settings use File names.
+
 The default theme and any saved theme remain available. Select Settings → Display → Theme → Phosphor for green text and a flat green selection. The existing fonts remain in use. Language packs include the new Folder order strings, with Russian translations; new Home labels and file-manager errors are English.
 
 ## Recent storage
 
 `/.echo/recent.bin` is reserved at 4096 bytes. It contains two 2048-byte banks with a version, sequence number and checksum. Each successful save replaces the other bank. Loading uses the newest valid bank. A torn or corrupt bank can fall back to the preceding complete save. This does not guarantee recovery from filesystem metadata damage or every power failure.
 
-Positions are updated in memory during playback. Writes occur every 15 seconds, on pause, before audio release to USB, at shutdown and before rescan. Failed writes remain pending, with background retries at one-second intervals. A rescan is postponed if Recent cannot be saved. Power loss or shutdown before a successful save can still lose the latest position. The file is kept with the existing system files on microSD; it is not a separate internal-storage database.
+Positions are updated in memory during playback. Writes occur every 15 seconds, on pause, before audio release to USB, at shutdown and before rescan. Failed writes remain pending, with background retries at one-second intervals. A rescan is postponed if Recent, the player resume or spoken bookmarks cannot be saved. Power loss or shutdown before a successful save can still lose the latest position. The file is kept with the existing system files on microSD; it is not a separate internal-storage database.
 
 Paths include the volume. Internal paths use the existing `/:internal/` namespace. Entries remain valid when a library rebuild changes track numbers. They do not identify a physical card: inserting another card with the same path can refer to another file.
 
@@ -33,7 +37,7 @@ The half-size artwork cache shrinks from seven slots to one. Now Playing keeps i
 
 Linker regions and the image format are unchanged. The build produces `HIFIEC90.IMG` for 8 GB and `MINIV898.IMG` for 512 MB. These two custom images are byte-identical; the filenames match the stock update mechanisms. Model-specific stock recovery images remain different.
 
-USB still detects a host and offers Storage, DAC or Charge only. A charger uses ordinary charging. The previous stabilization changes remain in this build. USB DAC is still UAC1 at 44.1/48 kHz, 16/24 bit, without EQ. Local codec and FAT16/FAT32/exFAT capabilities are unchanged. This phase adds no APE, WMA, DSD, NTFS or ext filesystem support.
+USB still detects a host and offers Storage, DAC or Charge only. A charger uses ordinary charging. The previous stabilization changes remain in this build. USB DAC is still UAC1 at 44.1/48 kHz, 16/24 bit, without EQ. FAT16, mirrored FAT32 and single-FAT exFAT are supported. The player refuses unmirrored FAT32 and multi-FAT exFAT before writing to them. This prevents allocation through a stale FAT copy. This phase adds no APE, WMA, DSD, NTFS or ext filesystem support.
 
 ## Verification
 

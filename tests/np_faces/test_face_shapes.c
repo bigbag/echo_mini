@@ -110,7 +110,7 @@ static void paint_colon(Canvas *canvas, int lit)
 static void paint_lattice(Canvas *canvas, int variant)
 {
     (void)variant;
-    shape_lattice(canvas, (Rect){4, 6, 20, 12}, 3, FOREGROUND);
+    canvas_fill_lattice(canvas, (Rect){4, 6, 20, 12}, 3, FOREGROUND);
 }
 
 static void paint_spans(Canvas *canvas, int variant)
@@ -520,7 +520,7 @@ static void the_lattice_stays_inside_its_area_and_ignores_a_zero_pitch(void)
     CHECK_EQUAL(BACKGROUND, at(grid, 6, 18));
     CHECK_EQUAL(BACKGROUND, at(grid, 24, 8));
     Canvas none = fresh(other);
-    shape_lattice(&none, (Rect){4, 6, 20, 12}, 0, FOREGROUND);
+    canvas_fill_lattice(&none, (Rect){4, 6, 20, 12}, 0, FOREGROUND);
     CHECK_EQUAL(SIDE * SIDE, count_of(other, BACKGROUND));
 }
 

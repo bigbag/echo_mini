@@ -13,8 +13,10 @@ const SETTLE_MS = 380;
 const LONG_MS = 800;
 const HELD_MS = 600000;
 const THEME_BUFFER = 160 * 1024;
-const TO_ALBUMS = [tap(KEY.play), tap(KEY.down), tap(KEY.down), tap(KEY.down), tap(KEY.play)];
-const TO_ALL_SONGS = [tap(KEY.play), ...Array(6).fill(tap(KEY.down)), tap(KEY.play)];
+const TO_SETTINGS = [tap(KEY.up), tap(KEY.play)];
+const TO_MUSIC = [...TO_SETTINGS, tap(KEY.up), tap(KEY.up), tap(KEY.play)];
+const TO_ALBUMS = [...TO_MUSIC, tap(KEY.down), tap(KEY.down), tap(KEY.play)];
+const TO_ALL_SONGS = [...TO_MUSIC, ...Array(5).fill(tap(KEY.down)), tap(KEY.play)];
 
 export const SCREENS = {
   home: [],
@@ -22,10 +24,10 @@ export const SCREENS = {
   playing: [...TO_ALBUMS, tap(KEY.play), tap(KEY.play)],
   toast: [...TO_ALBUMS, hold(KEY.play, LONG_MS)],
   letters: [...TO_ALL_SONGS, hold(KEY.down, HELD_MS, 0)],
-  settings: [tap(KEY.down), tap(KEY.play)],
+  settings: TO_SETTINGS,
 };
 
-const BACK_TO_HOME = Array(4).fill(tap(KEY.back));
+const BACK_TO_HOME = [hold(KEY.back, LONG_MS)];
 
 function songScript(song) {
   return [
@@ -117,7 +119,7 @@ export class Preview {
   }
 
   start(orientation, screen, accent = 0, face = 0, playback = PLAYBACK) {
-    this.turned = orientation !== 0;
+    this.turned = orientation === 1;
     this.wasm.preview_modes(playback.volume ?? -1, playback.shuffle, playback.repeat);
     this.wasm.preview_start(orientation, face, accent);
     if (this.themeBytes) {

@@ -54,6 +54,9 @@ static void become_idle(Player *player)
 
 static void save_up_next(const Player *player)
 {
+    if (!player->fingerprint_valid) {
+        return;
+    }
     uint8_t bytes[UP_NEXT_STATE_SIZE];
     up_next_encode(&player->up_next, player->fingerprint, bytes);
     (void)hal_file_write(PLAYER_UP_NEXT_PATH, bytes, sizeof bytes);
@@ -259,7 +262,8 @@ static bool move_and_start(Player *player, int direction, bool wrap)
 void player_init(Player *player, const Library *library)
 {
     player->library = library;
-    player->fingerprint = library_fingerprint(library);
+    player->fingerprint = 0;
+    player->fingerprint_valid = library_fingerprint(library, &player->fingerprint);
     player->queue.library = library;
     player->queue.count = 0;
     up_next_clear(&player->up_next);
@@ -610,7 +614,7 @@ void player_flush_save(Player *player)
 
 bool player_save(Player *player)
 {
-    if (!player->has_track) {
+    if (!player->has_track || !player->fingerprint_valid) {
         player->save_pending = false;
         player->save_failed = false;
         return false;
@@ -673,6 +677,9 @@ static void load_up_next(Player *player)
 
 ECHO_STARTUP_CODE bool player_restore(Player *player)
 {
+    if (!player->fingerprint_valid) {
+        return false;
+    }
     ResumeState state;
     load_up_next(player);
     if (!read_resume_state(&state) || state.library_fingerprint != player->fingerprint ||

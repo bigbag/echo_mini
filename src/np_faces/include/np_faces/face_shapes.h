@@ -54,4 +54,3 @@ void shape_spoke(Canvas *canvas, const ShapeSpoke *spoke, Color color);
 void shape_digit(Canvas *canvas, const SegmentStyle *style, Point origin, uint8_t mask);
 void shape_colon(Canvas *canvas, const SegmentStyle *style, Point origin, bool lit);
 uint8_t shape_digit_mask(unsigned digit);
-void shape_lattice(Canvas *canvas, Rect area, int pitch, Color color);

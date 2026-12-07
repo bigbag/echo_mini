@@ -603,7 +603,7 @@ AlacResult alac_decode_frame(AlacDecoder *decoder, FlacInput input, uint32_t off
             skip_fill(reader);
             break;
         case ELEMENT_END:
-            return filled > 0 ? ALAC_OK : ALAC_ERROR;
+            return ALAC_ERROR;
         default:
             return ALAC_UNSUPPORTED;
         }

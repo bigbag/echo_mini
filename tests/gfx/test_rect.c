@@ -1,3 +1,5 @@
+#include <limits.h>
+
 #include "check.h"
 #include "gfx/rect.h"
 
@@ -44,6 +46,15 @@ static void rects_without_area_are_empty(void)
     CHECK(!rect_is_empty((Rect){0, 0, 1, 1}));
 }
 
+static void extreme_coordinates_clip_without_wrapping(void)
+{
+    Rect screen = {0, 0, 320, 170};
+    check_rect(screen, rect_intersection(screen, (Rect){-1, -1, INT_MAX, INT_MAX}));
+    CHECK(rect_is_empty(rect_intersection(screen, (Rect){INT_MAX, INT_MAX, 20, 20})));
+    CHECK(rect_is_empty(rect_intersection(screen, (Rect){INT_MIN, INT_MIN, 20, 20})));
+    CHECK(rect_is_empty(rect_intersection(screen, (Rect){-1, -1, INT_MIN, INT_MIN})));
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -52,6 +63,7 @@ int main(void)
         TEST_CASE(disjoint_rects_have_an_empty_intersection),
         TEST_CASE(rects_that_only_touch_have_an_empty_intersection),
         TEST_CASE(rects_without_area_are_empty),
+        TEST_CASE(extreme_coordinates_clip_without_wrapping),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

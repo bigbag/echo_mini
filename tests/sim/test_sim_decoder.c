@@ -161,6 +161,16 @@ static void an_aac_track_plays_and_seeks_like_ffmpeg_decodes_it(void)
     sim_decoder_close(&decoder);
 }
 
+static void aac_frames_with_a_different_channel_count_are_refused(void)
+{
+    SimMp4 decoder;
+    CHECK(sim_mp4_open(&decoder, ECHO_FIXTURE_DIR "/aac/mono_48k.m4a"));
+    decoder.track.channels = 2;
+    float frames[2048 * 2];
+    CHECK_EQUAL(0, sim_mp4_read(&decoder, frames, 2048, 2));
+    sim_mp4_close(&decoder);
+}
+
 static void an_opus_track_plays_and_seeks_like_libopus_decodes_it(void)
 {
     SimDecoder decoder;
@@ -201,6 +211,7 @@ int main(void)
     static const TestCase cases[] = {
         TEST_CASE(an_alac_track_plays_and_seeks_exactly),
         TEST_CASE(an_aac_track_plays_and_seeks_like_ffmpeg_decodes_it),
+        TEST_CASE(aac_frames_with_a_different_channel_count_are_refused),
         TEST_CASE(an_opus_track_plays_and_seeks_like_libopus_decodes_it),
         TEST_CASE(a_qoa_track_plays_and_seeks_like_the_reference_decoder),
         TEST_CASE(a_mono_qoa_plays_on_both_sides),

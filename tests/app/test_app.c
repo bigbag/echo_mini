@@ -16,6 +16,7 @@
 #include "engine/recent_store.h"
 #include "engine/scrobbler_log.h"
 #include "engine/settings_store.h"
+#include "engine/spoken_store.h"
 #include "fake_hal.h"
 #include "fixture_library.h"
 #include "frame_overlay.h"
@@ -4296,10 +4297,55 @@ static void a_failed_recent_save_postpones_rescan_until_the_position_can_be_save
     CHECK_EQUAL(27000, saved.entries[0].position_ms);
 }
 
+static void a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_save(void)
+{
+    static const uint8_t audio[16] = {'q', 'o', 'a', 'f', 1, 0, 0, 0, 2, 0, 0xAC, 0x44};
+    static const char path[] = "/Audiobooks/Chapter.qoa";
+    for (int fail = 0; fail < 2; fail++) {
+        start_app_with_library();
+        fake_hal_add_directory_entry("/", "Audiobooks", true, false);
+        fake_hal_add_directory_entry("/Audiobooks/", "Chapter.qoa", false, false);
+        fake_hal_add_directory_entry("/Audiobooks", "Chapter.qoa", false, false);
+        fake_hal_add_file(path, audio, sizeof audio);
+        app_request_rescan();
+        step();
+        select_home(1);
+        tap(KEY_PLAY);
+        tap(KEY_PLAY);
+        tap(KEY_PLAY);
+        CHECK(playing_path_is(path));
+        CHECK(app_player_status().spoken);
+        fake_hal_audio_set_position(42000);
+        step();
+        int scans = fake_hal_scratch_borrow_count();
+        if (fail != 0) {
+            fake_hal_fail_writes(1);
+            app_request_rescan();
+            step();
+            CHECK_EQUAL(scans, fake_hal_scratch_borrow_count());
+            CHECK_EQUAL(42000, app_player_status().position_ms);
+            now_ms += 1000;
+        }
+        app_request_rescan();
+        step();
+        CHECK(fake_hal_scratch_borrow_count() > scans);
+        CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+        CHECK_EQUAL(42000, app_player_status().position_ms);
+        uint32_t size = 0;
+        const uint8_t *bytes = fake_hal_file_bytes(SPOKEN_STORE_PATH, &size);
+        Bookmarks bookmarks;
+        Bookmark bookmark;
+        CHECK(bytes != NULL && bookmarks_decode(bytes, size, &bookmarks));
+        CHECK(bookmarks_find(&bookmarks, spoken_bookmark_key(path), &bookmark));
+        CHECK_EQUAL(42000, bookmark.position_ms);
+    }
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
         TEST_CASE(a_failed_recent_save_postpones_rescan_until_the_position_can_be_saved),
+        TEST_CASE(a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_save),
         TEST_CASE(home_views_open_recent_files_and_settings),
         TEST_CASE(settings_keep_the_saved_shuffle_and_repeat_choices),
         TEST_CASE(recent_survives_audio_release_and_resumes_after_restart),

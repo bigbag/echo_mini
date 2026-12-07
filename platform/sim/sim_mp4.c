@@ -151,7 +151,8 @@ static bool decode_aac(SimMp4 *mp4, uint32_t length)
 {
     NeAACDecFrameInfo info;
     mp4->interleaved = NeAACDecDecode(mp4->aac, &info, mp4->frame, length);
-    if (info.error != 0 || (info.samples > 0 && mp4->interleaved == NULL)) {
+    if (info.error != 0 ||
+        (info.samples > 0 && (mp4->interleaved == NULL || info.channels != mp4->track.channels))) {
         return false;
     }
     mp4->buffered = info.channels > 0 ? (uint32_t)info.samples / info.channels : 0;

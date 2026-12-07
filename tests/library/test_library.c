@@ -185,7 +185,9 @@ static uint32_t fingerprint_with_track_count(uint8_t track_count)
     fixture.bytes[TRACKS_OFFSET_FIELD + 4] = track_count;
     Library library;
     library_open(&library, memory_source(&fixture.memory), fixture.size);
-    return library_fingerprint(&library);
+    uint32_t fingerprint = 0;
+    CHECK(library_fingerprint(&library, &fingerprint));
+    return fingerprint;
 }
 
 static void the_fingerprint_is_stable_for_the_same_library(void)
@@ -199,6 +201,20 @@ static void the_fingerprint_changes_when_the_library_changes(void)
 {
     uint32_t original = fingerprint_with_track_count(FIXTURE_TRACKS);
     CHECK(original != fingerprint_with_track_count(FIXTURE_TRACKS - 1));
+}
+
+static void a_failed_fingerprint_chunk_does_not_publish_an_identity(void)
+{
+    Library *library = fixture_library_open(&fixture);
+    uint32_t expected = 0;
+    CHECK(library_fingerprint(library, &expected));
+    uint32_t fingerprint = expected ^ 1u;
+    fixture.memory.failing = true;
+    CHECK(!library_fingerprint(library, &fingerprint));
+    CHECK_EQUAL(expected ^ 1u, fingerprint);
+    fixture.memory.failing = false;
+    CHECK(library_fingerprint(library, &fingerprint));
+    CHECK_EQUAL(expected, fingerprint);
 }
 
 static void playlists_link_to_their_tracks_in_order(void)
@@ -250,6 +266,7 @@ int main(void)
         TEST_CASE(album_keys_are_stable_and_distinct),
         TEST_CASE(the_fingerprint_is_stable_for_the_same_library),
         TEST_CASE(the_fingerprint_changes_when_the_library_changes),
+        TEST_CASE(a_failed_fingerprint_chunk_does_not_publish_an_identity),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

@@ -288,7 +288,7 @@ static void a_missing_music_root_says_so(void)
 
 enum {
     TREE_CAPACITY = 4096,
-    TREE_PATH = 96,
+    TREE_PATH = 320,
     FRAME_BYTES = 417,
     FRAMES = 3
 };
@@ -571,6 +571,41 @@ static void a_listing_at_an_odd_address_builds_the_same_library(void)
     CHECK(library_compare(aligned.bytes, aligned.length, odd.bytes, odd.length));
 }
 
+static void paths_must_fit_playback_on_both_volumes(void)
+{
+    static const char *const PREFIXES[] = {"/Book/", "/:internal/Book/"};
+    static Output output;
+    char path[TREE_PATH];
+    for (size_t volume = 0; volume < 2; volume++) {
+        for (size_t wide = 0; wide < 2; wide++) {
+            for (size_t length = 259; length <= 260; length++) {
+                start_tree();
+                memset(path, 'a', length);
+                size_t prefix = strlen(PREFIXES[volume]);
+                memcpy(path, PREFIXES[volume], prefix);
+                for (size_t byte = prefix; wide != 0 && byte + 1 < length - 4; byte += 2) {
+                    path[byte] = (char)0xD0;
+                    path[byte + 1] = (char)0xB0;
+                }
+                memcpy(path + length - 4, ".mp3", 5);
+                tree_add(path);
+                output.bytes[0] = 0xA5;
+                ScanStats stats;
+                ScanResult result = scan_tree(16 * 1024, &output, &stats);
+                if (length == 259) {
+                    CHECK_EQUAL(SCAN_OK, result);
+                    CHECK_EQUAL(1u, stats.tracks);
+                    CHECK(library_holds_every_path(&output));
+                } else {
+                    CHECK_EQUAL(SCAN_PATH_TOO_LONG, result);
+                    CHECK_EQUAL(0u, output.length);
+                    CHECK_EQUAL(0xA5, output.bytes[0]);
+                }
+            }
+        }
+    }
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -586,6 +621,7 @@ int main(void)
         TEST_CASE(a_big_folder_nested_in_big_folders_is_read_in_batches),
         TEST_CASE(batches_build_the_same_library_as_one_whole_read),
         TEST_CASE(a_listing_at_an_odd_address_builds_the_same_library),
+        TEST_CASE(paths_must_fit_playback_on_both_volumes),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

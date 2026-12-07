@@ -125,11 +125,37 @@ void canvas_blend_rect(Canvas *canvas, Rect area, Color color, uint8_t alpha)
     }
 }
 
-void canvas_fill_gradient(Canvas *canvas, Rect area, Color top, Color bottom)
+__attribute__((noinline)) void canvas_fill_lattice(Canvas *canvas, Rect area, int pitch,
+                                                   Color color)
 {
-    for (int row = 0; row < area.height; row++) {
+    Rect visible = rect_intersection(canvas->clip, area);
+    if (pitch <= 0 || rect_is_empty(visible)) {
+        return;
+    }
+    int64_t first_x = (int64_t)area.x + 2;
+    int64_t first_y = (int64_t)area.y + 2;
+    if (first_x < visible.x) {
+        first_x += ((visible.x - first_x + pitch - 1) / pitch) * pitch;
+    }
+    if (first_y < visible.y) {
+        first_y += ((visible.y - first_y + pitch - 1) / pitch) * pitch;
+    }
+    for (int64_t x = first_x; x < (int64_t)visible.x + visible.width; x += pitch) {
+        canvas_fill_rect(canvas, (Rect){(int)x, visible.y, 1, visible.height}, color);
+    }
+    for (int64_t y = first_y; y < (int64_t)visible.y + visible.height; y += pitch) {
+        canvas_fill_rect(canvas, (Rect){visible.x, (int)y, visible.width, 1}, color);
+    }
+}
+
+__attribute__((noinline)) void canvas_fill_gradient(Canvas *canvas, Rect area, Color top,
+                                                    Color bottom)
+{
+    Rect visible = rect_intersection(canvas->clip, area);
+    for (int y = visible.y; y < visible.y + visible.height && visible.width > 0; y++) {
+        int row = (int)((int64_t)y - area.y);
         Color color = color_between(top, bottom, row, area.height - 1);
-        canvas_fill_rect(canvas, (Rect){area.x, area.y + row, area.width, 1}, color);
+        canvas_fill_rect(canvas, (Rect){visible.x, y, visible.width, 1}, color);
     }
 }
 

@@ -462,6 +462,62 @@ static void a_session_from_another_library_is_ignored(void)
     CHECK_EQUAL(PLAYER_IDLE, player_status(&player).state);
 }
 
+static void a_same_length_path_replacement_invalidates_numeric_resume(void)
+{
+    Player *started = playing(0);
+    fake_hal_audio_set_position(42000);
+    CHECK(player_save(started));
+    LibraryTrack track;
+    CHECK(library_read_track(&fixture.library, started->track, &track));
+    uint32_t path = fixture.library.sections[LIBRARY_STRINGS].offset + track.path;
+    fixture.bytes[path] = 'Z';
+    Player resumed;
+    player_init(&resumed, &fixture.library);
+    CHECK(!player_restore(&resumed));
+    CHECK(!player_status(&resumed).has_track);
+}
+
+static void a_failed_fingerprint_neither_reuses_nor_overwrites_zero_id_saves(void)
+{
+    Player *started = playing(0);
+    CHECK(started->fingerprint_valid);
+    started->fingerprint = 0;
+    fake_hal_audio_set_position(42000);
+    CHECK(player_save(started));
+    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_play_next(started, HELP));
+    Player resumed;
+    player_init(&resumed, &fixture.library);
+    resumed.fingerprint = 0;
+    CHECK(player_restore(&resumed));
+    CHECK_EQUAL(42000, player_status(&resumed).position_ms);
+    CHECK_EQUAL(1, resumed.up_next.count);
+
+    fixture.memory.failing = true;
+    player_init(&resumed, &fixture.library);
+    fixture.memory.failing = false;
+    CHECK(!resumed.fingerprint_valid);
+    CHECK(!player_restore(&resumed));
+    CHECK(!player_status(&resumed).has_track);
+    CHECK_EQUAL(0, resumed.up_next.count);
+
+    fake_hal_add_file(HELLS_BELLS_PATH, NULL, 0);
+    int writes = fake_hal_write_attempts();
+    CHECK(player_restore_path(&resumed, HELLS_BELLS_PATH, 9000, SEED));
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&resumed).state);
+    CHECK_EQUAL(9000, player_status(&resumed).position_ms);
+    CHECK(!player_save(&resumed));
+    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_add_to_up_next(&resumed, ARMY_OF_ME));
+    CHECK_EQUAL(writes, fake_hal_write_attempts());
+
+    player_init(&resumed, &fixture.library);
+    resumed.fingerprint = 0;
+    CHECK(player_restore(&resumed));
+    CHECK_EQUAL(42000, player_status(&resumed).position_ms);
+    player_toggle_pause(&resumed);
+    player_skip(&resumed, 1);
+    CHECK_EQUAL(HELP, player_status(&resumed).track);
+}
+
 static void the_session_is_saved_regularly_while_playing(void)
 {
     Player *started = playing(0);
@@ -769,6 +825,8 @@ int main(void)
         TEST_CASE(changing_shuffle_keeps_the_current_track_playing),
         TEST_CASE(a_saved_session_resumes_paused_at_its_position),
         TEST_CASE(a_session_from_another_library_is_ignored),
+        TEST_CASE(a_same_length_path_replacement_invalidates_numeric_resume),
+        TEST_CASE(a_failed_fingerprint_neither_reuses_nor_overwrites_zero_id_saves),
         TEST_CASE(the_session_is_saved_regularly_while_playing),
         TEST_CASE(pausing_writes_the_session_only_when_it_is_flushed),
         TEST_CASE(saving_at_once_clears_the_pending_save),

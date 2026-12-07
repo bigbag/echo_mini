@@ -75,7 +75,8 @@ static void draw_column(Canvas *canvas, Column column, const Image *image, int q
     Sampler sampler = sampler_at(&column, image, quad_width, first - column.top);
     Color *target = pixel_address(canvas, column.x, first);
     for (int count = last - first; count > 0; count--) {
-        *target = sampler.column[(int)(sampler.position >> STEP_SHIFT) * width];
+        int row = min_of((int)(sampler.position >> STEP_SHIFT), image->height - 1);
+        *target = sampler.column[row * width];
         target += stride;
         sampler.position += sampler.step;
     }
@@ -100,7 +101,8 @@ static void draw_lit_column(Canvas *canvas, Column column, const Image *image, i
     Sampler sampler = sampler_at(&column, image, quad_width, first - column.top);
     Color *target = pixel_address(canvas, column.x, first);
     for (int count = last - first; count > 0; count--) {
-        *target = color_scale(sampler.column[(int)(sampler.position >> STEP_SHIFT) * width], light);
+        int row = min_of((int)(sampler.position >> STEP_SHIFT), image->height - 1);
+        *target = color_scale(sampler.column[row * width], light);
         target += stride;
         sampler.position += sampler.step;
     }

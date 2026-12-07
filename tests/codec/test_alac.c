@@ -264,6 +264,28 @@ static void a_cut_frame_is_an_error(void)
     free(file.bytes);
 }
 
+static void a_stereo_frame_cannot_end_after_only_one_channel(void)
+{
+    Buffer file = load("alac", "mono_16_22k", "m4a");
+    Mp4Track track;
+    Mp4Stream stream;
+    uint32_t first = 0;
+    CHECK(mp4_probe(input_of(&file), &track));
+    CHECK(mp4_stream_open(&stream, input_of(&file), &track, 0, &first));
+    Buffer records = drain(mp4_stream_input(&stream));
+    AlacConfig config;
+    CHECK(alac_parse_config(records.bytes + 4, ALAC_CONFIG_BYTES, &config));
+    uint32_t at = 4 + ALAC_CONFIG_BYTES;
+    uint32_t length = mp4_record_length(records.bytes + at);
+    alac_start(&decoder, config);
+    CHECK_EQUAL(ALAC_OK, alac_decode_frame(&decoder, input_of(&records), at + 4, length));
+    config.channels = 2;
+    alac_start(&decoder, config);
+    CHECK_EQUAL(ALAC_ERROR, alac_decode_frame(&decoder, input_of(&records), at + 4, length));
+    free(records.bytes);
+    free(file.bytes);
+}
+
 static void unsupported_configs_are_refused(void)
 {
     uint8_t bytes[ALAC_CONFIG_BYTES] = {0, 0, 0x10, 0, 0, 16, 40, 10, 14, 2, 0,    255,
@@ -302,6 +324,7 @@ int main(void)
         TEST_CASE(seeking_past_the_end_leaves_only_the_config),
         TEST_CASE(the_tagged_fixture_plays_a_steady_tone),
         TEST_CASE(a_cut_frame_is_an_error),
+        TEST_CASE(a_stereo_frame_cannot_end_after_only_one_channel),
         TEST_CASE(unsupported_configs_are_refused),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

@@ -593,10 +593,22 @@ def internal_root(internal):
     return None if internal is None else internal.root
 
 
+def saved_folder_order(card):
+    try:
+        with (card / ECHO_FOLDER / "settings.bin").open("rb") as file:
+            data = file.read(52)
+    except FileNotFoundError:
+        return "names"
+    if (len(data) != 52 or data[:6] != b"EMST\x0a\x00" or
+            struct.unpack_from("<I", data, 48)[0] != cover_export.fnv1a(data[:48])):
+        return "names"
+    return "tags" if data[44] == 1 else "names"
+
+
 def build_library(card, internal=None, excluded=frozenset()):
     step("Reading the music...")
     tracks, playlists, failures = library_index.scan(card, internal_root(internal), excluded)
-    model = library_index.build_library(tracks, playlists)
+    model = library_index.build_library(tracks, playlists, saved_folder_order(card))
     try:
         data = library_index.encode_library(model)
     except ValueError as error:

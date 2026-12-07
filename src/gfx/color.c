@@ -90,7 +90,7 @@ Color color_scale(Color color, unsigned light)
 static unsigned channel_between(unsigned from, unsigned to, int step, int steps)
 {
     int difference = (int)to - (int)from;
-    return (unsigned)((int)from + difference * step / steps);
+    return (unsigned)((int)from + (int64_t)difference * step / steps);
 }
 
 Color color_between(Color from, Color to, int step, int steps)

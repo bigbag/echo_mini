@@ -17,6 +17,7 @@ MAX_U8 = 0xFF
 MAX_U16 = 0xFFFF
 MAX_U32 = 0xFFFFFFFF
 MAX_CHAPTERS = 255
+PLAYER_PATH_CAPACITY = 260
 UNKNOWN_ARTIST = "Unknown Artist"
 UNKNOWN_ALBUM = "Unknown Album"
 UNKNOWN_GENRE = "Unknown Genre"
@@ -640,6 +641,8 @@ def checked_index(value):
 def encode_tracks(model, strings):
     data = bytearray()
     for position, track in enumerate(model.tracks):
+        if len(track.path.encode("utf-8")) + 2 > PLAYER_PATH_CAPACITY:
+            raise ValueError(f"track path exceeds 259 UTF-8 bytes: /{track.path}")
         data += TRACK_RECORD.pack(strings.add(track.title), strings.add(track.path),
                                   model.track_albums[position], model.track_artists[position],
                                   model.track_genres[position], model.track_folders[position],

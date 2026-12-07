@@ -8,8 +8,8 @@ const schema = JSON.parse(readFileSync(join(site, "theme_schema.json"), "utf-8")
 const preview = await Preview.load(async (name) => new Uint8Array(readFileSync(join(site, name))), schema);
 const usual = { song: null, paused: false, at: null, volume: null, shuffle: 0, repeat: 0 };
 
-function shown(screen, playback) {
-  preview.start(0, screen, 0, 0, { ...usual, ...playback });
+function shown(screen, playback, orientation = 0) {
+  preview.start(orientation, screen, 0, 0, { ...usual, ...playback });
   for (let spent = 0; preview.busy && spent < 20000; spent += 100) {
     preview.advance(100);
   }
@@ -55,6 +55,12 @@ preview.seek(0.75);
 const sought = preview.status();
 assert.equal(sought.state, PLAYER.paused, "moving through a paused song leaves it paused");
 assert.ok(Math.abs(sought.position - sought.duration * 0.75) < 1000);
+
+for (const orientation of [0, 1, 2]) {
+  const status = shown("playing", { paused: true, at: 0.5 }, orientation);
+  assert.equal(status.state, PLAYER.paused, `orientation ${orientation} opens the player`);
+  assert.ok(Math.abs(status.position - status.duration / 2) < 1000);
+}
 
 const files = JSON.parse(readFileSync(join(site, "demo_files.json"), "utf-8"));
 for (const { file } of files) {

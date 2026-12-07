@@ -971,7 +971,7 @@ static void draw_notice(void *context, Canvas *canvas)
     screen->draw(screen->context, canvas);
 }
 
-static void start_playback(void)
+ECHO_STARTUP_CODE static void start_playback(void)
 {
     cover_cache_close(&app.covers);
     library_store_open(&app.library);
@@ -1209,7 +1209,10 @@ static void explain_refusals(uint32_t now_ms)
 static void run_rescan(void)
 {
     uint32_t now_ms = hal_clock_milliseconds();
-    if (!recent_store_flush(&app.recent, player_status(&app.player), now_ms)) {
+    PlayerStatus status = player_status(&app.player);
+    spoken_store_flush(&app.spoken, status, now_ms);
+    if (!recent_store_flush(&app.recent, status, now_ms) ||
+        (status.has_track && !player_save(&app.player)) || app.spoken.dirty) {
         app_wake();
         toast_show(&app.toast, i18n_text(STR_SETTINGS_SAVE_FAILED), now_ms);
         return;

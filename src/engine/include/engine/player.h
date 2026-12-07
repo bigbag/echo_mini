@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/path.h"
 #include "hal/audio.h"
 #include "library/library.h"
 #include "library/library_browse.h"
@@ -16,8 +17,7 @@ enum {
     PLAYER_DEFAULT_VOLUME = 12,
     PLAYER_RESTART_THRESHOLD_MS = 3000,
     PLAYER_SAVE_INTERVAL_MS = 15000,
-    PLAYER_SAVE_RETRY_MS = 1000,
-    PLAYER_PATH_CAPACITY = 260
+    PLAYER_SAVE_RETRY_MS = 1000
 };
 
 typedef enum PlayerUpNextResult {
@@ -53,6 +53,7 @@ typedef struct Player {
     PlayQueue queue;
     UpNext up_next;
     bool from_up_next;
+    bool fingerprint_valid;
     RepeatMode repeat;
     ShuffleMode shuffle;
     uint8_t volume;

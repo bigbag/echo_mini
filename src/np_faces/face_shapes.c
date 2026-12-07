@@ -15,7 +15,6 @@ enum {
     SQRT_TOP_BIT = 1 << 30,
     SPOKE_FAR = 1 << 30,
     SPOKE_Q4_UNIT = SHAPE_Q4 * SHAPE_UNIT,
-    LATTICE_OFFSET = 2,
     DIGIT_SEGMENTS = 10,
     BAR_COUNT = 3,
     POST_COUNT = 4,
@@ -380,17 +379,4 @@ ECHO_NP_FACES_CODE void shape_colon(Canvas *canvas, const SegmentStyle *style, P
 ECHO_NP_FACES_CODE uint8_t shape_digit_mask(unsigned digit)
 {
     return digit < DIGIT_SEGMENTS ? DIGIT_MASKS[digit] : 0;
-}
-
-ECHO_NP_FACES_CODE void shape_lattice(Canvas *canvas, Rect area, int pitch, Color color)
-{
-    if (pitch <= 0) {
-        return;
-    }
-    for (int x = area.x + LATTICE_OFFSET; x < area.x + area.width; x += pitch) {
-        canvas_fill_rect(canvas, (Rect){x, area.y, 1, area.height}, color);
-    }
-    for (int y = area.y + LATTICE_OFFSET; y < area.y + area.height; y += pitch) {
-        canvas_fill_rect(canvas, (Rect){area.x, y, area.width, 1}, color);
-    }
 }

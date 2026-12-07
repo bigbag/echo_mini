@@ -309,11 +309,31 @@ static void a_reflection_stays_inside_the_clip(void)
     CHECK_EQUAL(0x3000, canvas_pixel_at(&canvas, 3, 4));
 }
 
+static void extreme_upscaling_stays_inside_the_source_image(void)
+{
+    static const Color source[] = {PAINT};
+    Image image = {.pixels = source, .width = 1, .height = 1};
+    Quad quad = flat(0, -32767, WIDTH, 65534);
+    for (int lit = 0; lit < 2; lit++) {
+        Canvas canvas = make_canvas((Rect){0, 0, WIDTH, HEIGHT});
+        if (lit != 0) {
+            image_draw_quad_lit(&canvas, image, quad,
+                                (QuadLight){COLOR_LIGHT_FULL, COLOR_LIGHT_FULL});
+        } else {
+            image_draw_quad(&canvas, image, quad);
+        }
+        for (int index = 0; index < WIDTH * HEIGHT; index++) {
+            CHECK_EQUAL(PAINT, pixels[index]);
+        }
+    }
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
         TEST_CASE(an_image_at_its_own_size_is_copied),
         TEST_CASE(a_larger_quad_scales_the_image_up),
+        TEST_CASE(extreme_upscaling_stays_inside_the_source_image),
         TEST_CASE(a_slanted_quad_shrinks_toward_its_far_edge),
         TEST_CASE(every_pixel_comes_from_its_source_pixel),
         TEST_CASE(drawing_stays_inside_the_clip),

@@ -468,6 +468,29 @@ class EncodeLibraryTest(unittest.TestCase):
         self.assertEqual(0, blob[0])
         self.assertEqual(1, blob.count(b"\0AC/DC\0"))
 
+    def test_paths_fit_playback_on_both_volumes_in_utf8_bytes(self):
+        for prefix in ("Book/", ":internal/Book/"):
+            for character in ("a", "б"):
+                for length in (258, 259):
+                    with self.subTest(prefix=prefix, character=character, length=length):
+                        room = length - len(prefix) - len(".mp3")
+                        count, extra = divmod(room, len(character.encode("utf-8")))
+                        path = prefix + character * count + "a" * extra + ".mp3"
+                        track = numbered_track(path, "Chapter", "Book", 1, 1)
+                        model = library_index.build_library([track])
+                        if length == 259:
+                            with self.assertRaisesRegex(ValueError, "track path exceeds"):
+                                library_index.encode_library(model)
+                        else:
+                            data = library_index.encode_library(model)
+                            tracks_offset = SECTION_ENTRY.unpack_from(data, 8)[0]
+                            path_offset = TRACK_RECORD.unpack_from(data, tracks_offset)[1]
+                            strings_offset = SECTION_ENTRY.unpack_from(
+                                data, 8 + 9 * SECTION_ENTRY.size)[0]
+                            start = strings_offset + path_offset
+                            self.assertEqual(path.encode("utf-8"),
+                                             data[start:data.index(b"\0", start)])
+
 
 class PlaylistParsingTest(unittest.TestCase):
     def test_entries_skip_comments_and_blank_lines(self):

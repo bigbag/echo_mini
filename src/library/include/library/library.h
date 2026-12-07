@@ -95,5 +95,5 @@ bool library_read_folder(const Library *library, uint32_t index, LibraryFolder *
 bool library_read_index(const Library *library, LibrarySection section, uint32_t position,
                         uint16_t *value);
 bool library_read_string(const Library *library, uint32_t offset, char *buffer, size_t capacity);
-uint32_t library_fingerprint(const Library *library);
+bool library_fingerprint(const Library *library, uint32_t *fingerprint);
 uint32_t library_album_key(const Library *library, uint32_t album_index);

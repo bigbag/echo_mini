@@ -1,4 +1,5 @@
 #include "library/library_scan.h"
+#include "core/path.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -359,6 +360,9 @@ static ScanResult builder_result(BuilderResult result)
 
 static ScanResult add_file(ScanState *state, const ScanJob *job, ScanStats *stats)
 {
+    if (state->path_length >= PLAYER_PATH_CAPACITY) {
+        return SCAN_PATH_TOO_LONG;
+    }
     ByteSource source;
     uint32_t size = 0;
     stats->files++;

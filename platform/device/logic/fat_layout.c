@@ -192,6 +192,9 @@ static bool read_layout(FatVolume *volume, const uint8_t *boot)
     volume->cluster_count = (total - used) >> volume->cluster_shift;
     volume->root_cluster = fat_le32(boot + 44);
     volume->type = volume->cluster_count < FAT32_MINIMUM_CLUSTERS ? FAT_TYPE_16 : FAT_TYPE_32;
+    if (volume->type == FAT_TYPE_32 && (fat_le16(boot + 40) & 0x0080) != 0) {
+        return false;
+    }
     uint32_t info = fat_le16(boot + 48);
     bool has_info = volume->type == FAT_TYPE_32 && info != 0 && info != 0xFFFF;
     volume->info_sector = has_info ? volume->volume_start + info : 0;
@@ -209,7 +212,7 @@ static bool read_exfat_layout(FatVolume *volume, const uint8_t *boot)
     volume->cluster_count = fat_le32(boot + 92);
     volume->root_cluster = fat_le32(boot + 96);
     volume->cluster_shift = boot[109];
-    return boot[108] == EXFAT_SECTOR_SHIFT &&
+    return volume->fat_count == 1 && boot[108] == EXFAT_SECTOR_SHIFT &&
            volume->cluster_shift <= EXFAT_MAXIMUM_CLUSTER_SHIFT && volume->cluster_count >= 1 &&
            volume->root_cluster >= FIRST_CLUSTER;
 }

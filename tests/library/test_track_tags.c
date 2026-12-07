@@ -309,6 +309,36 @@ static void a_truncated_file_fails_cleanly(void)
     free(fixture.bytes);
 }
 
+static void mp4_duration_requires_complete_versioned_fields(void)
+{
+    static TrackTags tags;
+    for (int version = 0; version <= 2; version++) {
+        for (uint32_t length = 0; length <= 32; length++) {
+            uint8_t bytes[84] = {0};
+            bytes[3] = (uint8_t)(52 + length);
+            memcpy(bytes + 4, "moov", 4);
+            bytes[11] = (uint8_t)(44 + length);
+            memcpy(bytes + 12, "trak", 4);
+            bytes[19] = (uint8_t)(36 + length);
+            memcpy(bytes + 20, "mdia", 4);
+            bytes[27] = 20;
+            memcpy(bytes + 28, "hdlr", 4);
+            memcpy(bytes + 40, "soun", 4);
+            bytes[47] = (uint8_t)(8 + length);
+            memcpy(bytes + 48, "mdhd", 4);
+            bytes[52] = (uint8_t)version;
+            uint32_t unit = version == 0 ? 64 : 72;
+            uint32_t duration = version == 0 ? 68 : 80;
+            bytes[unit + 2] = bytes[duration + 2] = 3;
+            bytes[unit + 3] = bytes[duration + 3] = 0xE8;
+            MemorySource memory = {.bytes = bytes, .size = 52 + length};
+            CHECK(track_tags_read(memory_source(&memory), memory.size, TAG_FORMAT_MP4, &tags));
+            bool complete = (version == 0 && length >= 20) || (version == 1 && length >= 32);
+            CHECK_EQUAL(complete ? 1000 : 0, tags.duration_ms);
+        }
+    }
+}
+
 static const char *const ALL_FIXTURES[] = {
     "tagged.flac", "tagged.ogg",     "../opus/tagged.opus",
     "id3v24.mp3",  "id3v23_vbr.mp3", "id3v1_no_xing.mp3",
@@ -467,6 +497,7 @@ int main(void)
         TEST_CASE(odd_spaces_become_plain_spaces_and_ends_are_trimmed),
         TEST_CASE(formats_come_from_the_extension_in_any_case),
         TEST_CASE(a_truncated_file_fails_cleanly),
+        TEST_CASE(mp4_duration_requires_complete_versioned_fields),
         TEST_CASE(damaged_files_never_read_outside_the_file),
         TEST_CASE(album_versions_come_from_every_tag_kind_that_has_one),
         TEST_CASE(flac_comments_carry_replay_gains),

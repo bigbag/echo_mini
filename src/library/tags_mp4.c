@@ -102,16 +102,16 @@ static void read_duration(TagReader *reader, const Atom *trak)
     Atom mdhd;
     uint8_t data[32];
     if (!find_child(reader, trak, 0, "mdia", &mdia) ||
-        !find_child(reader, &mdia, 0, "mdhd", &mdhd) ||
+        !find_child(reader, &mdia, 0, "mdhd", &mdhd) || mdhd.end == mdhd.body ||
         !tag_read(reader, mdhd.body, data, mdhd.end - mdhd.body < 32 ? mdhd.end - mdhd.body : 32)) {
         return;
     }
     uint32_t unit = 0;
     uint64_t length = 0;
-    if (data[0] == 0) {
+    if (data[0] == 0 && mdhd.end - mdhd.body >= 20) {
         unit = tag_be32(data + 12);
         length = tag_be32(data + 16);
-    } else if (data[0] == 1) {
+    } else if (data[0] == 1 && mdhd.end - mdhd.body >= 32) {
         unit = tag_be32(data + 20);
         length = tag_be64(data + 24);
     }

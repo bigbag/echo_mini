@@ -287,14 +287,28 @@ static uint32_t hash_word(uint32_t hash, uint32_t value)
     return hash_update(hash, bytes, sizeof bytes);
 }
 
-uint32_t library_fingerprint(const Library *library)
+bool library_fingerprint(const Library *library, uint32_t *fingerprint)
 {
     uint32_t hash = HASH_START;
     for (int section = 0; section < LIBRARY_SECTION_COUNT; section++) {
         hash = hash_word(hash, library->sections[section].offset);
         hash = hash_word(hash, library->sections[section].count);
+        if (section == LIBRARY_TRACKS || section == LIBRARY_STRINGS) {
+            LibrarySectionInfo info = library->sections[section];
+            uint32_t bytes = info.count * info.record_size;
+            uint8_t buffer[512];
+            for (uint32_t offset = 0; offset < bytes;) {
+                uint32_t count = bytes - offset < sizeof buffer ? bytes - offset : sizeof buffer;
+                if (!read_source(library, info.offset + offset, buffer, count)) {
+                    return false;
+                }
+                hash = hash_update(hash, buffer, count);
+                offset += count;
+            }
+        }
     }
-    return hash;
+    *fingerprint = hash;
+    return true;
 }
 
 enum {

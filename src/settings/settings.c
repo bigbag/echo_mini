@@ -11,7 +11,6 @@ enum {
     USB_MODE_VERSION = 3,
     DAC_VOLUME_VERSION = 4,
     ORIENTATION_VERSION = 5,
-    LANGUAGE_VERSION = 6,
     DAC_VERSION = 7,
     OPTIONS_VERSION = 8,
     WIDE_VERSION = 9,
@@ -33,7 +32,6 @@ enum {
     USB_MODE_FIELD = 15,
     DAC_VOLUME_FIELD = 16,
     ORIENTATION_FIELD = 17,
-    LANGUAGE_FIELD = 18,
     DAC_FIELD = 19,
     OLD_CHECKSUM_FIELD = 20,
     OPTIONS_FIELD = 20,
@@ -104,7 +102,6 @@ Settings settings_defaults(void)
         .usb_mode = USB_MODE_STORAGE,
         .dac_volume = SETTINGS_DEFAULT_DAC_VOLUME,
         .orientation = ORIENTATION_LANDSCAPE,
-        .language = LANGUAGE_ENGLISH,
         .filter = 0,
         .balance = SETTINGS_BALANCE_CENTER,
     };
@@ -203,7 +200,6 @@ void settings_encode(const Settings *settings, uint8_t *bytes)
     bytes[USB_MODE_FIELD] = (uint8_t)settings->usb_mode;
     bytes[DAC_VOLUME_FIELD] = settings->dac_volume;
     bytes[ORIENTATION_FIELD] = (uint8_t)settings->orientation;
-    bytes[LANGUAGE_FIELD] = (uint8_t)settings->language;
     bytes[DAC_FIELD] = (uint8_t)(settings->filter << FILTER_SHIFT | settings->balance);
     for (int option = 0; option < SETTINGS_OPTION_COUNT; option++) {
         bytes[OPTIONS_FIELD + option] = settings->options[option];
@@ -246,7 +242,6 @@ static bool values_valid(const uint8_t *bytes)
            bytes[USB_MODE_FIELD] < USB_MODE_COUNT &&
            bytes[DAC_VOLUME_FIELD] <= SETTINGS_VOLUME_MAX &&
            bytes[ORIENTATION_FIELD] < ORIENTATION_COUNT &&
-           (bytes[VERSION_FIELD] < LANGUAGE_VERSION || bytes[LANGUAGE_FIELD] < LANGUAGE_COUNT) &&
            (bytes[VERSION_FIELD] < DAC_VERSION ||
             ((bytes[DAC_FIELD] >> FILTER_SHIFT) < DAC_FILTER_COUNT &&
              (bytes[DAC_FIELD] & BALANCE_MASK) < SETTINGS_BALANCE_STEPS)) &&
@@ -277,8 +272,6 @@ bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings)
         .orientation = bytes[VERSION_FIELD] < ORIENTATION_VERSION
                            ? ORIENTATION_LANDSCAPE
                            : (Orientation)bytes[ORIENTATION_FIELD],
-        .language = bytes[VERSION_FIELD] < LANGUAGE_VERSION ? LANGUAGE_ENGLISH
-                                                            : (Language)bytes[LANGUAGE_FIELD],
         .filter = bytes[VERSION_FIELD] < DAC_VERSION ? 0 : bytes[DAC_FIELD] >> FILTER_SHIFT,
         .balance = bytes[VERSION_FIELD] < DAC_VERSION ? SETTINGS_BALANCE_CENTER
                                                       : bytes[DAC_FIELD] & BALANCE_MASK,

@@ -1625,23 +1625,15 @@ bool hal_system_restart_pending(void)
 
 static const uint8_t *language_pack;
 static uint32_t language_pack_size;
-static uint32_t language_requested;
 
 void fake_hal_set_language_pack(const uint8_t *pack, uint32_t size)
 {
     language_pack = pack;
     language_pack_size = size;
-    language_requested = 0;
 }
 
-uint32_t fake_hal_language_requested(void)
+bool hal_language_pack(const uint8_t **pack, uint32_t *size)
 {
-    return language_requested;
-}
-
-bool hal_language_pack(uint32_t language, const uint8_t **pack, uint32_t *size)
-{
-    language_requested = language;
     if (language_pack == NULL) {
         return false;
     }

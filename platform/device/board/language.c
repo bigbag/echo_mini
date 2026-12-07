@@ -8,17 +8,17 @@
 
 enum {
     SECTOR_BYTES = 512,
-    LANGUAGE_RAM_BYTES = 0x3000
+    LANGUAGE_RAM_BYTES = 0x2000
 };
 
 static uint32_t pack[LANGUAGE_RAM_BYTES / 4] __attribute__((section(".language_ram")));
 
-bool hal_language_pack(uint32_t language, const uint8_t **bytes, uint32_t *size)
+bool hal_language_pack(const uint8_t **bytes, uint32_t *size)
 {
     EmmcInfo info;
     uint32_t offset;
     uint32_t length;
-    if (!board_glyphs_entry(FONT_PACK_FACES + language, &offset, &length) || length == 0 ||
+    if (!board_glyphs_entry(FONT_PACK_FACES, &offset, &length) || length == 0 ||
         length > LANGUAGE_RAM_BYTES || offset % SECTOR_BYTES != 0 || !emmc_start(&info)) {
         return false;
     }

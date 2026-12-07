@@ -34,7 +34,6 @@ static Settings custom_settings(void)
     settings.usb_mode = USB_MODE_DAC;
     settings.dac_volume = 37;
     settings.orientation = ORIENTATION_PORTRAIT_FLIPPED;
-    settings.language = LANGUAGE_KOREAN;
     return settings;
 }
 
@@ -146,36 +145,28 @@ static void a_version_four_file_ignores_whatever_sits_in_the_orientation_byte(vo
     CHECK_EQUAL(ORIENTATION_LANDSCAPE, decoded.orientation);
 }
 
-static void the_language_is_saved_at_byte_eighteen(void)
+static void legacy_languages_preserve_settings_and_are_reserved_on_save(void)
 {
-    Settings settings = custom_settings();
+    Settings original = custom_settings();
+    original.options[OPTION_THEME] = THEME_DUSK;
+    original.options[OPTION_UI_STYLE] = 1;
     uint8_t bytes[SETTINGS_FILE_SIZE];
-    settings_encode(&settings, bytes);
-    CHECK_EQUAL(LANGUAGE_KOREAN, bytes[LANGUAGE_FIELD]);
-}
-
-static void a_version_five_file_loads_in_english(void)
-{
-    Settings settings = custom_settings();
-    Settings decoded;
-    uint8_t bytes[SETTINGS_FILE_SIZE];
-    settings_encode(&settings, bytes);
-    bytes[VERSION_FIELD] = 5;
-    bytes[LANGUAGE_FIELD] = LANGUAGE_COUNT;
-    rewrite_checksum(bytes);
-    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
-    CHECK_EQUAL(LANGUAGE_ENGLISH, decoded.language);
-    CHECK_EQUAL(settings.orientation, decoded.orientation);
-}
-
-static void an_unknown_language_is_rejected(void)
-{
-    Settings settings = custom_settings();
-    uint8_t bytes[SETTINGS_FILE_SIZE];
-    settings_encode(&settings, bytes);
-    bytes[LANGUAGE_FIELD] = LANGUAGE_COUNT;
-    rewrite_checksum(bytes);
-    CHECK(!settings_decode(bytes, sizeof bytes, &settings));
+    settings_encode(&original, bytes);
+    for (int language = 1; language <= 18; language++) {
+        bytes[LANGUAGE_FIELD] = (uint8_t)language;
+        uint32_t checksum = hash_update(HASH_START, bytes, OPTIONS_CHECKSUM_FIELD);
+        for (int index = 0; index < 4; index++) {
+            bytes[OPTIONS_CHECKSUM_FIELD + index] = (uint8_t)(checksum >> (8 * index));
+        }
+        Settings decoded;
+        CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+        CHECK_EQUAL(original.volume, decoded.volume);
+        CHECK_EQUAL(original.orientation, decoded.orientation);
+        CHECK_EQUAL(THEME_DUSK, decoded.options[OPTION_THEME]);
+        CHECK_EQUAL(1, decoded.options[OPTION_UI_STYLE]);
+        settings_encode(&decoded, bytes);
+        CHECK_EQUAL(0, bytes[LANGUAGE_FIELD]);
+    }
 }
 
 static void an_unknown_orientation_is_rejected(void)
@@ -261,7 +252,6 @@ static void a_version_six_file_loads_with_the_first_filter_and_centred_balance(v
     CHECK(settings_decode(bytes, sizeof bytes, &decoded));
     CHECK_EQUAL(0, decoded.filter);
     CHECK_EQUAL(SETTINGS_BALANCE_CENTER, decoded.balance);
-    CHECK_EQUAL(LANGUAGE_KOREAN, decoded.language);
 }
 
 static void an_unknown_filter_or_balance_is_rejected(void)
@@ -313,7 +303,6 @@ static void settings_survive_a_round_trip(void)
     CHECK_EQUAL(original.usb_mode, decoded.usb_mode);
     CHECK_EQUAL(original.dac_volume, decoded.dac_volume);
     CHECK_EQUAL(original.orientation, decoded.orientation);
-    CHECK_EQUAL(original.language, decoded.language);
 }
 
 static void a_corrupted_file_is_rejected(void)
@@ -378,7 +367,6 @@ static void a_version_7_file_loads_with_the_options_off(void)
     rewrite_checksum(bytes);
     Settings decoded;
     CHECK(settings_decode(bytes, sizeof bytes, &decoded));
-    CHECK_EQUAL(LANGUAGE_KOREAN, decoded.language);
     for (int option = 0; option < SETTINGS_OPTION_COUNT; option++) {
         CHECK_EQUAL(0, decoded.options[option]);
     }
@@ -424,7 +412,6 @@ static void check_same_values(const Settings *expected, const Settings *actual)
     CHECK_EQUAL(expected->usb_mode, actual->usb_mode);
     CHECK_EQUAL(expected->dac_volume, actual->dac_volume);
     CHECK_EQUAL(expected->orientation, actual->orientation);
-    CHECK_EQUAL(expected->language, actual->language);
     CHECK_EQUAL(expected->filter, actual->filter);
     CHECK_EQUAL(expected->balance, actual->balance);
 }
@@ -610,7 +597,7 @@ static void a_face_from_a_newer_firmware_is_accepted_up_to_the_eighth_slot(void)
         bytes[NOW_PLAYING_FACE_FIELD] = face;
         put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
         CHECK(settings_decode(bytes, sizeof bytes, &decoded));
-        CHECK_EQUAL(LANGUAGE_KOREAN, decoded.language);
+        CHECK_EQUAL(face, decoded.options[OPTION_NOW_PLAYING_FACE]);
     }
     bytes[NOW_PLAYING_FACE_FIELD] = NP_FACE_OPTION_SLOTS;
     put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
@@ -735,9 +722,7 @@ int main(void)
         TEST_CASE(the_orientation_is_saved_at_byte_seventeen),
         TEST_CASE(a_version_four_file_keeps_its_values_and_loads_in_landscape),
         TEST_CASE(a_version_four_file_ignores_whatever_sits_in_the_orientation_byte),
-        TEST_CASE(the_language_is_saved_at_byte_eighteen),
-        TEST_CASE(a_version_five_file_loads_in_english),
-        TEST_CASE(an_unknown_language_is_rejected),
+        TEST_CASE(legacy_languages_preserve_settings_and_are_reserved_on_save),
         TEST_CASE(an_unknown_orientation_is_rejected),
         TEST_CASE(a_newer_version_is_rejected),
         TEST_CASE(the_filter_and_balance_share_byte_nineteen),

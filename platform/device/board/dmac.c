@@ -1,5 +1,6 @@
 #include "dmac.h"
 
+#include "board.h"
 #include "hal/clock.h"
 #include "registers.h"
 
@@ -94,6 +95,9 @@ void dmac_stop(void)
         uint32_t start = hal_clock_milliseconds();
         while ((register_read(DMAC_CHANNEL_ENABLE) & CHANNEL_BIT) != 0 &&
                hal_clock_milliseconds() - start < STOP_TIMEOUT_MS) {
+        }
+        if ((register_read(DMAC_CHANNEL_ENABLE) & CHANNEL_BIT) != 0) {
+            board_fail_stop();
         }
     }
     register_write(CHANNEL_CFG_LOW, register_read(CHANNEL_CFG_LOW) & ~CFG_SUSPEND);

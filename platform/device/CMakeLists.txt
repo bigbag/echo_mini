@@ -374,7 +374,7 @@ add_custom_target(echo_target_audit
     USES_TERMINAL
 )
 set(ECHO_GLYPH_FACE_ARGUMENTS "")
-foreach(face_file ${ECHO_GLYPH_FACE_FILES} ${ECHO_LANGUAGE_PACK_FILES} ${ECHO_BUILTIN_THEME_FILES})
+foreach(face_file ${ECHO_GLYPH_FACE_FILES} ${ECHO_LANGUAGE_PACK_FILE} ${ECHO_BUILTIN_THEME_FILES})
     list(APPEND ECHO_GLYPH_FACE_ARGUMENTS --glyph-face ${face_file})
 endforeach()
 

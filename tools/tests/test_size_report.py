@@ -152,7 +152,9 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(lines[0], "code window: 4,096 of 157,292 bytes, 153,196 free")
         self.assertEqual(lines[1], "loaded total (code + .data + .bss): 135,176 of 437,600 bytes, "
                                    "302,424 free")
-        self.assertEqual(lines[2], "resident tables: 15,152 of 18,432 bytes, 3,280 free")
+        limit = size_report.RESIDENT_CAPACITY
+        self.assertEqual(lines[2], f"resident tables: 15,152 of {limit:,} bytes, "
+                                   f"{limit - 15152:,} free")
         self.assertEqual(lines[3], "np_faces: 6,160 of 13,824 bytes, 7,664 free")
         self.assertEqual(lines[4], "scenes after np_faces: 6,144 of 6,164 bytes, 20 free")
         self.assertEqual(lines[5], ".high_ram: 69,632 of 72,192 bytes, 2,560 free")
@@ -246,7 +248,7 @@ class CheckTest(unittest.TestCase):
         cases = [
             ("echo_device", ".code", 157292),
             ("echo_device", ".bss", 433496),
-            ("echo_device", ".resident", 18432),
+            ("echo_device", ".resident", size_report.RESIDENT_CAPACITY),
             ("echo_device", ".startup", 12288),
             ("echo_device", ".high_ram", 72192),
             ("echo_rescan_overlay", ".overlay", 86016),
@@ -305,13 +307,14 @@ class CheckTest(unittest.TestCase):
             self.write_maps()
 
     def test_summary_and_full_report_enforce_the_selected_build(self):
-        self.sections["echo_device"][".resident"] = 18433
+        limit = size_report.RESIDENT_CAPACITY
+        self.sections["echo_device"][".resident"] = limit + 1
         self.write_maps()
         for flags in (("--summary",), ()):
             with self.subTest(flags=flags):
                 result, output, _ = self.run_check(*flags)
                 self.assertEqual(result, 1)
-                self.assertIn("18,433 of 18,432", output)
+                self.assertIn(f"{limit + 1:,} of {limit:,}", output)
 
     def test_explicit_partial_map_checks_without_claiming_complete_image(self):
         path = self.build / "partial.map"

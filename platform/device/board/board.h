@@ -50,6 +50,7 @@ void board_panic_show(const char *title, const uint32_t *frame, uint32_t status)
 void board_watchdog_start(void);
 void board_watchdog_kick(void);
 void board_watchdog_after_clock_change(void);
+_Noreturn void board_fail_stop(void);
 uint16_t board_battery_boot_reading(void);
 const char *board_audio_current_path(void);
 const char *board_audio_last_path(void);

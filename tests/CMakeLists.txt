@@ -21,9 +21,16 @@ echo_add_unit_test(NAME test_key_tracker SOURCES core/test_key_tracker.c LIBRARI
 echo_add_unit_test(NAME test_utf8 SOURCES core/test_utf8.c LIBRARIES echo_core)
 echo_add_unit_test(NAME test_volume_path SOURCES core/test_volume_path.c LIBRARIES echo_core)
 echo_add_unit_test(NAME test_i18n SOURCES core/test_i18n.c LIBRARIES echo_core)
-string(REPLACE ";" "|" ECHO_LANGUAGE_PACK_PATHS "${ECHO_LANGUAGE_PACK_FILES}")
-echo_add_unit_test(NAME test_language_packs SOURCES core/test_language_packs.c LIBRARIES echo_core echo_settings)
-target_compile_definitions(test_language_packs PRIVATE ECHO_LANGUAGE_PACK_PATHS="${ECHO_LANGUAGE_PACK_PATHS}")
+echo_add_unit_test(NAME test_language_packs SOURCES core/test_language_packs.c LIBRARIES echo_core)
+target_compile_definitions(test_language_packs PRIVATE ECHO_LANGUAGE_PACK_PATH="${ECHO_LANGUAGE_PACK_FILE}")
+echo_add_unit_test(NAME test_board_dmac_stop SOURCES device/test_board_dmac_stop.c LIBRARIES echo_device_logic)
+echo_add_unit_test(NAME test_board_core1_stop SOURCES device/test_board_core1_stop.c LIBRARIES echo_device_logic)
+target_compile_options(test_board_core1_stop PRIVATE -ffunction-sections -fdata-sections)
+if(APPLE)
+    target_link_options(test_board_core1_stop PRIVATE -Wl,-dead_strip)
+else()
+    target_link_options(test_board_core1_stop PRIVATE -Wl,--gc-sections)
+endif()
 echo_add_unit_test(NAME test_string_builder SOURCES core/test_string_builder.c LIBRARIES echo_core)
 echo_add_unit_test(NAME test_format SOURCES core/test_format.c LIBRARIES echo_core)
 echo_add_unit_test(NAME test_random SOURCES core/test_random.c LIBRARIES echo_core)
@@ -573,7 +580,6 @@ if(EXISTS ${ECHO_TOOLS_PYTHON})
     add_test(NAME language_packs_up_to_date
         COMMAND ${ECHO_TOOLS_PYTHON} ${PROJECT_SOURCE_DIR}/tools/lang_pack.py
             --catalogue ${PROJECT_SOURCE_DIR}/src/core/include/core
-            --languages ${PROJECT_SOURCE_DIR}/assets/lang
             --output ${PROJECT_SOURCE_DIR}/src/lang/packs
             --check
     )

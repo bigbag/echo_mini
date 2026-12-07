@@ -166,7 +166,7 @@ selection_top = "#b00030"
 selection_shine = "#e06080"
 ```
 
-- `name` is 1 to 12 bytes. Blue, Red, Orange, Green, Teal, Purple, Pink and Graphite are shown in the player's language; any other name is shown as written.
+- `name` is 1 to 12 bytes. Blue, Red, Orange, Green, Teal, Purple, Pink and Graphite use built-in English labels. Other names appear as written.
 - `selection_background` fills the row (and the whole row with the flat Highlight), `selection_top` is the top of the gradient and `selection_shine` the shine line.
 - The first accent is the one a player uses until someone picks another. A theme without accents keeps its own selection colours.
 - Accents are never taken from `dark.toml`: a theme offers only the ones it lists.

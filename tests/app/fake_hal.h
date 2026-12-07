@@ -40,7 +40,6 @@ void fake_hal_set_startup(bool present);
 int fake_hal_startup_loads(void);
 int fake_hal_startup_releases(void);
 void fake_hal_set_language_pack(const uint8_t *pack, uint32_t size);
-uint32_t fake_hal_language_requested(void);
 void fake_hal_set_reserve_result(HalReserveResult result);
 int fake_hal_reserve_count(void);
 void fake_hal_set_grow_limit(uint32_t limit);

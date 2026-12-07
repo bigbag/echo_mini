@@ -949,11 +949,11 @@ static void show_card_setup(void)
     app_show_notice("EchoPod", i18n_text(STR_BOOT_CARD_SETUP));
 }
 
-ECHO_STARTUP_CODE static void apply_language(Language language)
+ECHO_STARTUP_CODE static void apply_language(void)
 {
     const uint8_t *pack;
     uint32_t size;
-    if (!hal_language_pack((uint32_t)language, &pack, &size) || !i18n_attach(pack, size)) {
+    if (!hal_language_pack(&pack, &size) || !i18n_attach(pack, size)) {
         i18n_detach();
     }
 }
@@ -961,7 +961,7 @@ ECHO_STARTUP_CODE static void apply_language(Language language)
 ECHO_STARTUP_CODE static void start_up(void)
 {
     uint32_t now_ms = hal_clock_milliseconds();
-    apply_language(LANGUAGE_ENGLISH);
+    apply_language();
     key_tracker_init(&app.keys, &KEY_CONFIG);
     frame_stats_reset(&app.frame_stats);
     frame_stats_reset(&app.update_stats);
@@ -989,7 +989,6 @@ ECHO_STARTUP_CODE static void start_up(void)
     theme_store_start(app.settings.settings.options[OPTION_THEME]);
     hal_power_confirm_start(app.settings.settings.options[OPTION_POWER_ON] == POWER_ON_HOLD);
     clock_store_start(&app.clock, &app.settings.settings, now_ms);
-    apply_language(app.settings.settings.language);
     apply_orientation();
     equalizer_store_load(&app.equalizer);
     start_playback();

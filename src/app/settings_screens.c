@@ -53,11 +53,6 @@ ECHO_RESIDENT static const StringId START_OPTIONS[START_SCREEN_COUNT - 2] = {
     STR_SETTINGS_MAIN_MENU, STR_MENU_NOW_PLAYING, STR_MENU_ALBUMS,        STR_MENU_ARTISTS,
     STR_MENU_FAVORITES,     STR_MENU_PLAYLISTS,   STR_MENU_ALBUM_ARTISTS, STR_MENU_GENRES,
     STR_MENU_FOLDERS,       STR_MENU_ALL_SONGS};
-ECHO_RESIDENT static const StringId LANGUAGE_OPTIONS[LANGUAGE_COUNT] = {
-    STR_LANGUAGE_EN, STR_LANGUAGE_ZH, STR_LANGUAGE_JA, STR_LANGUAGE_KO, STR_LANGUAGE_DE,
-    STR_LANGUAGE_FR, STR_LANGUAGE_ES, STR_LANGUAGE_IT, STR_LANGUAGE_PT, STR_LANGUAGE_NL,
-    STR_LANGUAGE_SV, STR_LANGUAGE_DA, STR_LANGUAGE_NO, STR_LANGUAGE_FI, STR_LANGUAGE_RU,
-    STR_LANGUAGE_UK, STR_LANGUAGE_PL, STR_LANGUAGE_ID, STR_LANGUAGE_VI};
 ECHO_RESIDENT static const StringId SHOWN_OPTIONS[2] = {STR_ON, STR_OFF};
 ECHO_RESIDENT static const StringId SWITCH_OPTIONS[2] = {STR_OFF, STR_ON};
 ECHO_RESIDENT static const StringId REPLAY_GAIN_OPTIONS[REPLAY_GAIN_COUNT] = {
@@ -326,19 +321,6 @@ static void choose_usb_mode(void *context, int index)
     toast_show(settings->toast, i18n_text(USB_MODE_MESSAGES[index]), hal_clock_milliseconds());
 }
 
-static int current_language(const void *context)
-{
-    return (int)settings_of(context)->language;
-}
-
-static void choose_language(void *context, int index)
-{
-    SettingsContext *settings = context;
-    editable_settings(context)->language = (Language)index;
-    save(context);
-    toast_show(settings->toast, i18n_text(STR_LANGUAGE_RESTART), hal_clock_milliseconds());
-}
-
 static uint8_t *option_of(const SettingsEntry *entry)
 {
     return &entry->owner->context.store->settings.options[entry->choice->slot - 1];
@@ -391,8 +373,6 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
      choose_start, NULL, 0},
     {STR_SETTINGS_USB_MODE, USB_MODE_OPTIONS, NULL, USB_MODE_COUNT, current_usb_mode,
      choose_usb_mode, NULL, 0},
-    {STR_LANGUAGE_TITLE, LANGUAGE_OPTIONS, NULL, LANGUAGE_COUNT, current_language, choose_language,
-     NULL, 0},
     OPTION_CHOICE(STR_SETTINGS_ACCENT, ACCENT_OPTIONS, OPTION_ACCENT),
     OPTION_CHOICE(STR_SETTINGS_HIGHLIGHT, HIGHLIGHT_OPTIONS, OPTION_HIGHLIGHT),
     OPTION_CHOICE(STR_SETTINGS_BATTERY_PERCENT, SHOWN_OPTIONS, OPTION_BATTERY),
@@ -563,7 +543,6 @@ enum {
     CHOICE_OUTPUT,
     CHOICE_START,
     CHOICE_USB_MODE,
-    CHOICE_LANGUAGE,
     CHOICE_ACCENT,
     CHOICE_HIGHLIGHT,
     CHOICE_BATTERY,
@@ -628,9 +607,8 @@ ECHO_RESIDENT static const uint8_t ROWS[] = {
     CHOICE_UI_STYLE,     ROW_FOLDERS,       ROW_RESCAN,
     CHOICE_START,        CHOICE_LYRICS,     CHOICE_HISTORY,
     CHOICE_FOLDER_ORDER, CHOICE_ROCKER,     CHOICE_SWAP,
-    CHOICE_MENU_KEY,     CHOICE_POWER_ON,   CHOICE_LANGUAGE,
-    ROW_DATE_TIME,       CHOICE_AUTO_OFF,   CHOICE_USB_MODE,
-    CHOICE_USB_PROMPT};
+    CHOICE_MENU_KEY,     CHOICE_POWER_ON,   ROW_DATE_TIME,
+    CHOICE_AUTO_OFF,     CHOICE_USB_MODE,   CHOICE_USB_PROMPT};
 
 enum {
     SOUND_ROWS = 6,
@@ -641,7 +619,7 @@ enum {
     BUTTONS_FIRST = LIBRARY_FIRST + LIBRARY_ROWS,
     BUTTONS_ROWS = 4,
     SYSTEM_FIRST = BUTTONS_FIRST + BUTTONS_ROWS,
-    SYSTEM_ROWS = 5
+    SYSTEM_ROWS = 4
 };
 
 ECHO_RESIDENT static const SettingsGroupRows GROUPS[SETTINGS_GROUP_COUNT] = {

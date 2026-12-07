@@ -20,7 +20,7 @@ enum {
     DECODE_TIMEOUT_MS = 10000,
     REPLY_TIMEOUT_MS = 200,
     SECTOR_BYTES = 512,
-    MP3_PROGRAM_OFFSET = 0x240000,
+    MP3_PROGRAM_OFFSET = 0x241000,
     FLAC_PROGRAM_OFFSET = 0x280000,
     AAC_PROGRAM_OFFSET = 0x2A0200,
     OPUS_PROGRAM_OFFSET = 0x218000,
@@ -65,6 +65,13 @@ static uint32_t bus_now_ms(void *context)
 }
 
 static const Core1Bus BUS = {bus_read, bus_write, bus_delay_ms, bus_now_ms, NULL};
+
+static void stop_core1(void)
+{
+    if (core1_stop(&BUS) != CORE1_OK) {
+        board_fail_stop();
+    }
+}
 
 static HalCore1Status status_of(Core1Result result)
 {
@@ -235,7 +242,7 @@ bool board_core1_start_stream(Core1Program program, uint32_t rate)
     }
     board_start_record_step_done();
     if (result != CORE1_OK) {
-        core1_stop(&BUS);
+        stop_core1();
         return false;
     }
     streaming = true;
@@ -248,7 +255,7 @@ void board_core1_stop(void)
 {
     if (streaming) {
         board_start_record_step(HAL_START_STEP_CORE1_STOP);
-        core1_stop(&BUS);
+        stop_core1();
         streaming = false;
         board_start_record_step_done();
     }
@@ -286,8 +293,8 @@ HalCore1Test hal_system_core1_test(void)
         test.cycles = (HalLoopCycles){.register_centi = register_read(CORE1_SHARED_REGISTER_CENTI),
                                       .memory_centi = register_read(CORE1_SHARED_MEMORY_CENTI)};
     }
-    Core1Result stopped = core1_stop(&BUS);
-    test.status = status_of(result != CORE1_OK ? result : stopped);
+    stop_core1();
+    test.status = status_of(result);
     return test;
 }
 
@@ -335,8 +342,8 @@ static HalCore1Accel run_accel_test(void)
     if (ran == CORE1_OK) {
         result = accel_results(result);
     }
-    Core1Result stopped = core1_stop(&BUS);
-    result.status = status_of(ran != CORE1_OK ? ran : stopped);
+    stop_core1();
+    result.status = status_of(ran);
     return result;
 }
 
@@ -360,7 +367,7 @@ void *hal_system_borrow_scratch(uint32_t *size)
     uint32_t pll_mhz = hal_system_clock_mhz();
     *size = 0;
     if (core1_power_up(&BUS, pll_mhz, core1_divider_for(pll_mhz)) != CORE1_OK) {
-        core1_stop(&BUS);
+        stop_core1();
         return NULL;
     }
     lent = true;
@@ -371,7 +378,7 @@ void *hal_system_borrow_scratch(uint32_t *size)
 void hal_system_return_scratch(void)
 {
     if (lent) {
-        core1_stop(&BUS);
+        stop_core1();
         lent = false;
     }
 }

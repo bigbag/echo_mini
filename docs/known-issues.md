@@ -58,15 +58,7 @@ Host tests do not prove power-loss safety, rollback on unusual slot layouts, Blu
 - **VU meters in landscape leave out the album, the format and the modes row.** Portrait shows them.
 - **Standard shows if the face code can't be loaded.** The faces are read from internal storage when first needed. If that fails (internal storage doesn't answer, or the copy is damaged twice), Now Playing draws Standard and keeps doing so until you restart the player.
 - **Going back to 0.12.0 or earlier with Cassette, VU meters, Turntable or LCD deck as the theme resets all settings.** The four are themes now, and older firmware rejects a theme value it doesn't know and starts from the defaults. Choose Dark or Light before you go back. Picking a theme file doesn't change this setting, so what counts is the built-in theme you used before it.
-- **Memory limits:** the Now Playing scene window, resident tables and main code have little spare capacity. Run `make size` to check the current regions. Firmware packaging rejects overflow. Do not increase linker limits to make a build fit.
-- **"Standard" isn't translated** in any language; the Portrait status bar setting shares the word. The LCD deck's legends stay English on purpose.
-
-## Languages
-
-- **The translations are unreviewed.** No native speaker has checked them yet (the Chinese starts from a contributor's text). Terms such as the name of the Play key, Up Next, and the equalizer presets are guesses in several languages.
-- **Long texts may not fit.** The screen is 320 × 170 px, and some notices and hint lines in Japanese, Korean, German, Italian, Portuguese and Dutch run longer than the English; they may wrap onto an extra line or be cut. Not yet checked screen by screen on the player.
-- **A language change needs a restart.** The Language row saves the choice, and the player uses it from its next start.
-- **Some text stays English:** the Battery low notice shown before storage starts, the panic screen, the USB drive names the computer sees, the folder names `Audiobooks` and `Podcasts`, the fallback names the library builder writes (such as Unknown Artist), and the debug abbreviations in Diagnostics.
+- **Memory limits:** the Now Playing scene window and main code have little spare capacity. Run `make size` to check the current regions. Firmware packaging rejects overflow. Do not raise physical memory limits to make a build fit.
 
 ## echo-sync
 

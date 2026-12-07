@@ -13,9 +13,17 @@ enum {
     I18N_MAX_ARGUMENTS = 10
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool i18n_attach(const uint8_t *pack, size_t size);
 void i18n_detach(void);
 const char *i18n_text(StringId id);
 const char *i18n_english(StringId id);
 void i18n_format(StringBuilder *builder, StringId pattern, const char *const *arguments,
                  uint32_t count);
+
+#ifdef __cplusplus
+}
+#endif

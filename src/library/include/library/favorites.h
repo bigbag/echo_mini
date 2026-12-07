@@ -23,6 +23,10 @@ typedef struct Favorites {
     uint16_t count;
 } Favorites;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void favorites_clear(Favorites *favorites);
 bool favorites_contains(const Favorites *favorites, uint32_t key);
 bool favorites_toggle(Favorites *favorites, uint32_t key);
@@ -32,3 +36,7 @@ uint16_t favorites_collect_albums(const Favorites *favorites, const Library *lib
                                   uint16_t *albums, uint16_t capacity);
 uint16_t favorites_collect(const Favorites *favorites, const Library *library,
                            FavoritesCollector collector);
+
+#ifdef __cplusplus
+}
+#endif

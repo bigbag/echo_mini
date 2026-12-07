@@ -18,6 +18,10 @@ enum {
     DRAW_PROFILE_WINDOW = 32
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void draw_profile_reset(void);
 void draw_profile_use_clock(uint32_t (*clock)(void));
 uint32_t draw_profile_now(void);
@@ -25,3 +29,7 @@ void draw_profile_since(DrawPart part, uint32_t started_us);
 void draw_profile_add(DrawPart part, uint32_t microseconds);
 void draw_profile_finish_frame(void);
 uint32_t draw_profile_average_us(DrawPart part);
+
+#ifdef __cplusplus
+}
+#endif

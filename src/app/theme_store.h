@@ -15,6 +15,10 @@ enum {
     THEME_STORE_NONE = -1
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char THEME_STORE_PATH[];
 extern const char THEME_STORE_FOLDER[];
 
@@ -38,3 +42,7 @@ bool theme_store_tend_assets(void);
 const char **theme_store_options(void);
 bool theme_store_scene(int which, SceneCode *code, const ThemeColors **chrome);
 bool theme_store_has_scene(int which);
+
+#ifdef __cplusplus
+}
+#endif

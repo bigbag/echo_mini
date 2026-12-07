@@ -1138,13 +1138,21 @@ void board_audio_shut_down(void)
 {
     resting = false;
     deferred = false;
+    queued_path[0] = '\0';
+    resume_after_clock_change = false;
+    stream_service = NULL;
     if (engine_ready) {
-        audio_engine_stop(&engine);
+        audio_engine_shutdown(&engine);
     }
     stop_tone();
     stop_path();
     board_core1_stop();
     using_core1 = false;
+}
+
+void hal_audio_shutdown(void)
+{
+    board_audio_shut_down();
 }
 
 uint32_t board_audio_underruns(void)
@@ -1212,7 +1220,6 @@ uint32_t board_audio_stream_consumed(void)
 void board_audio_stream_close(void)
 {
     board_audio_shut_down();
-    stream_service = NULL;
     dac_path_set_fades(true);
     apply_volume();
 }

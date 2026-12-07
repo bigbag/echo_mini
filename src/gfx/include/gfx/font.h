@@ -28,8 +28,16 @@ enum {
     FONT_PACK_CJK_START = 0x2E80
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 const Glyph *font_find_glyph(const Font *font, uint32_t codepoint);
 const uint8_t *font_glyph_bitmap(const Font *font, const Glyph *glyph);
 uint8_t font_bitmap_level(const uint8_t *bitmap, const Glyph *glyph, int x, int y);
 uint8_t font_glyph_level(const Font *font, const Glyph *glyph, int x, int y);
 int font_line_height(const Font *font);
+
+#ifdef __cplusplus
+}
+#endif

@@ -65,6 +65,17 @@ class SectionMacroTest(unittest.TestCase):
             (faces / "bad.c").write_text("static const int TABLE[2] = {1, 2};\n")
             self.assertEqual(1, check.main([directory]))
 
+    def test_cpp_sources_and_headers_cannot_bypass_placement_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            faces = Path(directory) / "src" / "np_faces" / "nested"
+            faces.mkdir(parents=True)
+            for suffix in (".cpp", ".hpp", ".cc", ".hh", ".cxx", ".hxx", ".C"):
+                with self.subTest(suffix=suffix):
+                    path = faces / f"face{suffix}"
+                    path.write_text("const int value = 1;\n")
+                    self.assertEqual(1, check.main([directory]))
+                    path.unlink()
+
 
 if __name__ == "__main__":
     unittest.main()

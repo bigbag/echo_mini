@@ -11,6 +11,14 @@ typedef struct EqualizerFileList {
     char names[EQUALIZER_FILES_MAX][EQUALIZER_PRESET_NAME_CAPACITY];
 } EqualizerFileList;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void equalizer_files_scan(EqualizerFileList *list);
 void equalizer_files_name(const EqualizerFileList *list, int index, char *name);
 uint32_t equalizer_files_stem_length(const char *name);
+
+#ifdef __cplusplus
+}
+#endif

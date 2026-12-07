@@ -54,7 +54,7 @@ typedef enum ThemeWallpaperKind {
 
 enum {
     THEME_ASSET_FIRST_FONT = THEME_WALLPAPER_COUNT,
-    THEME_ASSET_SCENE = THEME_ASSET_FIRST_FONT + THEME_FONT_COUNT,
+    THEME_ASSET_SCENE = THEME_ASSET_FIRST_FONT + (int)THEME_FONT_COUNT,
     THEME_ASSET_KINDS = THEME_ASSET_SCENE + 1,
     THEME_ASSET_HOME_SCENE = 8,
     THEME_ASSET_LYRICS_SCENE = 11
@@ -125,4 +125,12 @@ enum {
     THEME_PACKAGE_SPACING_UNSET = 0
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool theme_package_decode(const uint8_t *bytes, uint32_t size, ThemePackage *package);
+
+#ifdef __cplusplus
+}
+#endif

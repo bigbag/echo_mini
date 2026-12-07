@@ -1,4 +1,7 @@
+import contextlib
+import io
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -110,12 +113,16 @@ class NamingTest(unittest.TestCase):
         self.assertEqual(
             size_report.object_name("platform/device/logic/libecho_device_logic.a(msc.c.obj)"),
             "device_logic/msc.c")
+        self.assertEqual(size_report.object_name("src/core/libecho_core.a(hash.cpp.obj)"),
+                         "core/hash.cpp")
 
     def test_plain_objects_keep_their_source_path(self):
         self.assertEqual(
             size_report.object_name(
                 "platform/device/CMakeFiles/echo_device.dir/board/audio.c.obj"),
             "board/audio.c")
+        self.assertEqual(size_report.object_name("src/app/CMakeFiles/echo_app.dir/app.cpp.obj"),
+                         "app.cpp")
 
     def test_libgcc_members_are_grouped_under_gcc(self):
         origin = "C:/msys64/clang64/lib/gcc/arm-none-eabi/16.2.0/thumb/v7-m/nofp\\libgcc.a(_udivmoddi4.o)"
@@ -204,6 +211,128 @@ class ReportTest(unittest.TestCase):
         self.assertIn("music_ring", text)
         self.assertIn("112,000", text)
         self.assertNotIn(size_report.FILL, text.split("largest objects")[1])
+
+
+class CheckTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.build = Path(self.directory.name)
+        self.maps = self.build / "platform" / "device"
+        self.maps.mkdir(parents=True)
+        self.sections = {
+            "echo_device": {".code": 4096, ".data": 8, ".bss": 131072,
+                            ".resident": 16384, ".np_faces": 6160,
+                            ".startup": 4096, ".high_ram": 65536},
+            "echo_rescan_overlay": {".overlay": 4096},
+            "echo_usb_overlay": {".overlay": 4096, ".bss": 4096},
+        }
+
+    def write_maps(self):
+        for name, sections in self.sections.items():
+            text = "Linker script and memory map\n"
+            text += "".join(f"{section} 0x03000000 0x{size:x}\n"
+                            for section, size in sections.items())
+            (self.maps / f"{name}.map").write_text(text)
+
+    def run_check(self, *arguments):
+        output = io.StringIO()
+        errors = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            result = size_report.main(["--build", str(self.build), "--check", *arguments])
+        return result, output.getvalue(), errors.getvalue()
+
+    def test_each_independent_limit_accepts_boundary_and_rejects_one_more_byte(self):
+        cases = [
+            ("echo_device", ".code", 157292),
+            ("echo_device", ".bss", 433496),
+            ("echo_device", ".resident", 18432),
+            ("echo_device", ".startup", 12288),
+            ("echo_device", ".high_ram", 72192),
+            ("echo_rescan_overlay", ".overlay", 86016),
+            ("echo_usb_overlay", ".overlay", 65536),
+            ("echo_usb_overlay", ".bss", 68096),
+        ]
+        for image, section, boundary in cases:
+            original = self.sections[image][section]
+            for excess, expected in ((0, 0), (1, 1)):
+                with self.subTest(image=image, section=section, excess=excess):
+                    self.sections[image][section] = boundary + excess
+                    self.write_maps()
+                    self.assertEqual(self.run_check("--summary")[0], expected)
+            self.sections[image][section] = original
+
+    def test_scene_room_rejects_the_next_sector(self):
+        for size, expected in ((6640, 0), (6641, 1)):
+            with self.subTest(size=size):
+                self.sections["echo_device"][".np_faces"] = size
+                self.write_maps()
+                result, output, _ = self.run_check("--summary")
+                self.assertEqual(result, expected)
+                self.assertIn("scenes after np_faces", output)
+
+    def test_full_face_region_reports_scene_overflow_and_then_face_overflow(self):
+        for size, excess in ((13824, False), (13825, True)):
+            with self.subTest(size=size):
+                self.sections["echo_device"][".np_faces"] = size
+                self.write_maps()
+                result, output, _ = self.run_check("--summary")
+                self.assertEqual(result, 1)
+                face_line = next(line for line in output.splitlines()
+                                 if line.startswith("np_faces:"))
+                self.assertEqual("OVER BY" in face_line, excess)
+                self.assertIn("OVER BY", next(line for line in output.splitlines()
+                                            if line.startswith("scenes after np_faces:")))
+
+    def test_missing_maps_and_required_sections_are_errors(self):
+        self.write_maps()
+        for name, sections in self.sections.items():
+            path = self.maps / f"{name}.map"
+            content = path.read_text()
+            path.unlink()
+            result, _, error = self.run_check("--summary")
+            self.assertEqual(result, 2)
+            self.assertIn(path.name, error)
+            path.write_text(content)
+            for section in tuple(sections):
+                with self.subTest(image=name, section=section):
+                    size = sections.pop(section)
+                    self.write_maps()
+                    result, _, error = self.run_check("--summary")
+                    self.assertEqual(result, 2)
+                    self.assertIn(section, error)
+                    sections[section] = size
+            self.write_maps()
+
+    def test_summary_and_full_report_enforce_the_selected_build(self):
+        self.sections["echo_device"][".resident"] = 18433
+        self.write_maps()
+        for flags in (("--summary",), ()):
+            with self.subTest(flags=flags):
+                result, output, _ = self.run_check(*flags)
+                self.assertEqual(result, 1)
+                self.assertIn("18,433 of 18,432", output)
+
+    def test_explicit_partial_map_checks_without_claiming_complete_image(self):
+        path = self.build / "partial.map"
+        path.write_text("Linker script and memory map\n"
+                        ".code 0x03050000 0x1000\n"
+                        ".data 0x03004000 0x8\n"
+                        ".bss 0x03004008 0x20000\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = size_report.main(["--map", str(path), "--summary", "--check"])
+        self.assertEqual(result, 0)
+        self.assertNotIn("rescan overlay", output.getvalue())
+
+    def test_report_only_still_displays_an_overflow(self):
+        self.sections["echo_device"][".code"] = 157293
+        self.write_maps()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = size_report.main(["--build", str(self.build), "--summary"])
+        self.assertEqual(result, 0)
+        self.assertIn("OVER BY 1", output.getvalue())
 
 
 if __name__ == "__main__":

@@ -12,6 +12,10 @@
 #include "hal/storage.h"
 #include "hal/time.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void fake_hal_reset(void);
 void fake_hal_set_version(const char *version);
 void fake_hal_wipe_theme_assets(void);
@@ -55,6 +59,10 @@ bool fake_hal_lit_at_last_dir_open(void);
 int fake_hal_library_writes(void);
 int fake_hal_covers_writes(void);
 int fake_hal_scratch_outstanding(void);
+void fake_hal_fail_library_write(int successful_writes, uint32_t prefix);
+void fake_hal_fail_library_publish(uint32_t prefix);
+void fake_hal_fail_library_reopen(bool fail);
+void fake_hal_fail_cover_writes(bool fail);
 int fake_hal_loop_bench_count(void);
 int fake_hal_core1_test_count(void);
 int fake_hal_core1_accel_count(void);
@@ -73,6 +81,7 @@ HalDisplayRotation fake_hal_display_rotation(void);
 const char *fake_hal_audio_playing_path(void);
 uint32_t fake_hal_audio_play_start(void);
 int fake_hal_audio_play_count(void);
+bool fake_hal_audio_owns_memory(void);
 const char *fake_hal_audio_queued_path(void);
 void fake_hal_audio_take_next(void);
 void fake_hal_audio_finish_track(void);
@@ -128,3 +137,7 @@ void fake_hal_set_open_file_limit(int limit);
 int fake_hal_open_files(void);
 int fake_hal_dac_volume(void);
 const uint8_t *fake_hal_file_bytes(const char *path, uint32_t *size);
+
+#ifdef __cplusplus
+}
+#endif

@@ -163,7 +163,10 @@ def render(style):
 
 
 def formatted(text, style):
-    result = subprocess.run(["clang-format", f"--style=file:{style}", "--assume-filename=x.c"],
+    from clang_format import get_executable
+
+    result = subprocess.run([get_executable("clang-format"), f"--style=file:{style}",
+                             "--assume-filename=x.c"],
                             input=text, capture_output=True, text=True, check=True)
     return result.stdout
 

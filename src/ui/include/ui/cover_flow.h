@@ -38,9 +38,17 @@ typedef struct CoverStackLayout {
     int side_shrink;
 } CoverStackLayout;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Quad cover_flow_quad(const CoverFlowLayout *layout, int32_t relative);
 Quad cover_flow_stacked_quad(const CoverStackLayout *layout, int32_t relative);
 QuadLight cover_flow_light(const CoverFlowLayout *layout, int32_t relative);
 int32_t cover_flow_approach(int32_t position, int32_t target, uint32_t elapsed_ms,
                             uint32_t time_constant_ms);
 int cover_flow_draw_order(int32_t position, int count, int *albums);
+
+#ifdef __cplusplus
+}
+#endif

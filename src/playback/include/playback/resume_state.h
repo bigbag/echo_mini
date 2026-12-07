@@ -20,5 +20,13 @@ typedef struct ResumeState {
     bool from_up_next;
 } ResumeState;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void resume_state_encode(const ResumeState *state, uint8_t *bytes);
 bool resume_state_decode(const uint8_t *bytes, uint32_t length, ResumeState *state);
+
+#ifdef __cplusplus
+}
+#endif

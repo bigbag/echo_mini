@@ -73,6 +73,10 @@ typedef struct Equalizer {
     uint16_t fade_remaining;
 } Equalizer;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void equalizer_init(Equalizer *equalizer);
 void equalizer_set_curve(Equalizer *equalizer, const EqualizerCurve *curve);
 void equalizer_set_rate(Equalizer *equalizer, uint32_t rate);
@@ -84,3 +88,7 @@ void equalizer_process_block(Equalizer *equalizer, EqualizerBlock block);
 int equalizer_preamp_tenths(const EqualizerCurve *curve, uint32_t rate);
 bool equalizer_curve_valid(const EqualizerCurve *curve, uint32_t rate);
 bool equalizer_band_audible(EqualizerBand band, uint32_t rate);
+
+#ifdef __cplusplus
+}
+#endif

@@ -43,6 +43,10 @@ typedef struct StatusBarState {
     const char *clock;
 } StatusBarState;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Rect status_bar_playback_area(const Theme *theme);
 Rect status_bar_bluetooth_area(const Theme *theme);
 Rect status_bar_shuffle_area(const Theme *theme);
@@ -55,3 +59,7 @@ Rect status_bar_bolt_area(const Theme *theme);
 Rect status_bar_percent_area(const Theme *theme, const char *text, bool charging);
 Rect status_bar_clock_area(const Theme *theme, StatusBarState state);
 void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state);
+
+#ifdef __cplusplus
+}
+#endif

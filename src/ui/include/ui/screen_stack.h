@@ -14,7 +14,15 @@ typedef struct ScreenStack {
     int depth;
 } ScreenStack;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void screen_stack_init(ScreenStack *stack, Screen *root, uint32_t now_ms);
 Screen *screen_stack_top(const ScreenStack *stack);
 int screen_stack_depth(const ScreenStack *stack);
 bool screen_stack_apply(ScreenStack *stack, ScreenAction action, uint32_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif

@@ -14,5 +14,13 @@ typedef struct Rect {
     int height;
 } Rect;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool rect_is_empty(Rect rect);
 Rect rect_intersection(Rect first, Rect second);
+
+#ifdef __cplusplus
+}
+#endif

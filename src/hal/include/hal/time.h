@@ -18,5 +18,13 @@ typedef struct HalTime {
     uint8_t weekday;
 } HalTime;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool hal_time_read(HalTime *time);
 bool hal_time_write(const HalTime *time);
+
+#ifdef __cplusplus
+}
+#endif

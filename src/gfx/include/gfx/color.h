@@ -14,8 +14,16 @@ typedef uint16_t Color;
 #define COLOR_RGB(red, green, blue)                                                                \
     ((Color)((((red) & 0xF8) << 8) | (((green) & 0xFC) << 3) | ((blue) >> 3)))
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Color color_from_rgb(uint8_t red, uint8_t green, uint8_t blue);
 Color color_blend(Color background, Color foreground, uint8_t alpha);
 Color color_scale(Color color, unsigned light);
 Color color_between(Color from, Color to, int step, int steps);
 unsigned color_luminance(Color color);
+
+#ifdef __cplusplus
+}
+#endif

@@ -5,7 +5,7 @@ add_library(echo_np_faces STATIC
     scene.c
 )
 target_include_directories(echo_np_faces PUBLIC include PRIVATE .)
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     target_compile_definitions(echo_np_faces PRIVATE ECHO_NP_FACES_SECTIONS)
     target_compile_options(echo_np_faces PRIVATE -Oz)
 endif()

@@ -10,7 +10,11 @@ on:
       - "web/gallery-service/**"
       - "platform/web/**"
       - "src/**"
-      - "cmake/wasm32.cmake"
+      - "CMakeLists.txt"
+      - "CMakePresets.json"
+      - "cmake/**"
+      - "tests/app/fake_hal.*"
+      - "tests/app/theme_fixture.*"
       - "tools/theme_pack.py"
       - "tools/scene_compile.py"
       - "tools/web_editor.py"
@@ -23,9 +27,12 @@ on:
       - "web/editor/**"
       - "web/gallery-service/**"
       - "platform/web/**"
-      - "src/ui/**"
-      - "src/np_faces/**"
-      - "cmake/wasm32.cmake"
+      - "src/**"
+      - "CMakeLists.txt"
+      - "CMakePresets.json"
+      - "cmake/**"
+      - "tests/app/fake_hal.*"
+      - "tests/app/theme_fixture.*"
       - "tools/theme_pack.py"
       - "tools/scene_compile.py"
       - "tools/web_editor.py"
@@ -76,6 +83,8 @@ jobs:
           sudo apt-get install -y clang lld llvm ninja-build
       - name: Build the preview
         run: |
+          clang --version
+          cmake --version
           cmake --preset web
           cmake --build --preset web
       - name: Build the site

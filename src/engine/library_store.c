@@ -10,18 +10,20 @@ static bool read_file(void *context, uint32_t offset, void *buffer, uint32_t len
     return hal_file_read(store->file, offset, buffer, length);
 }
 
-void library_store_close(LibraryStore *store)
+void library_store_invalidate(LibraryStore *store)
 {
     if (store->available) {
         hal_file_close(&store->file);
     }
     store->available = false;
+    store->file = (HalFile){.handle = -1};
+    store->library = (Library){0};
+    block_cache_init(&store->cache, (ByteSource){0}, 0);
 }
 
 bool library_store_open(LibraryStore *store)
 {
-    library_store_close(store);
-    store->library = (Library){.source = {.read = NULL, .context = NULL}};
+    library_store_invalidate(store);
     if (!hal_file_open(&store->file, LIBRARY_STORE_PATH)) {
         return false;
     }
@@ -32,6 +34,7 @@ bool library_store_open(LibraryStore *store)
     store->available = status == LIBRARY_OK;
     if (!store->available) {
         hal_file_close(&store->file);
+        library_store_invalidate(store);
     }
     return store->available;
 }

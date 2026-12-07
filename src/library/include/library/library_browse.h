@@ -48,6 +48,10 @@ typedef struct BrowseText {
     size_t detail_capacity;
 } BrowseText;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 BrowseQuery browse_root_query(BrowseKind kind);
 uint32_t browse_count(const Library *library, BrowseQuery query);
 bool browse_item(const Library *library, BrowseQuery query, uint32_t position, BrowseItem *item);
@@ -58,3 +62,7 @@ bool browse_item_text(const Library *library, BrowseQuery query, BrowseItem item
 bool browse_title(const Library *library, BrowseQuery query, char *buffer, size_t capacity);
 bool browse_folder_name(const Library *library, const LibraryFolder *folder, char *buffer,
                         size_t capacity);
+
+#ifdef __cplusplus
+}
+#endif

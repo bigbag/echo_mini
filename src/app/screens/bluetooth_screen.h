@@ -32,6 +32,10 @@ typedef struct BluetoothScreen {
     char lines[BLUETOOTH_SCREEN_LINE_COUNT][BLUETOOTH_SCREEN_LINE_CAPACITY];
 } BluetoothScreen;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *bluetooth_screen_init(BluetoothScreen *bluetooth, BluetoothLink *link, const Theme *theme);
 ScreenAction bluetooth_screen_open(void *bluetooth);
 ScreenAction bluetooth_screen_open_details(void *bluetooth);
@@ -40,3 +44,7 @@ int bluetooth_screen_row_count(const BluetoothScreen *bluetooth);
 const char *bluetooth_screen_row(const BluetoothScreen *bluetooth, int index);
 const char *bluetooth_screen_row_value(const BluetoothScreen *bluetooth, int index);
 const char *bluetooth_screen_line(const BluetoothScreen *bluetooth, int index);
+
+#ifdef __cplusplus
+}
+#endif

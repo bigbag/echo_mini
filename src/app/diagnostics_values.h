@@ -20,6 +20,10 @@ typedef struct DmaToneView {
     HalToneDetail detail;
 } DmaToneView;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 const char *diagnostics_tone_result_text(HalToneResult result);
 void diagnostics_tone_text(HalToneResult result, HalToneDetail detail, char *text, size_t capacity);
 void diagnostics_dma_tone_text(DmaToneView view, char *text, size_t capacity);
@@ -49,3 +53,7 @@ void diagnostics_core1_accel_text(bool run, HalCore1Accel result, char *text, si
 void diagnostics_power_text(HalPowerInfo info, char *text, size_t capacity);
 void diagnostics_savings_text(uint32_t savings, char *text, size_t capacity);
 uint32_t diagnostics_next_savings(uint32_t savings);
+
+#ifdef __cplusplus
+}
+#endif

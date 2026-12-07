@@ -11,15 +11,16 @@ add_library(echo_engine STATIC
     library_store.c
     listen_history.c
     music_check.c
+    playback_session.cpp
     player.c
     recent_store.c
-    $<$<NOT:$<BOOL:${CMAKE_CROSSCOMPILING}>>:scrobbler_log.c>
+    $<$<NOT:$<BOOL:${ECHO_BUILD_DEVICE}>>:scrobbler_log.c>
     settings_store.c
     spoken_store.c
     update_record.c
 )
 target_include_directories(echo_engine PUBLIC include)
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     target_compile_definitions(echo_engine PRIVATE ECHO_RESIDENT_TABLES ECHO_STARTUP_SECTIONS)
 endif()
 target_link_libraries(echo_engine

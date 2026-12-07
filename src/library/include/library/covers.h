@@ -30,6 +30,14 @@ typedef struct Covers {
     uint32_t top_keys[COVERS_TOP_NODES];
 } Covers;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool covers_open(Covers *covers, ByteSource source, uint32_t size);
 bool covers_find(Covers *covers, uint32_t key, uint32_t *record);
 bool covers_read(const Covers *covers, uint32_t record, CoverSize size, uint16_t *pixels);
+
+#ifdef __cplusplus
+}
+#endif

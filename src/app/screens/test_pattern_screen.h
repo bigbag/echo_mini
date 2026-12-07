@@ -26,8 +26,16 @@ typedef struct TestPatternScreen {
     KeyFlash flashes[KEY_COUNT];
 } TestPatternScreen;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *test_pattern_screen_init(TestPatternScreen *pattern);
 Rect test_pattern_key_indicator(Key key);
 Color test_pattern_idle_color(void);
 Color test_pattern_gesture_color(KeyGesture gesture);
 Color test_pattern_first_bar_color(void);
+
+#ifdef __cplusplus
+}
+#endif

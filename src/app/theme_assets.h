@@ -22,6 +22,10 @@ typedef struct ThemeAssets {
     uint8_t wallpaper_kind;
 } ThemeAssets;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void theme_assets_reset(ThemeAssets *assets, const ThemePackage *package);
 const Font *theme_assets_font(ThemeAssets *assets, const ThemePackage *package, ThemeFontId id);
 const Wallpaper *theme_assets_wallpaper(ThemeAssets *assets, const ThemePackage *package,
@@ -30,3 +34,7 @@ void theme_assets_watch(ThemeAssets *assets);
 bool theme_assets_wanted(const ThemeAssets *assets);
 bool theme_assets_tend(ThemeAssets *assets, const ThemePackage *package, const ThemeSource *source);
 bool theme_source_read(const ThemeSource *source, uint32_t offset, void *target, uint32_t length);
+
+#ifdef __cplusplus
+}
+#endif

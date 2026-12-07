@@ -42,6 +42,10 @@ typedef struct ListView {
     int section;
 } ListView;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void list_view_init(ListView *view, const ListModel *model, const Theme *theme, uint32_t now_ms);
 int list_view_rows(const ListView *view);
 int list_view_top(const ListView *view);
@@ -53,3 +57,7 @@ const char *list_section_label(int section);
 void list_view_restart_marquee(ListView *view, uint32_t now_ms);
 void list_view_select(ListView *view, int index, uint32_t now_ms);
 void list_view_draw(const ListView *view, Canvas *canvas, Rect area, uint32_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif

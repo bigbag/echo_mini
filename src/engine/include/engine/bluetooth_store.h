@@ -9,6 +9,10 @@ enum {
     BLUETOOTH_STORE_DEVICES = 6
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char BLUETOOTH_STORE_PATH[];
 
 typedef struct BluetoothSaved {
@@ -19,3 +23,7 @@ typedef struct BluetoothSaved {
 
 void bluetooth_store_load(BluetoothSaved *saved);
 void bluetooth_store_save(const BluetoothSaved *saved);
+
+#ifdef __cplusplus
+}
+#endif

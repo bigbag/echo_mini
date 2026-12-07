@@ -11,6 +11,10 @@ typedef struct HalKeyTransition {
     uint32_t time_ms;
 } HalKeyTransition;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool hal_input_next_transition(HalKeyTransition *transition);
 void hal_input_drop_presses(void);
 
@@ -22,4 +26,8 @@ typedef struct HalInputProbe {
 } HalInputProbe;
 
 HalInputProbe hal_input_probe(void);
+#endif
+
+#ifdef __cplusplus
+}
 #endif

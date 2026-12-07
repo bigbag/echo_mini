@@ -102,6 +102,10 @@ typedef struct NowPlayingScreen {
     bool lyrics_view;
 } NowPlayingScreen;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 NowPlayingCommand now_playing_command_for(KeyEvent event, bool scrubbing);
 NowPlayingCommand now_playing_command_with(KeyEvent event, bool scrubbing,
                                            NowPlayingControls controls);
@@ -125,3 +129,7 @@ bool now_playing_draw_home(const NowPlayingScreen *now_playing, const NowPlaying
 const ThemeColors *now_playing_home_colors(void);
 void now_playing_builtin_layout(const NowPlayingScreen *now_playing, ThemeLayout *out);
 Screen *now_playing_screen_init(NowPlayingScreen *now_playing, NowPlayingConfig config);
+
+#ifdef __cplusplus
+}
+#endif

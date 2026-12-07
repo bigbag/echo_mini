@@ -21,6 +21,14 @@ enum {
     EQUALIZER_CUSTOM_BANDS = 7
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const uint16_t EQUALIZER_CUSTOM_FREQUENCIES[EQUALIZER_CUSTOM_BANDS];
 
 EqualizerCurve equalizer_presets_curve(EqualizerPreset preset, const int8_t *custom_gains);
+
+#ifdef __cplusplus
+}
+#endif

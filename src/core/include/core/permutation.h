@@ -12,5 +12,13 @@ typedef struct Permutation {
     uint32_t keys[PERMUTATION_ROUNDS];
 } Permutation;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Permutation permutation_make(uint32_t size, uint32_t seed);
 uint32_t permutation_at(const Permutation *permutation, uint32_t index);
+
+#ifdef __cplusplus
+}
+#endif

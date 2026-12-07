@@ -13,8 +13,16 @@ typedef struct MusicFolders {
     uint32_t keys[MUSIC_FOLDERS_MAX];
 } MusicFolders;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void music_folders_encode(const MusicFolders *folders, uint8_t *bytes);
 bool music_folders_decode(const uint8_t *bytes, uint32_t size, MusicFolders *folders);
 bool music_folders_key(const char *folder, const char *name, uint32_t *key);
 bool music_folders_has(const MusicFolders *folders, uint32_t key);
 bool music_folders_skips(const MusicFolders *folders, const char *folder, const char *name);
+
+#ifdef __cplusplus
+}
+#endif

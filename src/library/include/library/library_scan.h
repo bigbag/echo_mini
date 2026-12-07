@@ -78,6 +78,14 @@ typedef struct LibraryScanEntry {
     ScanResult (*covers)(const struct CoverJob *job, struct CoverStats *stats);
 } LibraryScanEntry;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const LibraryScanEntry LIBRARY_SCAN_ENTRY;
 
 ScanResult library_scan(const ScanJob *job, ScanStats *stats);
+
+#ifdef __cplusplus
+}
+#endif

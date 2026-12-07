@@ -247,10 +247,23 @@ void sim_audio_stop(void)
     }
     close_track(&audio.slots[0]);
     close_track(&audio.slots[1]);
+    audio.state = HAL_AUDIO_STOPPED;
+    audio.failed = false;
+    audio.slots[0].token = 0;
+    audio.slots[1].token = 0;
+}
+
+void hal_audio_shutdown(void)
+{
+    sim_audio_stop();
 }
 
 bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
 {
+    if (!audio.virtual_output && audio.device == 0 && !open_device()) {
+        audio.failed = true;
+        return false;
+    }
     lock();
     close_track(next_track());
     bool opened = open_track(current_track(), path, token);

@@ -8,8 +8,10 @@ target_compile_options(echo_options INTERFACE
     -Wshadow
     -Wconversion
     -Wsign-conversion
-    -Wstrict-prototypes
-    -Wmissing-prototypes
+    $<$<COMPILE_LANGUAGE:C>:-Wstrict-prototypes>
+    $<$<COMPILE_LANGUAGE:C>:-Wmissing-prototypes>
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
     -Wcast-qual
     -Wpointer-arith
     -Wundef
@@ -20,7 +22,7 @@ target_compile_options(echo_options INTERFACE
 )
 
 add_library(echo_compact INTERFACE)
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     target_compile_options(echo_compact INTERFACE -Os)
 endif()
 
@@ -39,6 +41,6 @@ if(ECHO_ADDRESS_SANITIZER)
 endif()
 
 add_library(echo_lto INTERFACE)
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     target_compile_options(echo_lto INTERFACE -flto -ffat-lto-objects -g)
 endif()

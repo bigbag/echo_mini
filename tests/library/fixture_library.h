@@ -21,6 +21,14 @@ typedef struct FixtureLibrary {
     Library library;
 } FixtureLibrary;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 const uint8_t *fixture_bytes(uint32_t *size);
 const uint8_t *fixture_covers_bytes(uint32_t *size);
 Library *fixture_library_open(FixtureLibrary *fixture);
+
+#ifdef __cplusplus
+}
+#endif

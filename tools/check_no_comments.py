@@ -5,22 +5,21 @@ import sys
 import tokenize
 from pathlib import Path
 
-C_SUFFIXES = {".c", ".h"}
+C_SUFFIXES = {".c", ".h", ".cpp", ".hpp", ".cc", ".hh", ".cxx", ".hxx", ".C"}
 CMAKE_SUFFIXES = {".cmake"}
 CMAKE_FILE_NAMES = {"CMakeLists.txt"}
 PYTHON_SUFFIXES = {".py"}
 SKIPPED_DIRECTORIES = {"build", "external", "third_party"}
-C_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+C_TOKEN = re.compile(
+    r'(?:u8|u|U|L)?R"(?P<delimiter>[^\s()\\]{0,16})\(.*?\)(?P=delimiter)"'
+    r'|"(?:\\.|[^"\\])*"|(?<![\w\'])\'(?:\\.|[^\'\\\n])*\''
+    r'|(?P<comment>//[^\n]*|/\*.*?(?:\*/|\Z))', re.DOTALL)
 CMAKE_STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 
 
 def c_comment_lines(text):
-    lines = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        code = C_LITERAL.sub("", line)
-        if "//" in code or "/*" in code:
-            lines.append(number)
-    return lines
+    return [text.count("\n", 0, match.start()) + 1
+            for match in C_TOKEN.finditer(text) if match.group("comment") is not None]
 
 
 def cmake_comment_lines(text):

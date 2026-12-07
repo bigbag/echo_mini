@@ -155,6 +155,7 @@ bool audio_engine_next_pending(const AudioEngine *engine);
 void audio_engine_pause(AudioEngine *engine);
 void audio_engine_resume(AudioEngine *engine);
 void audio_engine_stop(AudioEngine *engine);
+void audio_engine_shutdown(AudioEngine *engine);
 void audio_engine_observe(AudioEngine *engine, uint32_t consumed);
 void audio_engine_pump(AudioEngine *engine, uint32_t consumed);
 AudioEngineStats audio_engine_stats(const AudioEngine *engine);

@@ -29,4 +29,12 @@ typedef struct MessageScreen {
     MessageLayout layout;
 } MessageScreen;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *message_screen_init(MessageScreen *message, MessageConfig config);
+
+#ifdef __cplusplus
+}
+#endif

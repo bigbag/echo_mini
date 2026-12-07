@@ -3,6 +3,10 @@
 #include "engine/player.h"
 #include "ui/theme.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 PlayerStatus app_player_status(void);
 const char *app_toast_text(void);
 const char *app_now_playing_lyric(void);
@@ -13,3 +17,7 @@ void app_now_playing_layout(ThemeLayout *out);
 
 int app_home_selection(void);
 int app_settings_selection(void);
+
+#ifdef __cplusplus
+}
+#endif

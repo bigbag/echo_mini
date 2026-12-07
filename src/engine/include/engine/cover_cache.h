@@ -37,6 +37,10 @@ typedef struct CoverCache {
     Color full[COVER_FULL_PIXELS];
 } CoverCache;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char COVER_CACHE_PATH[];
 
 void cover_cache_open(CoverCache *cache, const Library *library);
@@ -46,3 +50,7 @@ CoverState cover_cache_full(const CoverCache *cache, uint16_t album, Image *imag
 bool cover_cache_has_cover(CoverCache *cache, uint16_t album);
 bool cover_cache_load_half(CoverCache *cache, int position, uint16_t album);
 bool cover_cache_load_full(CoverCache *cache, uint16_t album);
+
+#ifdef __cplusplus
+}
+#endif

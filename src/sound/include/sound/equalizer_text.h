@@ -41,7 +41,15 @@ typedef struct EqualizerTextSource {
     void *context;
 } EqualizerTextSource;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool equalizer_text_parse_from(EqualizerTextSource source, uint32_t length, EqualizerCurve *curve,
                                EqualizerTextError *error);
 bool equalizer_text_parse(const char *text, uint32_t length, EqualizerCurve *curve,
                           EqualizerTextError *error);
+
+#ifdef __cplusplus
+}
+#endif

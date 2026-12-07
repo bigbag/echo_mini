@@ -12,6 +12,7 @@ CODE_MACRO = "ECHO_NP_FACES_CODE"
 DATA_MACROS = ("ECHO_NP_FACES_DATA", "ECHO_NP_FACES_ENTRY")
 LOCAL_TABLE = re.compile(r"\bstatic\s+const\b")
 TYPE_START = re.compile(r"^\s*(typedef|struct|union|enum|extern)\b")
+CPP_SUFFIXES = {".cpp", ".hpp", ".cc", ".hh", ".cxx", ".hxx", ".C"}
 
 
 def scrub(text):
@@ -81,9 +82,14 @@ def depth_at(text, position):
 def main(argv=None):
     root = Path(argv[0] if argv else sys.argv[1])
     problems = []
-    for path in sorted((root / "src" / "np_faces").glob("*.c")):
-        for line, message in violations(path.read_text(encoding="utf-8")):
-            problems.append(f"{path.relative_to(root)}:{line}: {message}")
+    for path in sorted((root / "src" / "np_faces").rglob("*")):
+        if not path.is_file():
+            continue
+        if path.suffix in CPP_SUFFIXES:
+            problems.append(f"{path.relative_to(root)}: C++ face placement is not supported")
+        elif path.suffix == ".c":
+            for line, message in violations(path.read_text(encoding="utf-8")):
+                problems.append(f"{path.relative_to(root)}:{line}: {message}")
     if problems:
         print("\n".join(problems))
     return 1 if problems else 0

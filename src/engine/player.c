@@ -561,7 +561,6 @@ void player_release_output(Player *player)
         return;
     }
     player->paused_position_ms = hal_audio_status().position_ms;
-    player_save(player);
     player->loaded = false;
     player->has_next = false;
     if (player->state == PLAYER_PLAYING) {

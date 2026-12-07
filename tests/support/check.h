@@ -3,6 +3,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef void (*TestFunction)(void);
 
 typedef struct TestCase {
@@ -21,3 +25,7 @@ void check_true(bool condition, const char *expression, const char *file, int li
 void check_equal(long long expected, long long actual, const char *expression, const char *file,
                  int line);
 int test_run_all(const TestCase *cases, size_t count);
+
+#ifdef __cplusplus
+}
+#endif

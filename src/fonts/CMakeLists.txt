@@ -1,6 +1,6 @@
 add_library(echo_fonts STATIC fonts.c)
 target_include_directories(echo_fonts PUBLIC include)
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     target_compile_definitions(echo_fonts PRIVATE ECHO_RESIDENT_TABLES)
 endif()
 target_link_libraries(echo_fonts

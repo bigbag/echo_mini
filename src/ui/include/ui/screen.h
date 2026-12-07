@@ -34,7 +34,15 @@ struct Screen {
     void (*draw)(void *context, Canvas *canvas);
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 ScreenAction screen_action_none(void);
 ScreenAction screen_action_push(Screen *target);
 ScreenAction screen_action_pop(void);
 ScreenAction screen_action_pop_to_root(void);
+
+#ifdef __cplusplus
+}
+#endif

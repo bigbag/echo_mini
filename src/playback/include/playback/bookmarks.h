@@ -23,9 +23,17 @@ typedef struct Bookmarks {
     uint16_t count;
 } Bookmarks;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void bookmarks_clear(Bookmarks *bookmarks);
 bool bookmarks_find(const Bookmarks *bookmarks, uint32_t key, Bookmark *bookmark);
 void bookmarks_put(Bookmarks *bookmarks, Bookmark bookmark);
 bool bookmark_finished(Bookmark bookmark);
 uint32_t bookmarks_encode(const Bookmarks *bookmarks, uint8_t *bytes);
 bool bookmarks_decode(const uint8_t *bytes, uint32_t length, Bookmarks *bookmarks);
+
+#ifdef __cplusplus
+}
+#endif

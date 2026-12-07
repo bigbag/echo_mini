@@ -6,6 +6,10 @@
 #include "engine/player.h"
 #include "settings/settings.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char SETTINGS_STORE_PATH[];
 
 typedef struct SettingsStore {
@@ -19,3 +23,7 @@ bool settings_store_save(SettingsStore *store);
 void settings_store_capture(SettingsStore *store, PlayerStatus playback);
 void settings_store_restore_playback(const SettingsStore *store, Player *player, uint32_t seed);
 void settings_store_apply_hardware(const Settings *settings);
+
+#ifdef __cplusplus
+}
+#endif

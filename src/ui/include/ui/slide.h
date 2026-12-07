@@ -19,9 +19,17 @@ typedef struct Slide {
     SlideDirection direction;
 } Slide;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void slide_start(Slide *slide, uint32_t now_ms, SlideDirection direction, uint32_t duration_ms);
 int slide_progress(const Slide *slide, uint32_t now_ms, int width);
 bool slide_finished(const Slide *slide, uint32_t now_ms);
 int slide_leaving_x(const Slide *slide, uint32_t now_ms, int width);
 int slide_arriving_x(const Slide *slide, uint32_t now_ms, int width);
 bool slide_shows_arriving_title(const Slide *slide, uint32_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif

@@ -65,7 +65,7 @@ typedef struct BrowsePoolConfig {
     Screen *now_playing;
     FavoritesStore *favorites;
     Toast *toast;
-    SpokenStore *spoken;
+    const SpokenStore *spoken;
     const uint8_t *options;
     Screen *(*open_flow)(void *context, LibrarySection group, uint16_t subject, int level);
     void *flow_context;
@@ -91,7 +91,15 @@ struct BrowsePool {
     SongActions song_actions;
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void browse_pool_init(BrowsePool *pool, BrowsePoolConfig config);
 Screen *browse_pool_open(BrowsePool *pool, int level, BrowseQuery query);
 Screen *browse_pool_open_favorites(BrowsePool *pool, int level);
 Screen *browse_pool_open_shelf(BrowsePool *pool, int level, SpokenKind shelf);
+
+#ifdef __cplusplus
+}
+#endif

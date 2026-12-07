@@ -51,6 +51,10 @@ typedef enum FolderOrder {
     FOLDER_ORDER_TAGS
 } FolderOrder;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void library_builder_init(LibraryBuilder *builder, void *memory, uint32_t size,
                           BuilderScratch scratch);
 void library_builder_folder_order(LibraryBuilder *builder, FolderOrder order);
@@ -61,3 +65,7 @@ BuilderResult library_builder_begin_playlist(LibraryBuilder *builder, const char
 BuilderResult library_builder_playlist_entry(LibraryBuilder *builder, const char *entry);
 BuilderResult library_builder_finish(LibraryBuilder *builder, ByteSink sink, uint32_t capacity,
                                      uint32_t *length);
+
+#ifdef __cplusplus
+}
+#endif

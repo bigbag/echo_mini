@@ -83,5 +83,13 @@ struct SettingsScreens {
     MenuItem rows[SETTINGS_GROUP_ROWS_MAX];
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *settings_screens_init(SettingsScreens *screens, SettingsContext context,
                               const Theme *theme);
+
+#ifdef __cplusplus
+}
+#endif

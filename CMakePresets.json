@@ -18,6 +18,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_C_FLAGS_RELEASE": "-O2",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O2",
         "ECHO_BUILD_SIM": "OFF",
         "ECHO_BUILD_TESTS": "OFF",
         "ECHO_BUILD_DEVICE": "ON"

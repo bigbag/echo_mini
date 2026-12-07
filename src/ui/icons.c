@@ -212,14 +212,14 @@ Rect icon_ink_area(const Theme *theme, Icon icon)
     }
     Point origin = mask_origin(mask, icon.area);
     int first = 0;
-    int last = mask->width - 1;
-    while (first < last && !column_inked(mask, first)) {
+    int end = mask->width;
+    while (first + 1 < end && !column_inked(mask, first)) {
         first++;
     }
-    while (last > first && !column_inked(mask, last)) {
-        last--;
+    while (end > first + 1 && !column_inked(mask, end - 1)) {
+        end--;
     }
-    return (Rect){origin.x + first, origin.y, last - first + 1, mask->height};
+    return (Rect){origin.x + first, origin.y, end - first, mask->height};
 }
 
 void icon_draw_shuffle(Canvas *canvas, Rect area, Color color)

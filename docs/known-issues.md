@@ -8,6 +8,12 @@ EchoPod is early firmware made by one person and tested on one player. It comes 
 - **Battery:** EchoPod switches off when the battery runs low and refuses battery-only startup below 3400 mV. This branch also postpones firmware installation unless a known measurement no older than two seconds is between 3800 and 4400 mV. USB power does not bypass that check. These update limits are conservative software policy and still need hardware validation.
 - **Bricking:** custom firmware has left Echo Mini players unable to start during development (all were recovered through maskrom). EchoPod's updater writes one firmware slot at a time and reads every chunk back, but a power cut during an install is still a risk: install with the battery charged.
 
+## Device validation
+
+This branch still needs device tests for playback, pause, seek, resume, manual scanning, USB storage, USB DAC, charge-only mode, reconnect and shutdown. Check that DMA and core 1 stop before the player reuses their memory.
+
+Host tests do not prove power-loss safety, rollback on unusual slot layouts, Bluetooth routing or screen-off gapless playback. Check USB compatibility, charging current and playback timing on the player.
+
 ## Installing
 
 - **Tested on one player.** One Echo Mini 8 GB, starting from FiiO firmware 3.7.0, 3.9.0 and 4.0.0, installed from Windows 11. Other units, other FiiO versions and other computers haven't been tried.
@@ -52,7 +58,7 @@ EchoPod is early firmware made by one person and tested on one player. It comes 
 - **VU meters in landscape leave out the album, the format and the modes row.** Portrait shows them.
 - **Standard shows if the face code can't be loaded.** The faces are read from internal storage when first needed. If that fails (internal storage doesn't answer, or the copy is damaged twice), Now Playing draws Standard and keeps doing so until you restart the player.
 - **Going back to 0.12.0 or earlier with Cassette, VU meters, Turntable or LCD deck as the theme resets all settings.** The four are themes now, and older firmware rejects a theme value it doesn't know and starts from the defaults. Choose Dark or Light before you go back. Picking a theme file doesn't change this setting, so what counts is the built-in theme you used before it.
-- **The faces' region is full:** after the faces' code and a theme's largest scene it has 20 of 13,824 bytes free, and the faces' code can grow by about 290 bytes before it needs another 512-byte sector that isn't there. More scene functions need a smaller scene limit or a bigger region. The main code window has 124 bytes free in the developer build and 1,664 in the release build. `.high_ram` keeps 31,140 bytes free (44,964 before the faces).
+- **Memory limits:** the Now Playing scene window, resident tables and main code have little spare capacity. Run `make size` to check the current regions. Firmware packaging rejects overflow. Do not increase linker limits to make a build fit.
 - **"Standard" isn't translated** in any language; the Portrait status bar setting shares the word. The LCD deck's legends stay English on purpose.
 
 ## Languages
@@ -72,7 +78,7 @@ EchoPod is early firmware made by one person and tested on one player. It comes 
 
 - ReplayGain is new and hasn't been heard on a player yet: it needs a library rescan after updating, reads only `REPLAYGAIN_*` values (not Opus `R128_*` or WMA), and between gapless songs in Track mode the new level can start a moment early. Lyrics come only from `.lrc` files next to the song (UTF-8, up to 3 KB of text and 160 lines); lyrics inside the music file aren't read.
 - The equalizer is off for 176.4 and 192 kHz tracks and in USB DAC mode. Turning it on or off while a FLAC or ALAC track plays takes effect on the second core from the next track; until then the main core does the work, so on 88.2/96 kHz tracks the screen can be less smooth for the rest of that track.
-- Bluetooth pairing with a PIN or a six-digit number, LDAC or other codecs, and DSD/DSF files aren't supported. What is known about each so far is in `docs/research.md`.
+- Bluetooth pairing with a PIN or a six-digit number, LDAC or other codecs, and DSD/DSF files are not supported.
 - Bluetooth has been tested with one pair of headphones (OnePlus Buds 3). While music goes to Bluetooth the player can't read the headphone jack: pause, plug wired headphones in and press Play to switch.
 - The 4.4 mm balanced output works (reported by a tester). Settings → Output can't switch sound between the jacks: both are driven by the same DACs, so it only picks the volume table (see `docs/user-guide.md`).
 - Audiobooks and podcasts: the shelves, covers and keeping them out of Music are checked on a player; bookmarks, in-order play and the 30 s / 15 s jumps so far only in the simulator. There's no playback speed control.

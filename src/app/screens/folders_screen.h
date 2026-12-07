@@ -45,6 +45,14 @@ struct FoldersScreen {
     char summary[FOLDERS_SUMMARY_CAPACITY];
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *folders_screen_init(FoldersScreen *folders, FoldersConfig config);
 ScreenAction folders_screen_open(void *context);
 const char *folders_screen_summary(const void *context);
+
+#ifdef __cplusplus
+}
+#endif

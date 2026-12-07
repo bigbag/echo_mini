@@ -190,39 +190,55 @@ def scene_room(np_faces):
     return NP_FACES_CAPACITY - loaded - SCENE_STAMP_BYTES - SCENE_WORK_BYTES
 
 
-def summary(device_map, overlay_map=None, usb_overlay_map=None):
+def measurements(device_map, overlay_map=None, usb_overlay_map=None, *, complete=False):
     sizes = output_sizes(device_map)
-    code = sizes.get(".code", 0)
-    data = sizes.get(".data", 0)
-    bss = sizes.get(".bss", 0)
-    lines = [limit_line("code window", code, CODE_WINDOW),
-             limit_line("loaded total (code + .data + .bss)", code + data + bss, LOADED_LIMIT)]
-    if ".resident" in sizes:
-        lines.append(limit_line("resident tables", sizes[".resident"], RESIDENT_CAPACITY))
-    if ".np_faces" in sizes:
-        lines.append(limit_line("np_faces", sizes[".np_faces"], NP_FACES_CAPACITY))
-        lines.append(limit_line("scenes after np_faces", SCENES_MOST_BYTES,
-                                scene_room(sizes[".np_faces"])))
-    if ".startup" in sizes:
-        lines.append(limit_line("start-up code", sizes[".startup"], STARTUP_CAPACITY))
-    if ".high_ram" in sizes:
-        lines.append(limit_line(".high_ram", sizes[".high_ram"], HIGH_RAM_CAPACITY))
-    if overlay_map is not None:
-        overlay = output_sizes(overlay_map).get(".overlay", 0)
-        lines.append(limit_line("rescan overlay", overlay, OVERLAY_CAPACITY))
-    if usb_overlay_map is not None:
-        usb = output_sizes(usb_overlay_map)
-        code = usb.get(".overlay", 0)
-        lines.append(limit_line("USB overlay code", code, USB_OVERLAY_IMAGE_CAPACITY))
-        lines.append(limit_line("USB overlay code + .bss", code + usb.get(".bss", 0),
-                                USB_OVERLAY_WINDOW))
-    return lines
+    required = (".code", ".data", ".bss")
+    if complete:
+        required += (".resident", ".np_faces", ".startup", ".high_ram")
+    for section in required:
+        if section not in sizes:
+            raise ValueError(f"device map is missing {section}")
+    rows = [("code window", sizes[".code"], CODE_WINDOW),
+            ("loaded total (code + .data + .bss)",
+             sizes[".code"] + sizes[".data"] + sizes[".bss"], LOADED_LIMIT)]
+    for section, label, limit in (
+            (".resident", "resident tables", RESIDENT_CAPACITY),
+            (".np_faces", "np_faces", NP_FACES_CAPACITY),
+            (".startup", "start-up code", STARTUP_CAPACITY),
+            (".high_ram", ".high_ram", HIGH_RAM_CAPACITY)):
+        if section in sizes:
+            rows.append((label, sizes[section], limit))
+            if section == ".np_faces":
+                rows.append(("scenes after np_faces", SCENES_MOST_BYTES,
+                             scene_room(sizes[section])))
+    for text, label, limit in ((overlay_map, "rescan overlay", OVERLAY_CAPACITY),
+                               (usb_overlay_map, "USB overlay code",
+                                USB_OVERLAY_IMAGE_CAPACITY)):
+        if text is None:
+            continue
+        overlay = output_sizes(text)
+        if ".overlay" not in overlay:
+            raise ValueError(f"{label} map is missing .overlay")
+        rows.append((label, overlay[".overlay"], limit))
+        if label == "USB overlay code":
+            if ".bss" not in overlay:
+                raise ValueError("USB overlay map is missing .bss")
+            rows.append(("USB overlay code + .bss",
+                         overlay[".overlay"] + overlay[".bss"], USB_OVERLAY_WINDOW))
+    return rows
 
 
-def report(device_map, overlay_map=None, nm_text="", top=25, objects=40, usb_overlay_map=None):
+def summary(device_map, overlay_map=None, usb_overlay_map=None):
+    return [limit_line(*row) for row in measurements(device_map, overlay_map, usb_overlay_map)]
+
+
+def report(device_map, overlay_map=None, nm_text="", top=25, objects=40, usb_overlay_map=None,
+           *, budgets=None):
     pieces = parse_map(device_map)
     nm_files = parse_nm(nm_text)
-    lines = summary(device_map, overlay_map, usb_overlay_map)
+    if budgets is None:
+        budgets = measurements(device_map, overlay_map, usb_overlay_map)
+    lines = [limit_line(*row) for row in budgets]
     lines.append("")
     code_pieces = in_sections(pieces, CODE_SECTIONS)
     ram_pieces = in_sections(pieces, RAM_SECTIONS)
@@ -294,16 +310,17 @@ def parse_arguments(argv):
     parser.add_argument("--top", type=int, default=25, help="how many symbols to list")
     parser.add_argument("--objects", type=int, default=40, help="how many objects to list")
     parser.add_argument("--summary", action="store_true", help="only the lines against the limits")
+    parser.add_argument("--check", action="store_true", help="fail when a region exceeds its limit")
     arguments = parser.parse_args(argv)
     if arguments.build is not None:
         directory = arguments.build / "platform" / "device"
         arguments.map = arguments.map or directory / "echo_device.map"
         arguments.elf = arguments.elf or directory / "echo_device.elf"
         overlay = directory / "echo_rescan_overlay.map"
-        if arguments.overlay_map is None and overlay.exists():
+        if arguments.overlay_map is None and (arguments.check or overlay.exists()):
             arguments.overlay_map = overlay
         usb_overlay = directory / "echo_usb_overlay.map"
-        if arguments.usb_overlay_map is None and usb_overlay.exists():
+        if arguments.usb_overlay_map is None and (arguments.check or usb_overlay.exists()):
             arguments.usb_overlay_map = usb_overlay
     if arguments.map is None:
         parser.error("give --build or --map")
@@ -312,20 +329,24 @@ def parse_arguments(argv):
 
 def main(argv=None):
     arguments = parse_arguments(argv)
-    device_map = arguments.map.read_text(encoding="utf-8", errors="replace")
-    overlay_map = None
-    if arguments.overlay_map is not None:
-        overlay_map = arguments.overlay_map.read_text(encoding="utf-8", errors="replace")
-    usb_overlay_map = None
-    if arguments.usb_overlay_map is not None:
-        usb_overlay_map = arguments.usb_overlay_map.read_text(encoding="utf-8", errors="replace")
+    try:
+        device_map = arguments.map.read_text(encoding="utf-8")
+        overlay_map = (arguments.overlay_map.read_text(encoding="utf-8")
+                       if arguments.overlay_map is not None else None)
+        usb_overlay_map = (arguments.usb_overlay_map.read_text(encoding="utf-8")
+                           if arguments.usb_overlay_map is not None else None)
+        budgets = measurements(device_map, overlay_map, usb_overlay_map,
+                               complete=arguments.check and arguments.build is not None)
+    except (OSError, ValueError) as error:
+        print(f"size report: {error}", file=sys.stderr)
+        return 2
     if arguments.summary:
-        print("\n".join(summary(device_map, overlay_map, usb_overlay_map)))
-        return 0
-    nm_text = run_nm(arguments.elf, arguments.nm)
-    print(report(device_map, overlay_map, nm_text, arguments.top, arguments.objects,
-                 usb_overlay_map))
-    return 0
+        print("\n".join(limit_line(*row) for row in budgets))
+    else:
+        nm_text = run_nm(arguments.elf, arguments.nm)
+        print(report(device_map, overlay_map, nm_text, arguments.top, arguments.objects,
+                     usb_overlay_map, budgets=budgets))
+    return int(arguments.check and any(used > limit for _, used, limit in budgets))
 
 
 if __name__ == "__main__":

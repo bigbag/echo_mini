@@ -11,8 +11,10 @@
 #include "engine/clock_store.h"
 #include "engine/folders_store.h"
 #include "engine/library_rescan.h"
+#include "engine/library_store.h"
 #include "engine/listen_history.h"
 #include "engine/music_check.h"
+#include "engine/player.h"
 #include "engine/recent_store.h"
 #include "engine/scrobbler_log.h"
 #include "engine/settings_store.h"
@@ -165,16 +167,22 @@ static void start_app(void)
     now_ms = START_MS;
     fake_hal_set_milliseconds(now_ms);
     app_start();
+    app_step();
+}
+
+static void add_valid_library(void)
+{
+    uint32_t size = 0;
+    const uint8_t *bytes = fixture_bytes(&size);
+    fake_hal_add_file(LIBRARY_STORE_PATH, bytes, size);
 }
 
 static void start_app_with_library(void)
 {
-    uint32_t size = 0;
     uint32_t covers_size = 0;
-    const uint8_t *bytes = fixture_bytes(&size);
     const uint8_t *covers = fixture_covers_bytes(&covers_size);
     fake_hal_reset();
-    fake_hal_add_file("/.echo/library.db", bytes, size);
+    add_valid_library();
     fake_hal_add_file("/.echo/covers.bin", covers, covers_size);
     fake_hal_add_file("/.echo/build.tmp", NULL, 16 * 1024 * 1024);
     fake_hal_add_file(RECENT_STORE_PATH, NULL, RECENT_FILE_BYTES);
@@ -315,7 +323,7 @@ static void bluetooth_gets_a_turn_after_every_strip(void)
 
 static void a_step_writes_one_full_frame_and_presents_it(void)
 {
-    start_app();
+    start_app_with_library();
     step();
     CHECK_EQUAL(FULL_FRAME_PIXELS, fake_hal_pixels_written());
     CHECK_EQUAL(1, fake_hal_present_count());
@@ -1522,8 +1530,7 @@ static void a_fresh_card_gets_the_player_files_and_a_first_scan(void)
 
 static void a_card_that_has_the_files_is_not_rescanned(void)
 {
-    start_on_a_fresh_card(HAL_RESERVE_EXISTS);
-    CHECK_EQUAL(17, fake_hal_reserve_count());
+    start_app_with_library();
     step();
     CHECK_EQUAL(0, fake_hal_scratch_borrow_count());
 }
@@ -3447,6 +3454,7 @@ static void start_app_with_clock(bool clock_on)
     settings.options[OPTION_CLOCK] = clock_on ? CLOCK_ON : CLOCK_OFF;
     settings_encode(&settings, clock_settings);
     fake_hal_reset();
+    add_valid_library();
     fake_hal_add_file("/.echo/settings.bin", clock_settings, sizeof clock_settings);
     fake_hal_set_time((HalTime){.present = true,
                                 .valid = true,
@@ -3470,6 +3478,7 @@ static void start_app_with_play_modes(bool icons_on, ShuffleMode shuffle)
     settings.repeat = REPEAT_ONE;
     settings_encode(&settings, mode_settings);
     fake_hal_reset();
+    add_valid_library();
     fake_hal_add_file("/.echo/settings.bin", mode_settings, sizeof mode_settings);
     now_ms = START_MS;
     fake_hal_set_milliseconds(now_ms);
@@ -3714,6 +3723,7 @@ static void start_app_wearing(const char *fixture, const char *name)
 {
     uint32_t size = 0;
     fake_hal_reset();
+    add_valid_library();
     char file[64];
     snprintf(file, sizeof file, "%s.echotheme", name);
     if (fixture != NULL) {
@@ -4290,6 +4300,8 @@ static void a_failed_recent_save_postpones_rescan_until_the_position_can_be_save
     app_request_rescan();
     step();
     CHECK_EQUAL(scans, fake_hal_scratch_borrow_count());
+    CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
+    CHECK(fake_hal_audio_owns_memory());
     wait_ms(1000);
     RecentStore saved;
     recent_store_load(&saved, NULL);
@@ -4297,24 +4309,30 @@ static void a_failed_recent_save_postpones_rescan_until_the_position_can_be_save
     CHECK_EQUAL(27000, saved.entries[0].position_ms);
 }
 
-static void a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_save(void)
+static const char RESCAN_BOOK_PATH[] = "/Audiobooks/Chapter.qoa";
+
+static void start_scanned_book(void)
 {
     static const uint8_t audio[16] = {'q', 'o', 'a', 'f', 1, 0, 0, 0, 2, 0, 0xAC, 0x44};
-    static const char path[] = "/Audiobooks/Chapter.qoa";
+    start_app_with_library();
+    fake_hal_add_directory_entry("/", "Audiobooks", true, false);
+    fake_hal_add_directory_entry("/Audiobooks/", "Chapter.qoa", false, false);
+    fake_hal_add_directory_entry("/Audiobooks", "Chapter.qoa", false, false);
+    fake_hal_add_file(RESCAN_BOOK_PATH, audio, sizeof audio);
+    app_request_rescan();
+    step();
+    select_home(1);
+    tap(KEY_PLAY);
+    tap(KEY_PLAY);
+    tap(KEY_PLAY);
+    CHECK(playing_path_is(RESCAN_BOOK_PATH));
+    CHECK(app_player_status().spoken);
+}
+
+static void a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_save(void)
+{
     for (int fail = 0; fail < 2; fail++) {
-        start_app_with_library();
-        fake_hal_add_directory_entry("/", "Audiobooks", true, false);
-        fake_hal_add_directory_entry("/Audiobooks/", "Chapter.qoa", false, false);
-        fake_hal_add_directory_entry("/Audiobooks", "Chapter.qoa", false, false);
-        fake_hal_add_file(path, audio, sizeof audio);
-        app_request_rescan();
-        step();
-        select_home(1);
-        tap(KEY_PLAY);
-        tap(KEY_PLAY);
-        tap(KEY_PLAY);
-        CHECK(playing_path_is(path));
-        CHECK(app_player_status().spoken);
+        start_scanned_book();
         fake_hal_audio_set_position(42000);
         step();
         int scans = fake_hal_scratch_borrow_count();
@@ -4324,6 +4342,8 @@ static void a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_s
             step();
             CHECK_EQUAL(scans, fake_hal_scratch_borrow_count());
             CHECK_EQUAL(42000, app_player_status().position_ms);
+            CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
+            CHECK(fake_hal_audio_owns_memory());
             now_ms += 1000;
         }
         app_request_rescan();
@@ -4336,14 +4356,261 @@ static void a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_s
         Bookmarks bookmarks;
         Bookmark bookmark;
         CHECK(bytes != NULL && bookmarks_decode(bytes, size, &bookmarks));
-        CHECK(bookmarks_find(&bookmarks, spoken_bookmark_key(path), &bookmark));
+        CHECK(bookmarks_find(&bookmarks, spoken_bookmark_key(RESCAN_BOOK_PATH), &bookmark));
         CHECK_EQUAL(42000, bookmark.position_ms);
     }
+}
+
+static uint32_t saved_file_hash(const char *path)
+{
+    uint32_t size = 0;
+    const uint8_t *bytes = fake_hal_file_bytes(path, &size);
+    CHECK(bytes != NULL && size > 0);
+    return bytes != NULL ? hash_update(HASH_START, bytes, size) : 0;
+}
+
+static void exclusive_scanning_releases_audio_sources_and_queued_callbacks(void)
+{
+    start_scanned_book();
+    uint32_t size = 0;
+    CHECK(fake_hal_audio_owns_memory());
+    CHECK(hal_system_borrow_scratch(&size) == NULL);
+    CHECK(hal_system_borrow_listing(&size) == NULL);
+    hal_audio_pause();
+    CHECK(fake_hal_audio_owns_memory());
+    CHECK(hal_system_borrow_scratch(&size) == NULL);
+    app_request_rescan();
+    step();
+    CHECK(!fake_hal_audio_owns_memory());
+    CHECK_EQUAL(HAL_AUDIO_STOPPED, hal_audio_status().state);
+    CHECK_EQUAL(0, fake_hal_scratch_outstanding());
+    CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+    CHECK(app_player_status().has_track);
+    hal_audio_shutdown();
+    hal_audio_shutdown();
+    fake_hal_audio_take_next();
+    fake_hal_audio_finish_track();
+    CHECK_EQUAL(HAL_AUDIO_STOPPED, hal_audio_status().state);
+    CHECK(fake_hal_audio_queued_path() == NULL);
+}
+
+static void an_untouched_failed_scan_resumes_only_an_unchanged_readable_index(void)
+{
+    for (int corrupt = 0; corrupt < 2; corrupt++) {
+        start_scanned_book();
+        fake_hal_audio_set_position(42000);
+        step();
+        if (corrupt) {
+            const uint8_t invalid[4] = {0};
+            CHECK(hal_file_write_at(LIBRARY_STORE_PATH, 0, invalid, sizeof invalid));
+        }
+        fake_hal_refuse_scratch(true);
+        app_request_rescan();
+        step();
+        CHECK(!fake_hal_audio_owns_memory());
+        if (corrupt) {
+            CHECK(!app_player_status().has_track);
+            tap(KEY_PLAY);
+            CHECK(!fake_hal_audio_owns_memory());
+        } else {
+            CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+            CHECK_EQUAL(42000, app_player_status().position_ms);
+            tap(KEY_PLAY);
+            CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
+            CHECK_EQUAL(42000, fake_hal_audio_play_start());
+        }
+    }
+}
+
+static void scan_outcomes_report_partial_writes_and_reset_before_early_returns(void)
+{
+    for (int phase = 0; phase < 3; phase++) {
+        start_on_a_fresh_card(HAL_RESERVE_CREATED);
+        if (phase == 0) {
+            fake_hal_refuse_scratch(true);
+        } else if (phase == 1) {
+            fake_hal_fail_library_write(0, 2);
+        } else {
+            fake_hal_fail_library_publish(2);
+        }
+        RescanOutcome result = library_rescan_run((RescanProgress){0}, FOLDER_ORDER_NAMES);
+        CHECK_EQUAL(phase == 0 ? SCAN_NO_SCRATCH : SCAN_WRITE_FAILED, result.result);
+        CHECK_EQUAL(phase != 0, result.library_write_attempted);
+        fake_hal_set_restart_pending(true);
+        result = library_rescan_run((RescanProgress){0}, FOLDER_ORDER_NAMES);
+        CHECK_EQUAL(SCAN_RESTART_NEEDED, result.result);
+        CHECK(!result.library_write_attempted);
+    }
+}
+
+static void partial_index_failures_disable_cached_playback_until_an_explicit_rebuild(void)
+{
+    for (int phase = 0; phase < 4; phase++) {
+        start_scanned_book();
+        fake_hal_audio_set_position(42000);
+        step();
+        app_release_audio();
+        uint32_t resume = saved_file_hash(PLAYER_RESUME_PATH);
+        uint32_t bookmarks = saved_file_hash(SPOKEN_STORE_PATH);
+        tap(KEY_PLAY);
+        CHECK(app_player_status().has_track);
+        if (phase < 2) {
+            fake_hal_fail_library_write(phase, phase == 0 ? 2 : 16);
+        } else {
+            fake_hal_fail_library_publish(phase == 2 ? 2 : 4);
+        }
+        app_request_rescan();
+        step();
+        CHECK(!app_player_status().has_track);
+        CHECK_EQUAL(PLAYER_IDLE, app_player_status().state);
+        CHECK(!fake_hal_audio_owns_memory());
+        int scans = fake_hal_scratch_borrow_count();
+        int plays = fake_hal_audio_play_count();
+        tap(KEY_PLAY);
+        tap(KEY_PLAY);
+        wait_ms(2000);
+        CHECK_EQUAL(plays, fake_hal_audio_play_count());
+        CHECK_EQUAL(scans, fake_hal_scratch_borrow_count());
+        CHECK_EQUAL(resume, saved_file_hash(PLAYER_RESUME_PATH));
+        CHECK_EQUAL(bookmarks, saved_file_hash(SPOKEN_STORE_PATH));
+        app_request_rescan();
+        step();
+        CHECK(app_player_status().has_track);
+        CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+        CHECK_EQUAL(42000, app_player_status().position_ms);
+        CHECK(!fake_hal_audio_owns_memory());
+    }
+}
+
+static void a_failed_index_write_blocks_warmed_favorites(void)
+{
+    start_app_with_library();
+    open_albums_and_hold_the_first();
+    tap(KEY_BACK);
+    move_down(MUSIC_FAVORITES_INDEX - MUSIC_ALBUMS_INDEX);
+    tap(KEY_PLAY);
+    CHECK(title_is("Favorites"));
+    tap(KEY_PLAY);
+    CHECK(title_is("Back In Black"));
+    tap(KEY_BACK);
+    uint32_t saved = saved_file_hash("/.echo/favorites.bin");
+    fake_hal_set_empty_card(true);
+    fake_hal_fail_library_write(0, 2);
+    app_request_rescan();
+    step();
+    CHECK(!app_player_status().has_track);
+    open_music_entry(MUSIC_FAVORITES_INDEX);
+    wait_ms(TOAST_DURATION_MS);
+    CHECK(title_is("No library"));
+    int plays = fake_hal_audio_play_count();
+    tap(KEY_PLAY);
+    CHECK_EQUAL(plays, fake_hal_audio_play_count());
+    CHECK_EQUAL(saved, saved_file_hash("/.echo/favorites.bin"));
+}
+
+static void a_cover_failure_keeps_the_rebuilt_catalog(void)
+{
+    start_scanned_book();
+    fake_hal_fail_cover_writes(true);
+    app_request_rescan();
+    step();
+    CHECK(app_player_status().has_track);
+    CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+    const char *text = app_toast_text();
+    CHECK(text != NULL && strstr(text, "Library:") != NULL);
+    CHECK(text != NULL && strstr(text, "covers") != NULL);
+}
+
+static void a_failed_reopen_does_not_claim_success_or_rescan_again(void)
+{
+    start_on_a_fresh_card(HAL_RESERVE_CREATED);
+    fake_hal_fail_library_reopen(true);
+    step();
+    CHECK(!app_player_status().has_track);
+    const char *text = app_toast_text();
+    CHECK(text != NULL && strstr(text, "Library:") == NULL);
+    int scans = fake_hal_scratch_borrow_count();
+    wait_ms(2000);
+    CHECK_EQUAL(scans, fake_hal_scratch_borrow_count());
+    fake_hal_fail_library_reopen(false);
+    app_request_rescan();
+    step();
+    text = app_toast_text();
+    CHECK(text != NULL && strstr(text, "Library:") != NULL);
+}
+
+static void an_existing_corrupt_index_gets_one_foreground_recovery(void)
+{
+    start_on_a_fresh_card(HAL_RESERVE_CREATED);
+    app_start();
+    step();
+    CHECK_EQUAL(1, fake_hal_scratch_borrow_count());
+    const char *text = app_toast_text();
+    CHECK(text != NULL && strstr(text, "Library:") != NULL);
+    wait_ms(2000);
+    CHECK_EQUAL(1, fake_hal_scratch_borrow_count());
+    start_without_a_card();
+    step();
+    int opens = fake_hal_dir_open_count();
+    wait_ms(2000);
+    CHECK_EQUAL(opens, fake_hal_dir_open_count());
+    start_on_a_fresh_card(HAL_RESERVE_NO_SPACE);
+    step();
+    opens = fake_hal_dir_open_count();
+    wait_ms(2000);
+    CHECK_EQUAL(opens, fake_hal_dir_open_count());
+    CHECK_EQUAL(0, fake_hal_library_writes());
+}
+
+static void charge_only_defers_recovery_and_usb_save_failure_still_releases_audio(void)
+{
+    fake_hal_reset();
+    fake_hal_set_empty_card(true);
+    fake_hal_set_battery(ON_USB);
+    fake_hal_set_usb_start(true);
+    now_ms = START_MS;
+    fake_hal_set_milliseconds(now_ms);
+    app_start();
+    step();
+    CHECK(app_charging());
+    CHECK_EQUAL(0, fake_hal_scratch_borrow_count());
+    start_scanned_book();
+    fake_hal_fail_writes(3);
+    app_release_audio();
+    CHECK(!fake_hal_audio_owns_memory());
+    CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+    CHECK(title_is("Now Playing"));
+}
+
+static void charging_does_not_reopen_the_finished_listening_record(void)
+{
+    HistoryRecord records[16];
+    start_app_with_history(true);
+    play_first_album_track();
+    wait_ms(40000);
+    fake_hal_set_battery(ON_USB);
+    hold_power();
+    wait_ms(GOODBYE_MS);
+    CHECK(app_charging());
+    int count = history_records(records, 16);
+    wait_ms(60000);
+    app_history_to_export();
+    CHECK_EQUAL(count, history_records(records, 16));
 }
 
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(exclusive_scanning_releases_audio_sources_and_queued_callbacks),
+        TEST_CASE(an_untouched_failed_scan_resumes_only_an_unchanged_readable_index),
+        TEST_CASE(scan_outcomes_report_partial_writes_and_reset_before_early_returns),
+        TEST_CASE(partial_index_failures_disable_cached_playback_until_an_explicit_rebuild),
+        TEST_CASE(a_failed_index_write_blocks_warmed_favorites),
+        TEST_CASE(a_cover_failure_keeps_the_rebuilt_catalog),
+        TEST_CASE(a_failed_reopen_does_not_claim_success_or_rescan_again),
+        TEST_CASE(an_existing_corrupt_index_gets_one_foreground_recovery),
+        TEST_CASE(charge_only_defers_recovery_and_usb_save_failure_still_releases_audio),
+        TEST_CASE(charging_does_not_reopen_the_finished_listening_record),
         TEST_CASE(a_failed_recent_save_postpones_rescan_until_the_position_can_be_saved),
         TEST_CASE(a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_save),
         TEST_CASE(home_views_open_recent_files_and_settings),

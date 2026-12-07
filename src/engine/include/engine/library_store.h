@@ -13,7 +13,15 @@ typedef struct LibraryStore {
     bool available;
 } LibraryStore;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char LIBRARY_STORE_PATH[];
 
 bool library_store_open(LibraryStore *store);
-void library_store_close(LibraryStore *store);
+void library_store_invalidate(LibraryStore *store);
+
+#ifdef __cplusplus
+}
+#endif

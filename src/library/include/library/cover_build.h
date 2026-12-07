@@ -36,4 +36,12 @@ typedef struct CoverStats {
     uint32_t missing;
 } CoverStats;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 ScanResult cover_build(const CoverJob *job, CoverStats *stats);
+
+#ifdef __cplusplus
+}
+#endif

@@ -30,6 +30,10 @@ typedef struct RecentStore {
     PlayerState last_state;
 } RecentStore;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char RECENT_STORE_PATH[];
 
 void recent_store_load(RecentStore *store, const Library *library);
@@ -37,3 +41,7 @@ bool recent_same_folder(const char *left, const char *right);
 void recent_store_put(RecentStore *store, const char *path, uint32_t position_ms);
 void recent_store_follow(RecentStore *store, PlayerStatus status, uint32_t now_ms);
 bool recent_store_flush(RecentStore *store, PlayerStatus status, uint32_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif

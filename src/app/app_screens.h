@@ -94,12 +94,16 @@ typedef struct AppScreensContext {
     Toast *toast;
     CoverCache *covers;
     bool *rescan_requested;
-    SpokenStore *spoken;
-    RecentStore *recent;
+    const SpokenStore *spoken;
+    const RecentStore *recent;
     BluetoothLink *bluetooth;
     EqualizerStore *equalizer;
     ClockStore *clock;
 } AppScreensContext;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 Screen *app_screens_init(AppScreens *screens, AppScreensContext context);
 MenuItem app_screens_open_item(const char *label, Screen *target);
@@ -107,3 +111,7 @@ Screen *app_screens_build_menu(MenuScreen *menu, const char *title, const MenuIt
                                int count, const Theme *theme);
 void diagnostics_menu_build(AppScreens *screens, AppOptions *options, const Theme *theme);
 int app_screens_start_path(AppScreens *screens, StartScreen start, Screen **path);
+
+#ifdef __cplusplus
+}
+#endif

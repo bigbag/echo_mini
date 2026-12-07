@@ -59,6 +59,10 @@ typedef struct BluetoothLink {
     char toast_text[BLUETOOTH_LINK_TOAST_CAPACITY];
 } BluetoothLink;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void bluetooth_link_start(BluetoothLink *link, Toast *toast, uint32_t now_ms);
 void bluetooth_link_set_enabled(BluetoothLink *link, bool enabled, uint32_t now_ms);
 void bluetooth_link_browse(BluetoothLink *link, bool browsing, uint32_t now_ms);
@@ -73,3 +77,7 @@ bool bluetooth_link_knows(const BluetoothLink *link, const HalBluetoothDevice *d
 bool bluetooth_link_nearby(const BluetoothLink *link, int index);
 bool bluetooth_link_searching(const BluetoothLink *link);
 const char *bluetooth_link_summary(const BluetoothLink *link);
+
+#ifdef __cplusplus
+}
+#endif

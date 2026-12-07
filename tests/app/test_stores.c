@@ -4,6 +4,7 @@
 #include "core/hash.h"
 #include "engine/equalizer_store.h"
 #include "engine/favorites_store.h"
+#include "engine/library_store.h"
 #include "engine/settings_store.h"
 #include "fake_hal.h"
 #include "fixture_library.h"
@@ -270,9 +271,38 @@ static void a_missing_file_preset_falls_back_to_off(void)
     CHECK_EQUAL(0, fake_hal_equalizer().band_count);
 }
 
+static void invalidating_a_library_drops_cached_rows_without_closing_a_new_handle(void)
+{
+    fake_hal_reset();
+    uint32_t size = 0;
+    const uint8_t *bytes = fixture_bytes(&size);
+    fake_hal_add_file(LIBRARY_STORE_PATH, bytes, size);
+    LibraryStore store = {0};
+    CHECK(library_store_open(&store));
+    LibraryTrack track;
+    CHECK(library_read_track(&store.library, 0, &track));
+    ByteSource cached = store.library.source;
+    library_store_invalidate(&store);
+    CHECK(!store.available);
+    CHECK(!library_read_track(&store.library, 0, &track));
+    uint8_t byte;
+    CHECK(!cached.read(cached.context, 0, &byte, 1));
+    uint32_t fingerprint = 123;
+    CHECK(!library_fingerprint(&store.library, &fingerprint));
+    CHECK_EQUAL(123, fingerprint);
+    HalFile replacement;
+    CHECK(hal_file_open(&replacement, LIBRARY_STORE_PATH));
+    int opened = fake_hal_open_files();
+    library_store_invalidate(&store);
+    CHECK_EQUAL(opened, fake_hal_open_files());
+    CHECK(hal_file_read(replacement, 0, &byte, 1));
+    hal_file_close(&replacement);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(invalidating_a_library_drops_cached_rows_without_closing_a_new_handle),
         TEST_CASE(without_a_file_the_defaults_are_used),
         TEST_CASE(saved_settings_are_loaded_again),
         TEST_CASE(unchanged_settings_are_not_written_again),

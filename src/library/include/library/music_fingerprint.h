@@ -43,6 +43,14 @@ typedef struct FingerprintWork {
     FingerprintEntry entry;
 } FingerprintWork;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 MusicFingerprint music_fingerprint(const FingerprintFiles *files, FingerprintWork *work);
 bool music_fingerprints_match(MusicFingerprint left, MusicFingerprint right);
 bool music_fingerprint_counts(const char *name, bool directory);
+
+#ifdef __cplusplus
+}
+#endif

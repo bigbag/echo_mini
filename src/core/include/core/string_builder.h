@@ -11,7 +11,15 @@ typedef struct StringBuilder {
     bool overflowed;
 } StringBuilder;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 StringBuilder string_builder_make(char *buffer, size_t capacity);
 void string_builder_append(StringBuilder *builder, const char *text);
 void string_builder_append_char(StringBuilder *builder, char character);
 void string_builder_append_unsigned(StringBuilder *builder, uint32_t value);
+
+#ifdef __cplusplus
+}
+#endif

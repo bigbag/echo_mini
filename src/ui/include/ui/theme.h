@@ -98,10 +98,17 @@ typedef struct Wallpaper {
     bool ready;
 } Wallpaper;
 
+#ifdef __cplusplus
+static_assert(sizeof(ThemeColors) == THEME_COLOR_COUNT * sizeof(Color),
+              "the colours are a table indexed by ThemeColorId");
+static_assert(sizeof(ThemeBoxes) == THEME_BOX_COUNT * sizeof(BoxStyle),
+              "the boxes are a table indexed by ThemeBoxId");
+#else
 _Static_assert(sizeof(ThemeColors) == THEME_COLOR_COUNT * sizeof(Color),
                "the colours are a table indexed by ThemeColorId");
 _Static_assert(sizeof(ThemeBoxes) == THEME_BOX_COUNT * sizeof(BoxStyle),
                "the boxes are a table indexed by ThemeBoxId");
+#endif
 
 typedef struct ThemeFonts {
     const Font *title;
@@ -130,10 +137,17 @@ typedef enum ThemeSelection {
     THEME_SELECTION_OUTLINE
 } ThemeSelection;
 
+#ifdef __cplusplus
+static_assert((int)THEME_SELECTION_GRADIENT == (int)THEME_BOX_SELECTION &&
+                  (int)THEME_SELECTION_FLAT == (int)THEME_BOX_SELECTION_FLAT &&
+                  (int)THEME_SELECTION_OUTLINE == (int)THEME_BOX_SELECTION_OUTLINE,
+              "a selection shape is the id of the box that draws it");
+#else
 _Static_assert((int)THEME_SELECTION_GRADIENT == (int)THEME_BOX_SELECTION &&
                    (int)THEME_SELECTION_FLAT == (int)THEME_BOX_SELECTION_FLAT &&
                    (int)THEME_SELECTION_OUTLINE == (int)THEME_BOX_SELECTION_OUTLINE,
                "a selection shape is the id of the box that draws it");
+#endif
 
 typedef struct Theme {
     const ThemeColors *colors;
@@ -148,6 +162,10 @@ typedef struct Theme {
     bool no_menu_panel;
 } Theme;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const ThemeBoxes THEME_STANDARD_BOXES;
 
 Color theme_color(const ThemeColors *colors, uint8_t id);
@@ -160,3 +178,7 @@ int theme_visible_rows(const Theme *theme);
 bool theme_is_portrait(const Theme *theme);
 Rect theme_title_area(const Theme *theme);
 Color theme_selected_text(const Theme *theme);
+
+#ifdef __cplusplus
+}
+#endif

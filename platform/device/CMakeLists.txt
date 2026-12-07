@@ -249,7 +249,7 @@ set_target_properties(echo_device PROPERTIES
 set_source_files_properties(board/libc.c board/startup.c PROPERTIES
     COMPILE_OPTIONS "-fno-builtin;-fno-tree-loop-distribute-patterns;-fno-lto"
 )
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     set_source_files_properties(
         board/audio.c
         board/bluetooth.c
@@ -355,6 +355,24 @@ target_link_options(echo_usb_overlay PRIVATE
 
 set(ECHO_FIRMWARE_VERSION "0.15.0" CACHE STRING "major.minor.patch written to the image header")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(ECHO_DEVICE_ELF_TARGETS echo_device echo_rescan_overlay echo_usb_overlay
+    echo_core1 echo_core1_mp3 echo_core1_aac echo_core1_opus echo_core1_vorbis)
+set(ECHO_AUDIT_ELF_ARGUMENTS "")
+foreach(elf_target IN LISTS ECHO_DEVICE_ELF_TARGETS)
+    list(APPEND ECHO_AUDIT_ELF_ARGUMENTS --elf $<TARGET_FILE:${elf_target}>)
+endforeach()
+get_filename_component(ECHO_TOOLCHAIN_DIRECTORY ${CMAKE_C_COMPILER} DIRECTORY)
+add_custom_target(echo_target_audit
+    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/target_audit.py
+        --source-root ${PROJECT_SOURCE_DIR}/src
+        --budget-bytes ${ECHO_APP_RAM_BUDGET_BYTES}
+        --compile-commands ${PROJECT_BINARY_DIR}/compile_commands.json
+        --toolchain-prefix ${ECHO_TOOLCHAIN_DIRECTORY}/arm-none-eabi-
+        ${ECHO_AUDIT_ELF_ARGUMENTS}
+    DEPENDS ${ECHO_DEVICE_ELF_TARGETS}
+    VERBATIM
+    USES_TERMINAL
+)
 set(ECHO_GLYPH_FACE_ARGUMENTS "")
 foreach(face_file ${ECHO_GLYPH_FACE_FILES} ${ECHO_LANGUAGE_PACK_FILES} ${ECHO_BUILTIN_THEME_FILES})
     list(APPEND ECHO_GLYPH_FACE_ARGUMENTS --glyph-face ${face_file})
@@ -386,13 +404,14 @@ if(ECHO_BOARD STREQUAL "neo")
     set(ECHO_DEVICE_IMAGE ${CMAKE_BINARY_DIR}/DP3_V${ECHO_NEO_IMAGE_NUMBER}.IMG)
     set(ECHO_NEO_CARD_DIRECTORY ${CMAKE_BINARY_DIR}/sd-card)
     add_custom_target(echo_device_image ALL
+        COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/target_audit.py ${ECHO_AUDIT_ELF_ARGUMENTS}
         COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/make_image.py
             --board neo
             ${ECHO_IMAGE_ARGUMENTS}
             --card-output ${ECHO_NEO_CARD_DIRECTORY}
             --output ${ECHO_DEVICE_IMAGE}
         COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/size_report.py
-            --build ${PROJECT_BINARY_DIR} --summary --nm ${CMAKE_NM}
+            --build ${PROJECT_BINARY_DIR} --summary --check --nm ${CMAKE_NM}
         BYPRODUCTS ${ECHO_DEVICE_IMAGE} ${CMAKE_BINARY_DIR}/RKNANOFW.IMG
             ${CMAKE_BINARY_DIR}/neo_slot.bin ${CMAKE_BINARY_DIR}/SHA256SUMS.txt
             ${ECHO_NEO_CARD_DIRECTORY}/.echo/neo_image.bin
@@ -402,11 +421,12 @@ if(ECHO_BOARD STREQUAL "neo")
 else()
     set(ECHO_DEVICE_IMAGE ${CMAKE_BINARY_DIR}/HIFIEC90.IMG)
     add_custom_target(echo_device_image ALL
+        COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/target_audit.py ${ECHO_AUDIT_ELF_ARGUMENTS}
         COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/make_image.py
             ${ECHO_IMAGE_ARGUMENTS}
             --output ${ECHO_DEVICE_IMAGE}
         COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/size_report.py
-            --build ${PROJECT_BINARY_DIR} --summary --nm ${CMAKE_NM}
+            --build ${PROJECT_BINARY_DIR} --summary --check --nm ${CMAKE_NM}
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ECHO_DEVICE_IMAGE}
             ${CMAKE_BINARY_DIR}/MINIV898.IMG
         BYPRODUCTS ${ECHO_DEVICE_IMAGE} ${CMAKE_BINARY_DIR}/MINIV898.IMG

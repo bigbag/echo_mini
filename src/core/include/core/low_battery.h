@@ -19,5 +19,13 @@ typedef struct LowBattery {
     uint32_t below_since_ms;
 } LowBattery;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void low_battery_init(LowBattery *low);
 bool low_battery_update(LowBattery *low, LowBatteryReading reading, uint32_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif

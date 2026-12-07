@@ -24,6 +24,14 @@ typedef struct BlockCache {
     CachedBlock blocks[BLOCK_CACHE_BLOCK_COUNT];
 } BlockCache;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void block_cache_init(BlockCache *cache, ByteSource source, uint32_t source_size);
 bool block_cache_read(BlockCache *cache, uint32_t offset, void *buffer, uint32_t length);
 ByteSource block_cache_source(BlockCache *cache);
+
+#ifdef __cplusplus
+}
+#endif

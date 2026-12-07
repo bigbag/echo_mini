@@ -6,6 +6,10 @@
 #include "sound/equalizer_file.h"
 #include "sound/equalizer_text.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char EQUALIZER_STORE_PATH[];
 extern const char EQUALIZER_FOLDER_PATH[];
 
@@ -22,3 +26,7 @@ bool equalizer_store_select_file(EqualizerStore *store, const char *name,
                                  EqualizerTextError *error);
 bool equalizer_store_file_curve(const char *name, EqualizerCurve *curve, EqualizerTextError *error);
 bool equalizer_store_read_file(const char *name, EqualizerCurve *curve, EqualizerTextError *error);
+
+#ifdef __cplusplus
+}
+#endif

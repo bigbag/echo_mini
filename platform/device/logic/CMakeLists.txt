@@ -20,7 +20,7 @@ target_include_directories(echo_libmad SYSTEM
 )
 target_compile_definitions(echo_libmad PRIVATE OPT_ACCURACY NDEBUG)
 target_compile_options(echo_libmad PRIVATE -w)
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     target_include_directories(echo_libmad SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/libmad_libc)
 endif()
 
@@ -34,12 +34,12 @@ target_include_directories(echo_faad2 SYSTEM
 target_compile_definitions(echo_faad2 PRIVATE
     FIXED_POINT LC_ONLY_DECODER DISABLE_SBR NDEBUG PACKAGE_VERSION="2.11.4"
 )
-if(NOT CMAKE_CROSSCOMPILING)
+if(NOT ECHO_BUILD_DEVICE)
     target_compile_definitions(echo_faad2 PRIVATE HAVE_INTTYPES_H=1)
 endif()
 target_compile_options(echo_faad2 PRIVATE -w)
 set_target_properties(echo_faad2 PROPERTIES C_EXTENSIONS ON)
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     target_compile_definitions(echo_faad2 PRIVATE abs=__builtin_abs)
     target_compile_options(echo_faad2 PRIVATE -O2)
     target_include_directories(echo_faad2 SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/libmad_libc)
@@ -65,7 +65,7 @@ target_compile_definitions(echo_opus PRIVATE
 )
 target_compile_options(echo_opus PRIVATE -w)
 set_target_properties(echo_opus PROPERTIES C_EXTENSIONS ON)
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     target_compile_definitions(echo_opus PRIVATE alloca=__builtin_alloca abs=__builtin_abs)
     target_compile_options(echo_opus PRIVATE -O2)
     target_include_directories(echo_opus SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/libmad_libc)
@@ -129,7 +129,7 @@ set(ECHO_DEVICE_LOGIC_SOURCES
     wav_source.c
 )
 add_library(echo_device_logic STATIC ${ECHO_DEVICE_LOGIC_SOURCES})
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     set_source_files_properties(
         audio_math.c
         battery_gauge.c
@@ -171,7 +171,7 @@ target_link_libraries(echo_device_logic
     PRIVATE echo_options echo_lto
 )
 
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     target_compile_definitions(echo_device_logic PRIVATE ECHO_RESIDENT_TABLES)
     add_library(echo_device_logic_plain STATIC ${ECHO_DEVICE_LOGIC_SOURCES})
     target_include_directories(echo_device_logic_plain PUBLIC include)

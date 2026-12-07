@@ -12,4 +12,12 @@ typedef struct MemorySource {
     bool failing;
 } MemorySource;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 ByteSource memory_source(MemorySource *memory);
+
+#ifdef __cplusplus
+}
+#endif

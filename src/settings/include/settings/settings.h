@@ -245,6 +245,10 @@ typedef struct Settings {
     uint8_t options[SETTINGS_OPTION_COUNT];
 } Settings;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Settings settings_defaults(void);
 uint32_t settings_timeout_option_seconds(int option);
 uint32_t settings_sleep_option_minutes(int option);
@@ -255,3 +259,7 @@ uint8_t settings_option_count(SettingOption option);
 uint32_t settings_animation_ms(const uint8_t *options, uint32_t normal_ms);
 void settings_encode(const Settings *settings, uint8_t *bytes);
 bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings);
+
+#ifdef __cplusplus
+}
+#endif

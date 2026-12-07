@@ -36,6 +36,10 @@ typedef struct WallClock {
     uint8_t zone;
 } WallClock;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 uint32_t wall_clock_days_from_civil(uint32_t year, uint32_t month, uint32_t day);
 uint32_t wall_clock_seconds_of(const WallCivil *civil);
 void wall_clock_civil_of(uint32_t seconds, WallCivil *civil);
@@ -50,3 +54,7 @@ uint32_t wall_clock_local_of_unix(uint32_t unix_time, uint8_t zone);
 void wall_clock_time_text(const WallCivil *civil, char *text, size_t capacity);
 void wall_clock_date_time_text(const WallCivil *civil, char *text, size_t capacity);
 void wall_clock_zone_text(uint8_t zone, char *text, size_t capacity);
+
+#ifdef __cplusplus
+}
+#endif

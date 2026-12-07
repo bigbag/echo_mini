@@ -734,7 +734,9 @@ static void releasing_the_output_pauses_where_the_track_was(void)
 {
     Player *started = playing(0);
     fake_hal_audio_set_position(42000);
+    int writes = fake_hal_write_attempts();
     player_release_output(started);
+    CHECK_EQUAL(writes, fake_hal_write_attempts());
     PlayerStatus status = player_status(started);
     CHECK_EQUAL(PLAYER_PAUSED, status.state);
     CHECK_EQUAL(42000, status.position_ms);

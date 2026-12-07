@@ -11,3 +11,4 @@ InsertBraces: true
 PointerAlignment: Right
 SortIncludes: CaseSensitive
 IncludeBlocks: Preserve
+FixNamespaceComments: false

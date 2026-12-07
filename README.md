@@ -1,6 +1,6 @@
 # Echo Mini Player — EchoPod fork
 
-This working branch adds a three-item Home carousel (Recent, File manager, Settings), paused last-track startup and configurable folder playback order to upstream EchoPod `88f9055`. See [the current navigation and audiobook guide](docs/home-views-ru.md), [the interface notes](docs/terminal-player.md) and [the stabilization notes](docs/stabilization.md). Its images are experimental builds, not an upstream EchoPod release.
+This working branch adds a three-item Home carousel (Recent, File manager, Settings), paused last-track startup and configurable folder playback order to upstream EchoPod `88f9055`. See [the current navigation and audiobook guide](docs/home-views-ru.md), [the interface notes](docs/terminal-player.md) and [known issues](docs/known-issues.md). Its images are experimental builds, not an upstream EchoPod release.
 
 Replacement firmware for the Snowsky (FiiO) Echo Mini 8 GB and 512 MB music players. It has a file browser, recent folder positions, a music library built on the player, album favorites, M3U playlists and an Up Next queue. It isn't made or supported by FiiO.
 
@@ -49,9 +49,11 @@ The hardware knowledge it relies on comes largely from the [ReChord](https://git
 ## Build and run the simulator (macOS)
 
 ```sh
-brew install cmake sdl2 clang-format
+brew install sdl2
 brew install --cask gcc-arm-embedded
-python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r tools/requirements-dev.txt
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
@@ -60,12 +62,33 @@ ctest --preset dev
 
 `ctest` also builds the firmware, which needs an `arm-none-eabi-gcc` with newlib's headers. Homebrew's `arm-none-eabi-gcc` formula has none (`math.h: No such file or directory`); Arm's toolchain (`gcc-arm-embedded`) has them. Uninstall the formula first if it's there, so the two don't clash.
 
+### Developer commands
+
+CMake presets define the sources, flags and build directories. The Makefile delegates to them:
+
+| Command | Scope |
+| --- | --- |
+| `make build` | Configure and build `dev`, including the simulator. |
+| `make test` | Build and run the 17 tests with the `fast` label. This is not the full suite or a firmware check. |
+| `make check` | Check source rules, formatting and the artifact-tool tests. Require the tools Python environment with `tools/requirements-dev.txt`. |
+| `make device` | Build the firmware with Diagnostics. |
+| `make release` | Build the firmware without Diagnostics. |
+| `make web` | Build the raw-wasm preview with Clang and LLD. |
+| `make size` | Build and report the device memory regions. Firmware packaging rejects region overflow. |
+| `make help` | List commands and prerequisites. |
+
+Host builds require C11 and C++20 compilers. The ownership and C ABI rules are in [Architecture](docs/architecture.md#application-ownership). `make test` does not require the ARM toolchain. Device commands require `arm-none-eabi-gcc`, `arm-none-eabi-g++` and newlib headers on `PATH`. CI uses xPack GNU Arm Embedded GCC `15.2.1-1.1`. For a custom device test directory, configure `dev` with `-DECHO_DEVICE_CHECK_BUILD_DIR=/absolute/path`; the fixture and updater admission use that same directory. The `neo`, `neo-sim` and other CMake presets remain available directly.
+
+Source checks and generators use the formatter pinned in `tools/requirements-dev.txt`, not the system formatter. Set `ECHO_TOOLS_PYTHON` to your environment's Python executable if it is not `.venv/bin/python`.
+
+Use Python 3.14 with Unicode 16.0.0 to check or generate the case-fold tables. Python 3.12 uses different Unicode data. Do not change the tables to match an older interpreter.
+
 ## Build on Windows
 
-Install [MSYS2](https://www.msys2.org) and, in its CLANG64 shell, the packages `mingw-w64-clang-x86_64-{clang,compiler-rt,cmake,ninja,SDL2}` and `mingw-w64-clang-x86_64-arm-none-eabi-{gcc,binutils,newlib}`, plus Python 3 with `pip install -r tools/requirements.txt`. With `C:\msys64\clang64\bin` first on the PATH (and not `C:\msys64\usr\bin`, whose git ignores this repo's line endings):
+Install [MSYS2](https://www.msys2.org) and, in its CLANG64 shell, the packages `mingw-w64-clang-x86_64-{clang,compiler-rt,cmake,ninja,SDL2}` and `mingw-w64-clang-x86_64-arm-none-eabi-{gcc,binutils,newlib}`, plus Python 3 with `pip install -r tools/requirements-dev.txt`. With `C:\msys64\clang64\bin` first on the PATH (and not `C:\msys64\usr\bin`, whose git ignores this repo's line endings):
 
 ```sh
-CMAKE_GENERATOR=Ninja CC=clang cmake --preset dev
+CMAKE_GENERATOR=Ninja CC=clang CXX=clang++ cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
 ```
@@ -95,7 +118,7 @@ The PC tools still work and write the same formats (`tools/library_index.py`, `t
 1. Install the firmware (`docs/user-guide.md`, or `docs/device-install.md` for development builds).
 2. Put music on a microSD card (FAT32 or exFAT), in any folder layout, and insert it.
 3. Switch on. The player creates `/.echo` on the card, scans it ("Scanning library", then "Finding covers") and shows "Library: N tracks, M covers".
-4. After copying music over USB, eject both drives: the player rescans by itself. Settings → Rescan library does it on demand.
+4. After copying music over USB, eject both drives. If storage changed, the player checks the music and scans only when needed. Settings → Rescan library scans on demand. Scanning runs in the foreground, not in a background worker.
 
 Nothing else on the card needs a computer. Covers come from art embedded in one of each album's first four tracks (FLAC, MP3/WAV/DSF/DFF ID3, MP4, APE, WMA, Ogg Vorbis and Opus) or a `cover`/`folder`/`front`/`albumart` JPEG or PNG next to the tracks.
 

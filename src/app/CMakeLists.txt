@@ -1,5 +1,6 @@
 add_library(echo_app STATIC
-    app.c
+    app.cpp
+    app_renderer.cpp
     app_screens.c
     bluetooth_link.c
     browse_screen.c
@@ -29,7 +30,7 @@ add_library(echo_app STATIC
     screens/test_pattern_screen.c
 )
 target_include_directories(echo_app PRIVATE .)
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     target_compile_definitions(echo_app PRIVATE ECHO_RESIDENT_TABLES ECHO_STARTUP_SECTIONS)
 endif()
 target_link_libraries(echo_app

@@ -39,12 +39,4 @@ Linker regions and the image format are unchanged. The build produces `HIFIEC90.
 
 USB still detects a host and offers Storage, DAC or Charge only. A charger uses ordinary charging. The previous stabilization changes remain in this build. USB DAC is still UAC1 at 44.1/48 kHz, 16/24 bit, without EQ. FAT16, mirrored FAT32 and single-FAT exFAT are supported. The player refuses unmirrored FAT32 and multi-FAT exFAT before writing to them. This prevents allocation through a stale FAT copy. This phase adds no APE, WMA, DSD, NTFS or ext filesystem support.
 
-## Verification
-
-Validation on 2026-12-06: all 189 CTest checks pass. The application suite has 238 cases; the new Recent store and file manager suites have 10 and 11 cases. The target audit and linked memory limits pass without heap allocation or expanding linker regions. See the archive verification logs for measured sizes.
-
-The host tests cover directory paging, Back history, independent playback and browsing, both volume paths, UTF-8 names, path limits, missing storage and unindexed files. Recent tests cover the five-folder limit, persistence, corrupt and truncated banks, failed writes, retry timers and clock wrap. They also cover pause, USB release, shutdown, rescan, restart, changed track numbers, a shortened file and exact playback failure without skipping to another file.
-
-Application tests follow the new menu. Tests for removed Cover Flow and Home artwork behavior are replaced by interface tests. Audio engine, codec, USB, updater, battery and filesystem regression suites remain enabled. Headless screenshots use synthetic WAV files on a simulated microSD and internal volume. Simulator frame timings are not device performance measurements.
-
-See [stabilization.md](stabilization.md) for Linux build instructions and outstanding hardware checks. The user confirmed installation of the preceding b4c3006 build and MP3 playback on an 8 GB ECHO MINI. This revision and the 512 MB model have not yet been tested on hardware. Screen-off gapless playback, Bluetooth routing, USB host compatibility, update/rollback and power-loss behavior still need device validation.
+See [build instructions](../README.md#developer-commands) and [hardware limits](known-issues.md#device-validation) before installing this branch.

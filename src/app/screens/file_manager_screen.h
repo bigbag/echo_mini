@@ -34,4 +34,12 @@ typedef struct FileManagerScreen {
     uint32_t now_ms;
 } FileManagerScreen;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *file_manager_screen_init(FileManagerScreen *files, FileManagerConfig config);
+
+#ifdef __cplusplus
+}
+#endif

@@ -22,9 +22,17 @@ typedef enum HalDisplayRotation {
     HAL_DISPLAY_PORTRAIT_FLIPPED
 } HalDisplayRotation;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void hal_display_set_rotation(HalDisplayRotation rotation);
 void hal_display_write(int x, int y, int width, int height, const uint16_t *pixels);
 void hal_display_present(void);
 void hal_display_set_power(bool on);
 void hal_display_set_brightness(uint8_t level);
 uint32_t hal_display_panel_id(void);
+
+#ifdef __cplusplus
+}
+#endif

@@ -5,6 +5,10 @@
 #include "ui/theme.h"
 #include "ui/theme_package.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const ThemeColors DEFAULT_THEME_DARK_COLORS;
 extern const Theme DEFAULT_THEME;
 
@@ -24,3 +28,7 @@ bool default_theme_stage_keeps_colors(const ThemePackage *package);
 void default_theme_stage(Theme *stage, const ThemePackage *package, ThemeChoice choice,
                          ThemeColors *tinted);
 void default_theme_enlarge_status(Theme *theme);
+
+#ifdef __cplusplus
+}
+#endif

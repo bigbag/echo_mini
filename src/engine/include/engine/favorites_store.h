@@ -6,6 +6,10 @@
 #include "library/favorites.h"
 #include "library/library.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char FAVORITES_STORE_PATH[];
 
 typedef enum FavoriteChange {
@@ -29,3 +33,7 @@ void favorites_store_load(FavoritesStore *store, const Library *library);
 bool favorites_store_contains_album(const FavoritesStore *store, uint16_t album);
 FavoriteResult favorites_store_toggle_album(FavoritesStore *store, uint16_t album);
 const char *favorites_store_message(FavoriteResult result);
+
+#ifdef __cplusplus
+}
+#endif

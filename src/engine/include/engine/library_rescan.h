@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "library/cover_build.h"
@@ -10,6 +11,7 @@ typedef struct RescanOutcome {
     ScanStats stats;
     ScanResult cover_result;
     CoverStats covers;
+    bool library_write_attempted;
 } RescanOutcome;
 
 typedef struct RescanProgress {
@@ -17,8 +19,16 @@ typedef struct RescanProgress {
     void (*covers)(uint32_t done, uint32_t total);
 } RescanProgress;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char LIBRARY_SCRATCH_PATH[];
 extern const char RESCAN_TIMES_PATH[];
 
 RescanOutcome library_rescan_run(RescanProgress progress, FolderOrder folder_order);
 const char *library_rescan_message(RescanOutcome outcome, char *text, uint32_t capacity);
+
+#ifdef __cplusplus
+}
+#endif

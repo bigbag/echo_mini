@@ -10,7 +10,7 @@ add_library(echo_gfx STATIC
     text.c
 )
 target_include_directories(echo_gfx PUBLIC include)
-if(CMAKE_CROSSCOMPILING)
+if(ECHO_BUILD_DEVICE)
     set_source_files_properties(font_pack.c PROPERTIES COMPILE_OPTIONS -Os)
 endif()
 target_link_libraries(echo_gfx

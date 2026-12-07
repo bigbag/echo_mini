@@ -5,6 +5,10 @@
 #include "core/frame_stats.h"
 #include "core/strings.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void app_start(void);
 void app_step(void);
 void app_stop(void);
@@ -42,3 +46,7 @@ void app_request_rescan_if_music_changed(void);
 void app_show_splash(void);
 bool app_charging(void);
 bool app_idle(void);
+
+#ifdef __cplusplus
+}
+#endif

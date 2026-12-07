@@ -357,6 +357,23 @@ static void a_theme_battery_lights_its_level_from_the_left_by_the_charge(void)
     CHECK(ui_test_area_has_only(&canvas, least, TEST_COLORS.success));
 }
 
+static void an_odd_width_battery_mask_ignores_its_padding_nibble(void)
+{
+    const uint8_t frame[] = {0, 0, 0};
+    const uint8_t level[] = {0x0F, 0x0F, 0x0F};
+    ThemeIcons icons = {.masks[THEME_ICON_BATTERY] = {frame, 5, 1},
+                        .masks[THEME_ICON_BATTERY_LEVEL] = {level, 5, 1}};
+    Theme theme = icon_theme(&icons);
+    Rect area = status_bar_battery_area(&theme);
+    int x = area.x + (area.width - 5) / 2;
+    int y = area.y + (area.height - 1) / 2;
+    Canvas canvas = draw_status(&theme, battery_at(HALF_BATTERY, true));
+    CHECK_EQUAL(theme.colors->success, canvas_pixel_at(&canvas, x + 1, y));
+    CHECK_EQUAL(theme.colors->header_background, canvas_pixel_at(&canvas, x + 3, y));
+    canvas = draw_status(&theme, battery_at(100, true));
+    CHECK_EQUAL(theme.colors->success, canvas_pixel_at(&canvas, x + 3, y));
+}
+
 static void a_theme_battery_without_a_level_of_its_size_stays_the_built_in_one(void)
 {
     ThemeIcons icons = {.masks[THEME_ICON_BATTERY] = {FRAME_ROWS, 8, 4}};
@@ -515,6 +532,7 @@ int main(void)
         TEST_CASE(a_level_between_clear_and_solid_blends_with_what_is_behind),
         TEST_CASE(a_large_icon_is_used_when_it_fits_the_status_icon_size),
         TEST_CASE(a_theme_battery_lights_its_level_from_the_left_by_the_charge),
+        TEST_CASE(an_odd_width_battery_mask_ignores_its_padding_nibble),
         TEST_CASE(a_theme_battery_without_a_level_of_its_size_stays_the_built_in_one),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

@@ -712,6 +712,52 @@ static void a_frame_is_released_once_its_samples_are_in_the_ring(void)
     CHECK_EQUAL(1, scripted.closes);
 }
 
+static void shutdown_releases_the_source_once_and_cancels_the_next_track(void)
+{
+    start_scripted_engine(0, 2);
+    CHECK(audio_engine_play(&engine, "current", 0, 1));
+    CHECK(audio_engine_queue_next(&engine, "next", 2));
+    audio_engine_pump(&engine, 0);
+    audio_engine_shutdown(&engine);
+    audio_engine_shutdown(&engine);
+    CHECK_EQUAL(1, scripted.closes);
+    CHECK(!audio_engine_next_pending(&engine));
+    audio_engine_restart(&engine);
+    audio_engine_resume(&engine);
+    CHECK_EQUAL(AUDIO_ENGINE_STOPPED, audio_engine_status(&engine).state);
+    CHECK_EQUAL(0u, audio_engine_status(&engine).token);
+    CHECK(audio_engine_current_path(&engine) == NULL);
+}
+
+static void shutdown_discards_pending_buffered_and_rate_changing_successors(void)
+{
+    for (int stage = 0; stage < 3; stage++) {
+        start_engine();
+        CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
+        const char *next = stage == 2 ? "lpc_24_96k_stereo" : "lpc_16_44k_stereo";
+        CHECK(audio_engine_queue_next(&engine, next, 4));
+        if (stage == 0) {
+            CHECK(audio_engine_next_pending(&engine));
+        } else {
+            pump_until_full(0);
+            CHECK(!audio_engine_queue_next(&engine, NULL, 0));
+        }
+        audio_engine_shutdown(&engine);
+        CHECK(!audio_engine_next_pending(&engine));
+        audio_engine_observe(&engine, 3001);
+        audio_engine_restart(&engine);
+        uint32_t rate = 0;
+        CHECK(!audio_engine_wants_rate(&engine, &rate));
+        CHECK_EQUAL(AUDIO_ENGINE_STOPPED, audio_engine_status(&engine).state);
+        CHECK_EQUAL(0u, audio_engine_status(&engine).token);
+        CHECK(audio_engine_queue_next(&engine, NULL, 0));
+        CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 9));
+        pump_until_full(0);
+        CHECK_EQUAL(9u, audio_engine_status(&engine).token);
+        CHECK(ring_holds("lpc_16_44k_stereo", 0, 0, 6000, 16));
+    }
+}
+
 static void a_next_track_that_has_already_opened_cannot_be_replaced(void)
 {
     start_engine();
@@ -764,6 +810,8 @@ int main(void)
         TEST_CASE(the_current_path_is_the_track_being_played),
         TEST_CASE(a_source_that_is_not_ready_leaves_the_ring_alone),
         TEST_CASE(a_frame_is_released_once_its_samples_are_in_the_ring),
+        TEST_CASE(shutdown_releases_the_source_once_and_cancels_the_next_track),
+        TEST_CASE(shutdown_discards_pending_buffered_and_rate_changing_successors),
         TEST_CASE(observing_the_dma_position_never_decodes),
         TEST_CASE(the_dma_overtaking_the_decoder_counts_an_underrun),
         TEST_CASE(what_the_dma_played_is_silenced_so_a_late_lap_plays_nothing_old),

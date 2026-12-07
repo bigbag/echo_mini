@@ -16,7 +16,15 @@ typedef struct Toast {
     bool visible;
 } Toast;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void toast_show(Toast *toast, const char *text, uint32_t now_ms);
 void toast_update(Toast *toast, uint32_t now_ms);
 Rect toast_area(const Toast *toast, const Theme *theme);
 void toast_draw(const Toast *toast, Canvas *canvas, const Theme *theme);
+
+#ifdef __cplusplus
+}
+#endif

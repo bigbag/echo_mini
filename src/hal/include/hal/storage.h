@@ -8,6 +8,10 @@ typedef struct HalFile {
     uint32_t size;
 } HalFile;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool hal_file_open(HalFile *file, const char *path);
 bool hal_file_read(HalFile file, uint32_t offset, void *buffer, uint32_t length);
 void hal_file_close(HalFile *file);
@@ -48,3 +52,7 @@ bool hal_storage_card_ready(void);
 bool hal_dir_open(HalDir *dir, const char *path);
 bool hal_dir_next(HalDir *dir, HalDirEntry *entry);
 void hal_dir_close(HalDir *dir);
+
+#ifdef __cplusplus
+}
+#endif

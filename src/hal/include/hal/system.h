@@ -3,6 +3,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 const char *hal_system_version(void);
 uint32_t hal_system_build_day(void);
 uint32_t hal_system_clock_mhz(void);
@@ -233,3 +237,7 @@ typedef struct HalCore1Accel {
 } HalCore1Accel;
 
 HalCore1Accel hal_system_core1_accel_test(void);
+
+#ifdef __cplusplus
+}
+#endif

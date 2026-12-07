@@ -84,6 +84,10 @@ typedef struct LibraryFolder {
     uint16_t track_count;
 } LibraryFolder;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 LibraryStatus library_open(Library *library, ByteSource source, uint32_t size);
 uint32_t library_count(const Library *library, LibrarySection section);
 uint32_t library_music_count(const Library *library, LibrarySection section);
@@ -97,3 +101,7 @@ bool library_read_index(const Library *library, LibrarySection section, uint32_t
 bool library_read_string(const Library *library, uint32_t offset, char *buffer, size_t capacity);
 bool library_fingerprint(const Library *library, uint32_t *fingerprint);
 uint32_t library_album_key(const Library *library, uint32_t album_index);
+
+#ifdef __cplusplus
+}
+#endif

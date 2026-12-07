@@ -1,6 +1,5 @@
 import argparse
 import json
-import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -155,10 +154,10 @@ def fonts_source(fonts):
 
 
 def formatted(source, style_file):
-    formatter = shutil.which("clang-format")
-    if not formatter:
-        return source
-    result = subprocess.run([formatter, f"--style=file:{style_file}", "--assume-filename=fonts.c"],
+    from clang_format import get_executable
+
+    result = subprocess.run([get_executable("clang-format"), f"--style=file:{style_file}",
+                             "--assume-filename=fonts.c"],
                             input=source, check=True, capture_output=True, text=True)
     return result.stdout
 

@@ -10,6 +10,10 @@
 #include "playback/bookmarks.h"
 #include "playback/spoken.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char SPOKEN_STORE_PATH[];
 
 enum {
@@ -54,3 +58,7 @@ bool spoken_store_track(const SpokenStore *store, uint16_t track, Bookmark *book
 bool spoken_store_book(const SpokenStore *store, uint16_t folder, Bookmark *bookmark);
 uint16_t spoken_store_resume_chapter(const SpokenStore *store, uint16_t folder);
 bool spoken_store_describe(const SpokenStore *store, SpokenRow row);
+
+#ifdef __cplusplus
+}
+#endif

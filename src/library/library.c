@@ -289,6 +289,9 @@ static uint32_t hash_word(uint32_t hash, uint32_t value)
 
 bool library_fingerprint(const Library *library, uint32_t *fingerprint)
 {
+    if (library->source.read == NULL) {
+        return false;
+    }
     uint32_t hash = HASH_START;
     for (int section = 0; section < LIBRARY_SECTION_COUNT; section++) {
         hash = hash_word(hash, library->sections[section].offset);

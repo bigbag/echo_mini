@@ -51,6 +51,10 @@ typedef struct SceneLyricsStyle {
     Color dim;
 } SceneLyricsStyle;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef void (*SceneLyricsDraw)(const void *context, Canvas *canvas, const SceneLyricsStyle *style);
 
 typedef struct NowPlayingFrame {
@@ -88,3 +92,7 @@ typedef struct NowPlayingFaces {
     uint32_t magic;
     void (*draw)(const NowPlayingFrame *frame, Canvas *canvas);
 } NowPlayingFaces;
+
+#ifdef __cplusplus
+}
+#endif

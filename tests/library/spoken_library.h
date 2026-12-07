@@ -14,6 +14,10 @@ enum {
     SPOKEN_LOOSE_BOOK_CHAPTERS = 4
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char SPOKEN_CHAPTER_ONE_PATH[];
 extern const char SPOKEN_CHAPTER_TWO_PATH[];
 extern const char SPOKEN_CHAPTER_THREE_PATH[];
@@ -34,3 +38,7 @@ typedef struct SpokenLibrary {
 Library *spoken_library_open(SpokenLibrary *spoken);
 void spoken_library_close(SpokenLibrary *spoken);
 uint16_t spoken_library_track(const Library *library, const char *path);
+
+#ifdef __cplusplus
+}
+#endif

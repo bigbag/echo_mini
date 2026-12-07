@@ -39,4 +39,12 @@ typedef struct UpNextScreen {
     uint32_t now_ms;
 } UpNextScreen;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *up_next_screen_init(UpNextScreen *up_next, UpNextConfig config);
+
+#ifdef __cplusplus
+}
+#endif

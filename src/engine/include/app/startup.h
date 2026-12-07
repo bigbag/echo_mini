@@ -17,7 +17,15 @@ typedef struct AppStartup {
                            struct EqualizerTextError *error);
 } AppStartup;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const AppStartup APP_STARTUP;
 
 const AppStartup *app_startup_borrow(void);
 void app_startup_return(void);
+
+#ifdef __cplusplus
+}
+#endif

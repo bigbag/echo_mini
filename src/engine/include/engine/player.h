@@ -81,6 +81,10 @@ typedef struct Player {
     Mp4Chapters chapters;
 } Player;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char PLAYER_RESUME_PATH[];
 extern const char PLAYER_UP_NEXT_PATH[];
 
@@ -108,3 +112,7 @@ bool player_restore(Player *player);
 PlayerStatus player_status(const Player *player);
 bool player_play_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed);
 bool player_restore_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed);
+
+#ifdef __cplusplus
+}
+#endif

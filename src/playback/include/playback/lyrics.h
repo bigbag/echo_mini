@@ -30,9 +30,17 @@ typedef struct Lyrics {
     bool first_line;
 } Lyrics;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void lyrics_start(Lyrics *lyrics);
 void lyrics_feed(Lyrics *lyrics, const char *bytes, uint32_t length);
 void lyrics_finish(Lyrics *lyrics);
 bool lyrics_full(const Lyrics *lyrics);
 int lyrics_current(const Lyrics *lyrics, uint32_t position_ms, uint32_t duration_ms);
 const char *lyrics_line(const Lyrics *lyrics, int index);
+
+#ifdef __cplusplus
+}
+#endif

@@ -19,6 +19,10 @@ typedef struct FrameBreakdown {
     uint32_t send_us;
 } FrameBreakdown;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Rect frame_overlay_area(const Theme *theme);
 Color frame_overlay_background(void);
 void frame_overlay_format(FrameBreakdown breakdown, char *text, size_t capacity);
@@ -27,3 +31,7 @@ void frame_overlay_format_audio(HalAudioStats stats, char *text, size_t capacity
 void frame_overlay_format_block_times(HalAudioStats stats, char *text, size_t capacity);
 void frame_overlay_draw(Canvas *canvas, const Theme *theme, FrameBreakdown breakdown,
                         HalAudioStats stats);
+
+#ifdef __cplusplus
+}
+#endif

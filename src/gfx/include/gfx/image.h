@@ -22,7 +22,15 @@ typedef struct QuadLight {
     uint16_t right;
 } QuadLight;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void image_draw_quad(Canvas *canvas, Image image, Quad quad);
 void image_draw_quad_lit(Canvas *canvas, Image image, Quad quad, QuadLight light);
 void image_draw_reflection(Canvas *canvas, Image image, Quad quad, QuadLight light, int rows);
 void image_fill_quad(Canvas *canvas, Quad quad, Color color);
+
+#ifdef __cplusplus
+}
+#endif

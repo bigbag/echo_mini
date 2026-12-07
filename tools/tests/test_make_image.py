@@ -791,14 +791,14 @@ class OverlayTest(unittest.TestCase):
             make_image.overlay_from_elf(elf, zeroed=True)
 
 
-def symbol_elf(symbols):
+def symbol_elf(symbols, extra=()):
     names = bytearray(1)
     table = bytes(16)
     for name, binding, kind, index in symbols:
         table += struct.pack("<IIIBBH", len(names), 0x0307A000, 4, binding << 4 | kind, 0, index)
         names += name.encode() + bytes(1)
     return elf_file([(".symtab", 2, 0, 0, table, len(table)),
-                     (".strtab", SHT_STRTAB, 0, 0, bytes(names), len(names))])
+                     (".strtab", SHT_STRTAB, 0, 0, bytes(names), len(names)), *extra])
 
 
 class OverlayCopiesTest(unittest.TestCase):

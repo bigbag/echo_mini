@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #include "app_internal.h"
+#include "app_renderer.hpp"
 #include "app_screens.h"
 #include "bluetooth_link.h"
 #include "core/deadline.h"
@@ -22,14 +23,11 @@
 #include "engine/favorites_store.h"
 #include "engine/library_rescan.h"
 #include "engine/library_store.h"
-#include "engine/listen_history.h"
 #include "engine/music_check.h"
+#include "engine/playback_session.hpp"
 #include "engine/player.h"
-#include "engine/recent_store.h"
 #include "engine/settings_store.h"
 #include "frame_overlay.h"
-#include "gfx/frame_diff.h"
-#include "gfx/strip_renderer.h"
 #include "hal/audio.h"
 #include "hal/bluetooth.h"
 #include "hal/clock.h"
@@ -41,7 +39,6 @@
 #include "screens/charge_screen.h"
 #include "settings/rocker.h"
 #include "theme_store.h"
-#include "ui/backdrop.h"
 #include "ui/choice_screen.h"
 #include "ui/fade.h"
 #include "ui/header.h"
@@ -54,9 +51,7 @@
 #include "ui/toast.h"
 
 enum {
-    STRIP_HEIGHT = 34,
     NOTICE_STRIP_HEIGHT = 6,
-    SEND_ROWS = 4,
     RESCAN_PROGRESS_MS = 250,
     BATTERY_CHECK_MS = 250,
     CHARGE_LIT_MS = 5000,
@@ -68,58 +63,30 @@ enum {
     START_REFUSAL_MS = 5000
 };
 
-static const KeyConfig KEY_CONFIG = {
-    .timing =
-        {
-            .long_press_ms = 600,
-            .repeat_delay_ms = 400,
-            .repeat_interval_ms = 120,
-        },
-    .behaviors =
-        {
-            [KEY_VOLUME_UP] = KEY_BEHAVIOR_REPEAT,
-            [KEY_VOLUME_DOWN] = KEY_BEHAVIOR_REPEAT,
-            [KEY_PLAY] = KEY_BEHAVIOR_TAP_OR_HOLD,
-            [KEY_MENU] = KEY_BEHAVIOR_TAP_OR_HOLD,
-            [KEY_BACK] = KEY_BEHAVIOR_TAP_OR_HOLD,
-            [KEY_POWER] = KEY_BEHAVIOR_TAP_OR_HOLD,
-            [KEY_WHEEL_UP] = KEY_BEHAVIOR_PRESS,
-            [KEY_WHEEL_DOWN] = KEY_BEHAVIOR_PRESS,
-        },
-    .long_press_ms =
-        {
-            [KEY_VOLUME_UP] = 1000,
-            [KEY_VOLUME_DOWN] = 1000,
-            [KEY_POWER] = 2000,
-        },
-};
+static constexpr KeyConfig KEY_CONFIG = [] {
+    KeyConfig config{};
+    config.timing = {600, 400, 120};
+    config.behaviors[KEY_VOLUME_UP] = KEY_BEHAVIOR_REPEAT;
+    config.behaviors[KEY_VOLUME_DOWN] = KEY_BEHAVIOR_REPEAT;
+    config.behaviors[KEY_PLAY] = KEY_BEHAVIOR_TAP_OR_HOLD;
+    config.behaviors[KEY_MENU] = KEY_BEHAVIOR_TAP_OR_HOLD;
+    config.behaviors[KEY_BACK] = KEY_BEHAVIOR_TAP_OR_HOLD;
+    config.behaviors[KEY_POWER] = KEY_BEHAVIOR_TAP_OR_HOLD;
+    config.behaviors[KEY_WHEEL_UP] = KEY_BEHAVIOR_PRESS;
+    config.behaviors[KEY_WHEEL_DOWN] = KEY_BEHAVIOR_PRESS;
+    config.long_press_ms[KEY_VOLUME_UP] = 1000;
+    config.long_press_ms[KEY_VOLUME_DOWN] = 1000;
+    config.long_press_ms[KEY_POWER] = 2000;
+    return config;
+}();
 
-static const KeyConfig DAC_KEY_CONFIG = {
-    .timing =
-        {
-            .long_press_ms = 600,
-            .repeat_delay_ms = 400,
-            .repeat_interval_ms = 120,
-        },
-    .behaviors =
-        {
-            [KEY_VOLUME_UP] = KEY_BEHAVIOR_TAP_HOLD_REPEAT,
-            [KEY_VOLUME_DOWN] = KEY_BEHAVIOR_TAP_HOLD_REPEAT,
-            [KEY_PLAY] = KEY_BEHAVIOR_TAP_OR_HOLD,
-            [KEY_MENU] = KEY_BEHAVIOR_TAP_OR_HOLD,
-            [KEY_BACK] = KEY_BEHAVIOR_TAP_OR_HOLD,
-            [KEY_POWER] = KEY_BEHAVIOR_TAP_OR_HOLD,
-            [KEY_WHEEL_UP] = KEY_BEHAVIOR_PRESS,
-            [KEY_WHEEL_DOWN] = KEY_BEHAVIOR_PRESS,
-        },
-    .long_press_ms =
-        {
-            [KEY_VOLUME_UP] = 1000,
-            [KEY_VOLUME_DOWN] = 1000,
-            [KEY_BACK] = 1000,
-            [KEY_POWER] = 2000,
-        },
-};
+static constexpr KeyConfig DAC_KEY_CONFIG = [] {
+    KeyConfig config = KEY_CONFIG;
+    config.behaviors[KEY_VOLUME_UP] = KEY_BEHAVIOR_TAP_HOLD_REPEAT;
+    config.behaviors[KEY_VOLUME_DOWN] = KEY_BEHAVIOR_TAP_HOLD_REPEAT;
+    config.long_press_ms[KEY_BACK] = 1000;
+    return config;
+}();
 
 typedef struct AppState {
     KeyTracker keys;
@@ -132,16 +99,12 @@ typedef struct AppState {
     FrameStats update_stats;
     FrameStats draw_stats;
     FrameStats send_stats;
-    uint32_t send_us;
     ScreenStack stack;
     LibraryStore library;
-    Player player;
+    echo::PlaybackSession session;
     SettingsStore settings;
     EqualizerStore equalizer;
     FavoritesStore favorites;
-    SpokenStore spoken;
-    ListenHistory history;
-    RecentStore recent;
     ClockStore clock;
     bool usb_written;
     CoverCache covers;
@@ -154,7 +117,6 @@ typedef struct AppState {
     bool clock_question;
     bool open_date_time;
     bool light_after_frame;
-    bool frame_changed;
     bool frame_stable;
     bool key_activity;
     bool idle;
@@ -171,7 +133,7 @@ typedef struct AppState {
     int prompt_default;
     int prompt_cancelled;
     int prompt_result;
-    FrameDiff frame_diff;
+    echo::AppRenderer renderer;
     Fade splash;
     Fade goodbye;
     Slide slide;
@@ -187,7 +149,7 @@ typedef struct AppState {
     HalBattery charge_battery;
 } AppState;
 
-static AppState app;
+constinit static AppState app{};
 
 static const FadeTiming SPLASH_TIMING = {.fade_ms = 300, .hold_ms = 200, .rising = true};
 static const uint32_t SCREEN_ON_CLOCK_MHZ = 200;
@@ -196,8 +158,6 @@ static const FadeTiming GOODBYE_TIMING = {.fade_ms = 600, .hold_ms = 400, .risin
 static const char SPLASH_TEXT[] = "EchoPod";
 static const char GOODBYE_TEXT[] = "Goodbye";
 static const char START_CODE_MISSING[] = "Start-up code missing: reinstall the update";
-static Color strip_pixels[HAL_DISPLAY_WIDTH * STRIP_HEIGHT];
-static uint32_t row_hashes[HAL_DISPLAY_LONG_SIDE];
 
 static Screen *top_screen(void)
 {
@@ -212,7 +172,7 @@ static const Theme *current_theme(void)
 static Rect whole_screen(void)
 {
     const ThemeMetrics *metrics = &current_theme()->metrics;
-    return (Rect){0, 0, metrics->screen_width, metrics->screen_height};
+    return Rect{0, 0, metrics->screen_width, metrics->screen_height};
 }
 
 static HalDisplayRotation rotation_for(Orientation orientation)
@@ -317,7 +277,7 @@ static void apply_orientation(void)
     }
     wear_theme_file(&app.theme);
     hal_display_set_rotation(rotation_for(orientation));
-    frame_diff_init(&app.frame_diff, row_hashes, app.theme.metrics.screen_height);
+    app.renderer.reset(app.theme.metrics.screen_height);
 }
 
 static void follow_orientation(void)
@@ -388,7 +348,7 @@ static void set_display(bool on)
     app.light_after_frame = on;
     app.frame_stable = false;
     if (on) {
-        frame_diff_forget(&app.frame_diff);
+        app.renderer.invalidate();
     } else {
         hal_display_set_power(false);
     }
@@ -400,7 +360,7 @@ static void set_display(bool on)
 
 static void save_settings(void)
 {
-    settings_store_capture(&app.settings, player_status(&app.player));
+    settings_store_capture(&app.settings, app.session.status());
     settings_store_save(&app.settings);
     equalizer_store_save(&app.equalizer);
 }
@@ -410,21 +370,10 @@ static bool history_on(void)
     return app.settings.settings.options[OPTION_LISTEN_HISTORY] == LISTEN_HISTORY_ON;
 }
 
-static void follow_history(const PlayerStatus *status, uint32_t now_ms)
-{
-    if (history_on()) {
-        listen_history_follow(&app.history, &app.library.library, status, now_ms);
-    } else {
-        listen_history_close(&app.history, now_ms);
-    }
-}
-
 static void save_session(void)
 {
-    listen_history_close(&app.history, hal_clock_milliseconds());
-    spoken_store_flush(&app.spoken, player_status(&app.player), hal_clock_milliseconds());
-    recent_store_flush(&app.recent, player_status(&app.player), hal_clock_milliseconds());
-    player_save(&app.player);
+    app.session.checkpoint(echo::CheckpointReason::Shutdown, hal_clock_milliseconds(),
+                           history_on());
     save_settings();
 }
 
@@ -445,10 +394,12 @@ static void light_charge_screen(uint32_t now_ms)
 
 static void start_charging(uint32_t now_ms)
 {
-    if (player_status(&app.player).state == PLAYER_PLAYING) {
-        player_toggle_pause(&app.player);
+    if (app.session.status().state == PLAYER_PLAYING) {
+        player_toggle_pause(&app.session.player());
     }
-    player_release_output(&app.player);
+    app.session.flush_resume(true);
+    player_release_output(&app.session.player());
+    hal_audio_shutdown();
     bluetooth_link_sleep(&app.bluetooth);
     app.charging = true;
     app.charge_battery = hal_power_battery();
@@ -522,7 +473,7 @@ static void use_screen_key_behaviors(void)
 static bool opens_now_playing(KeyEvent event)
 {
     return event.key == KEY_MENU && event.gesture == KEY_GESTURE_PRESS &&
-           player_status(&app.player).has_track && top_screen() != &app.screens.now_playing.screen;
+           app.session.status().has_track && top_screen() != &app.screens.now_playing.screen;
 }
 
 static bool settings_open(void)
@@ -580,7 +531,7 @@ static void dispatch_to_screen(KeyEvent event, uint32_t now_ms)
 
 static bool may_show_now_playing(void)
 {
-    PlayerStatus status = player_status(&app.player);
+    PlayerStatus status = app.session.status();
     Screen *top = top_screen();
     return status.has_track && status.state == PLAYER_PLAYING &&
            top != &app.screens.now_playing.screen && !top->stays_on_wake;
@@ -601,24 +552,25 @@ static void run_background(KeyEvent event)
     NowPlayingCommand command = now_playing_command_with(event, false, controls);
     switch (command) {
     case NOW_PLAYING_TOGGLE_PAUSE:
-        player_toggle_pause(&app.player);
+        player_toggle_pause(&app.session.player());
         break;
     case NOW_PLAYING_NEXT:
-        player_skip(&app.player, 1);
+        player_skip(&app.session.player(), 1);
         break;
     case NOW_PLAYING_PREVIOUS:
-        player_skip(&app.player, -1);
+        player_skip(&app.session.player(), -1);
         break;
     case NOW_PLAYING_VOLUME_UP:
-        player_change_volume(&app.player, 1);
+        player_change_volume(&app.session.player(), 1);
         break;
     case NOW_PLAYING_VOLUME_DOWN:
-        player_change_volume(&app.player, -1);
+        player_change_volume(&app.session.player(), -1);
         break;
     case NOW_PLAYING_SEEK_FORWARD:
     case NOW_PLAYING_SEEK_BACK:
-        player_jump(&app.player, command == NOW_PLAYING_SEEK_FORWARD ? NOW_PLAYING_SCRUB_STEP_MS
-                                                                     : -NOW_PLAYING_SCRUB_STEP_MS);
+        player_jump(&app.session.player(), command == NOW_PLAYING_SEEK_FORWARD
+                                               ? NOW_PLAYING_SCRUB_STEP_MS
+                                               : -NOW_PLAYING_SCRUB_STEP_MS);
         break;
     default:
         break;
@@ -635,14 +587,14 @@ static bool ignored_power_tap(KeyEvent event)
 static bool neo_volume_key(KeyEvent *event)
 {
     if (event->key == KEY_PLAY && event->gesture == KEY_GESTURE_LONG_PRESS) {
-        *event = (KeyEvent){.key = KEY_BACK, .gesture = KEY_GESTURE_PRESS};
+        *event = KeyEvent{.key = KEY_BACK, .gesture = KEY_GESTURE_PRESS};
         return false;
     }
     bool volume = event->key == KEY_VOLUME_UP || event->key == KEY_VOLUME_DOWN;
     if (!volume || !app.display_on || top_screen()->hold_volume_keys) {
         return false;
     }
-    player_change_volume(&app.player, event->key == KEY_VOLUME_UP ? 1 : -1);
+    player_change_volume(&app.session.player(), event->key == KEY_VOLUME_UP ? 1 : -1);
     return true;
 }
 #endif
@@ -687,7 +639,7 @@ static bool battery_empty(uint32_t now_ms)
 
 static void keep_awake_while_busy(uint32_t now_ms)
 {
-    if (app.usb_power || app.player.state == PLAYER_PLAYING) {
+    if (app.usb_power || app.session.player().state == PLAYER_PLAYING) {
         power_policy_stay_awake(&app.power, now_ms);
     }
 }
@@ -730,7 +682,7 @@ static void draw_fade(Canvas *canvas, const Fade *fade, const char *text)
         color_blend(theme->colors->background, theme->colors->text, fade_alpha(fade, app.now_ms));
     TextStyle style = {.font = theme->fonts.title, .color = color};
     label_draw(canvas, style,
-               (Label){.area = label_centered_area(style.font, screen, text), .text = text});
+               Label{.area = label_centered_area(style.font, screen, text), .text = text});
 }
 
 static bool draw_running_fade(Canvas *canvas)
@@ -791,7 +743,7 @@ static void draw_slide(Canvas *canvas, Screen *arriving)
 
 static void draw_frame(void *context, Canvas *canvas)
 {
-    const AppState *state = context;
+    const auto *state = static_cast<const AppState *>(context);
     if (draw_running_fade(canvas)) {
         return;
     }
@@ -814,32 +766,6 @@ static void draw_frame(void *context, Canvas *canvas)
             .send_us = frame_stats_average_us(&state->send_stats),
         };
         frame_overlay_draw(canvas, current_theme(), breakdown, hal_audio_stats());
-    }
-}
-
-static void write_to_display(void *context, Rect area, const Color *pixels)
-{
-    (void)context;
-    Rect changed;
-    uint32_t audio_started_us = hal_clock_microseconds();
-    hal_audio_service();
-    hal_bluetooth_service();
-    uint32_t hash_started_us = hal_clock_microseconds();
-    draw_profile_add(DRAW_PART_AUDIO, hash_started_us - audio_started_us);
-    bool any_changed = frame_diff_changed(&app.frame_diff, area, pixels, &changed);
-    app.frame_changed |= any_changed;
-    draw_profile_add(DRAW_PART_HASH, hal_clock_microseconds() - hash_started_us);
-    if (!any_changed) {
-        return;
-    }
-    const Color *first_row = pixels + (size_t)(changed.y - area.y) * (size_t)area.width;
-    for (int sent = 0; sent < changed.height; sent += SEND_ROWS) {
-        int rows = changed.height - sent < SEND_ROWS ? changed.height - sent : SEND_ROWS;
-        uint32_t started_us = hal_clock_microseconds();
-        hal_display_write(changed.x, changed.y + sent, changed.width, rows,
-                          first_row + (size_t)sent * (size_t)area.width);
-        app.send_us += hal_clock_microseconds() - started_us;
-        hal_audio_service();
     }
 }
 
@@ -886,8 +812,8 @@ static StatusRepeat repeat_of(RepeatMode repeat)
 static StatusBarState current_status_bar(void)
 {
     HalBattery battery = hal_power_battery();
-    PlayerStatus status = player_status(&app.player);
-    return (StatusBarState){
+    PlayerStatus status = app.session.status();
+    return StatusBarState{
         .playback = playback_of(status.state),
         .bluetooth = bluetooth_of(&app.bluetooth),
         .play_modes = app.settings.settings.options[OPTION_PLAY_MODE_ICONS] == PLAY_MODE_ICONS_ON,
@@ -901,47 +827,21 @@ static StatusBarState current_status_bar(void)
     };
 }
 
-static void paint_backdrop(void *context, Canvas *canvas)
-{
-    (void)context;
-    backdrop_paint(canvas, current_theme(), canvas->clip);
-}
-
-static void render(FrameDrawer drawer, bool drawer_paints_everything, int strip_height)
-{
-    theme_store_watch_assets();
-    const Wallpaper *wallpaper = current_theme()->wallpaper;
-    bool papered = wallpaper != NULL && wallpaper->ready;
-    StripRenderer renderer = {
-        .strip_pixels = strip_pixels,
-        .screen_width = current_theme()->metrics.screen_width,
-        .screen_height = current_theme()->metrics.screen_height,
-        .strip_height = strip_height,
-        .background = current_theme()->colors->background,
-        .backdrop = {.draw = papered ? paint_backdrop : NULL},
-        .drawer_paints_everything = drawer_paints_everything,
-    };
-    FrameSink sink = {.write = write_to_display, .context = NULL};
-    strip_renderer_render(&renderer, drawer, sink);
-    hal_display_present();
-}
-
 static void render_frame(void)
 {
     uint32_t started_us = hal_clock_microseconds();
-    app.send_us = 0;
-    app.frame_changed = false;
     app.status_bar = current_status_bar();
     bool screen_paints = top_screen()->paints_every_pixel && !fade_running() && !slide_running();
     marquee_frame_start();
-    render((FrameDrawer){.draw = draw_frame, .context = &app}, screen_paints, STRIP_HEIGHT);
+    echo::RenderSample sample = app.renderer.render(*current_theme(), {draw_frame, &app},
+                                                    screen_paints, echo::AppRenderer::STRIP_HEIGHT);
     uint32_t render_us = hal_clock_microseconds() - started_us;
-    frame_stats_record(&app.send_stats, app.send_us);
-    frame_stats_record(&app.draw_stats, render_us - app.send_us);
+    frame_stats_record(&app.send_stats, sample.send_us);
+    frame_stats_record(&app.draw_stats, render_us - sample.send_us);
     draw_profile_finish_frame();
     uint32_t marquee_wait_ms = marquee_frame_wait_ms();
     bool scrolling = marquee_wait_ms > 0 && marquee_wait_ms <= MARQUEE_STEP_LIMIT_MS;
-    app.frame_stable = !app.frame_changed || marquee_frame_paced() || scrolling;
+    app.frame_stable = !sample.changed || marquee_frame_paced() || scrolling;
     app.idle_render_ms = hal_clock_milliseconds() + IDLE_RENDER_MS;
     if (marquee_wait_ms > 0 &&
         !deadline_reached(app.now_ms + marquee_wait_ms, app.idle_render_ms)) {
@@ -951,11 +851,7 @@ static void render_frame(void)
 
 static void flush_save(void)
 {
-    if (!app.player.save_pending || slide_running() || fade_running()) {
-        return;
-    }
-    hal_audio_service();
-    player_flush_save(&app.player);
+    app.session.flush_resume(!slide_running() && !fade_running());
 }
 
 static bool frame_needed(uint32_t now_ms)
@@ -967,26 +863,25 @@ static bool frame_needed(uint32_t now_ms)
 
 static void draw_notice(void *context, Canvas *canvas)
 {
-    Screen *screen = context;
+    auto *screen = static_cast<Screen *>(context);
     screen->draw(screen->context, canvas);
+}
+
+static void follow_session_controls(void *context, Player *player, uint32_t now_ms)
+{
+    bluetooth_link_step(static_cast<BluetoothLink *>(context), player, now_ms);
 }
 
 ECHO_STARTUP_CODE static void start_playback(void)
 {
     cover_cache_close(&app.covers);
     library_store_open(&app.library);
-    player_init(&app.player, &app.library.library);
-    settings_store_restore_playback(&app.settings, &app.player, hal_clock_microseconds());
-    player_restore(&app.player);
-    favorites_store_load(&app.favorites, &app.library.library);
-    spoken_store_load(&app.spoken, &app.library.library);
-    recent_store_load(&app.recent, &app.library.library);
-    if (!player_status(&app.player).has_track && app.recent.count > 0) {
-        const RecentEntry *last = &app.recent.entries[0];
-        (void)player_restore_path(&app.player, last->path, last->position_ms,
-                                  hal_clock_microseconds());
+    app.session.reopen(app.library.library, app.settings, app.clock.clock, hal_clock_microseconds(),
+                       {follow_session_controls, &app.bluetooth});
+    if (!app.library.available) {
+        app.session.invalidate_library();
     }
-    player_set_resume(&app.player, spoken_store_resume(&app.spoken));
+    favorites_store_load(&app.favorites, &app.library.library);
     cover_cache_open(&app.covers, &app.library.library);
 }
 
@@ -1014,15 +909,15 @@ ECHO_STARTUP_CODE static void start_screens(uint32_t now_ms)
         .options = &app.options,
         .theme = &app.theme,
         .store = &app.library,
-        .player = &app.player,
-        .spoken = &app.spoken,
-        .recent = &app.recent,
+        .player = &app.session.player(),
         .settings = &app.settings,
         .favorites = &app.favorites,
         .power = &app.power,
         .toast = &app.toast,
         .covers = &app.covers,
         .rescan_requested = &app.rescan_requested,
+        .spoken = &app.session.spoken(),
+        .recent = &app.session.recent(),
         .bluetooth = &app.bluetooth,
         .equalizer = &app.equalizer,
         .clock = &app.clock,
@@ -1037,8 +932,9 @@ static void report_card_files(CardFilesReport files, uint32_t now_ms)
 {
     if (files.card_full) {
         toast_show(&app.toast, i18n_text(STR_BOOT_CARD_FULL), now_ms);
+        return;
     }
-    if (files.library_created) {
+    if (files.library_created || !app.library.available) {
         app.rescan_requested = true;
     } else if (music_check_firmware_is_new()) {
         app.music_check_requested = true;
@@ -1070,18 +966,20 @@ ECHO_STARTUP_CODE static void start_up(void)
     frame_stats_reset(&app.draw_stats);
     frame_stats_reset(&app.send_stats);
     draw_profile_use_clock(hal_clock_microseconds);
-    app.options = (AppOptions){.show_frame_time = false, .ignore_power_taps = false};
-    app.toast = (Toast){.visible = false};
+    app.options = {};
+    app.toast = {};
     app.powered_off = false;
     app.charging = false;
     app.frame_stable = false;
     app.key_activity = false;
     app.idle = false;
     app.saying_goodbye = false;
+    app.rescan_requested = false;
+    app.music_check_requested = false;
     app.goodbye_text = GOODBYE_TEXT;
     low_battery_init(&app.low_battery);
     app.battery_check_ms = now_ms;
-    app.splash = (Fade){.active = false};
+    app.splash = {};
     app.now_ms = now_ms;
     CardFilesReport files = card_files_prepare(show_card_setup);
     settings_store_load(&app.settings);
@@ -1089,7 +987,6 @@ ECHO_STARTUP_CODE static void start_up(void)
     theme_store_start(app.settings.settings.options[OPTION_THEME]);
     hal_power_confirm_start(app.settings.settings.options[OPTION_POWER_ON] == POWER_ON_HOLD);
     clock_store_start(&app.clock, &app.settings.settings, now_ms);
-    app.history.clock = &app.clock.clock;
     apply_language(app.settings.settings.language);
     apply_orientation();
     equalizer_store_load(&app.equalizer);
@@ -1108,7 +1005,7 @@ ECHO_STARTUP_ENTRY const AppStartup APP_STARTUP = {
 
 const AppStartup *app_startup_borrow(void)
 {
-    const AppStartup *startup = hal_system_load_startup();
+    const auto *startup = static_cast<const AppStartup *>(hal_system_load_startup());
     if (startup != NULL && startup->magic == APP_STARTUP_MAGIC) {
         return startup;
     }
@@ -1140,7 +1037,7 @@ static void switch_off_after_refusal(void)
 
 void app_start(void)
 {
-    const AppStartup *startup = hal_system_load_startup();
+    const auto *startup = static_cast<const AppStartup *>(hal_system_load_startup());
     bool usable = startup != NULL && startup->magic == APP_STARTUP_MAGIC;
     if (usable) {
         startup->start();
@@ -1197,55 +1094,81 @@ static void show_cover_progress(uint32_t done, uint32_t total)
 static void explain_refusals(uint32_t now_ms)
 {
     static char text[MESSAGE_TEXT_CAPACITY];
-    uint32_t count = app.player.refusal_count;
+    uint32_t count = app.session.player().refusal_count;
     bool fresh = count > app.shown_refusals;
     app.shown_refusals = count;
     if (fresh) {
-        player_refusal_text(app.player.refusal, text, sizeof text);
+        player_refusal_text(app.session.player().refusal, text, sizeof text);
         toast_show(&app.toast, text, now_ms);
     }
+}
+
+static bool prepare_handover(echo::CheckpointReason reason)
+{
+    echo::CheckpointStatus saved =
+        app.session.checkpoint(reason, hal_clock_milliseconds(), history_on());
+    if (reason == echo::CheckpointReason::Rescan && saved != echo::CheckpointStatus::Ready) {
+        return false;
+    }
+    player_release_output(&app.session.player());
+    hal_audio_shutdown();
+    return true;
+}
+
+static void invalidate_catalog(void)
+{
+    cover_cache_close(&app.covers);
+    library_store_invalidate(&app.library);
+    app.session.invalidate_library();
+    app.slide = {};
+    app.leaving = nullptr;
+    screen_stack_init(&app.stack, &app.screens.home.screen, hal_clock_milliseconds());
+    use_screen_key_behaviors();
 }
 
 static void run_rescan(void)
 {
     uint32_t now_ms = hal_clock_milliseconds();
-    PlayerStatus status = player_status(&app.player);
-    spoken_store_flush(&app.spoken, status, now_ms);
-    if (!recent_store_flush(&app.recent, status, now_ms) ||
-        (status.has_track && !player_save(&app.player)) || app.spoken.dirty) {
+    if (!prepare_handover(echo::CheckpointReason::Rescan)) {
         app_wake();
         toast_show(&app.toast, i18n_text(STR_SETTINGS_SAVE_FAILED), now_ms);
         return;
     }
-    listen_history_close(&app.history, hal_clock_milliseconds());
     app_show_notice(i18n_text(STR_RESCAN_TITLE), i18n_text(STR_RESCAN_STARTING));
     RescanProgress progress = {show_rescan_progress, show_cover_progress};
     FolderOrder order = app.settings.settings.options[OPTION_FOLDER_ORDER] == 0 ? FOLDER_ORDER_NAMES
                                                                                 : FOLDER_ORDER_TAGS;
     RescanOutcome outcome = library_rescan_run(progress, order);
-    static char message[MESSAGE_TEXT_CAPACITY];
-    const char *text = library_rescan_message(outcome, message, sizeof message);
+    uint32_t fingerprint = 0;
     if (outcome.result == SCAN_OK) {
         music_check_remember(music_check_fingerprint());
         app_start();
+        if (!app.library.available) {
+            outcome.result = SCAN_CARD_UNREADABLE;
+            invalidate_catalog();
+        }
+    } else if (outcome.library_write_attempted || !app.session.player().fingerprint_valid ||
+               !library_store_open(&app.library) ||
+               !library_fingerprint(&app.library.library, &fingerprint) ||
+               fingerprint != app.session.player().fingerprint) {
+        invalidate_catalog();
     }
+    app.rescan_requested = false;
+    app.music_check_requested = false;
+    static char message[MESSAGE_TEXT_CAPACITY];
+    const char *text = library_rescan_message(outcome, message, sizeof message);
     app_wake();
     toast_show(&app.toast, text, hal_clock_milliseconds());
 }
 
 void app_release_audio(void)
 {
-    recent_store_flush(&app.recent, player_status(&app.player), hal_clock_milliseconds());
-    if (history_on()) {
-        listen_history_note_computer(&app.history, hal_clock_milliseconds());
-    }
-    spoken_store_flush(&app.spoken, player_status(&app.player), hal_clock_milliseconds());
-    player_release_output(&app.player);
+    prepare_handover(echo::CheckpointReason::Usb);
 }
 
 struct ListenHistory *app_history_to_export(void)
 {
-    return history_on() ? &app.history : NULL;
+    return history_on() ? &app.session.history_for_export(hal_clock_milliseconds()) : nullptr;
 }
 
 void app_remember_dac_volume(uint8_t level)
@@ -1312,13 +1235,13 @@ AppDacKey app_dac_next_key(void)
 
 static int prompt_current(const void *context)
 {
-    const AppState *state = context;
+    const auto *state = static_cast<const AppState *>(context);
     return state->prompt_default;
 }
 
 static void prompt_choose(void *context, int index)
 {
-    AppState *state = context;
+    auto *state = static_cast<AppState *>(context);
     state->prompt_result = index;
 }
 
@@ -1350,7 +1273,7 @@ void app_choice_show(const char *title, const StringId *options, int count, int 
 
 static void draw_prompt(void *context, Canvas *canvas)
 {
-    Screen *screen = context;
+    auto *screen = static_cast<Screen *>(context);
     screen->draw(screen->context, canvas);
 }
 
@@ -1380,12 +1303,7 @@ static void follow_prompt_keys(uint32_t now_ms)
 static void service_playback(uint32_t now_ms)
 {
     clock_store_step(&app.clock, now_ms);
-    player_update(&app.player, now_ms);
-    bluetooth_link_step(&app.bluetooth, &app.player, now_ms);
-    PlayerStatus status = player_status(&app.player);
-    spoken_store_follow(&app.spoken, status, now_ms);
-    recent_store_follow(&app.recent, status, now_ms);
-    follow_history(&status, now_ms);
+    app.session.step(now_ms, history_on() && !app.saying_goodbye && !app.charging);
     explain_refusals(now_ms);
     update_power(now_ms);
 }
@@ -1411,7 +1329,8 @@ int app_choice_step(void)
     Screen *screen = &app.prompt.screen;
     screen->update(screen->context, now_ms);
     if (app.display_on) {
-        render((FrameDrawer){.draw = draw_prompt, .context = screen}, false, STRIP_HEIGHT);
+        app.renderer.render(*current_theme(), {draw_prompt, screen}, false,
+                            echo::AppRenderer::STRIP_HEIGHT);
         light_after_first_frame();
     }
     return app.prompt_result;
@@ -1452,7 +1371,7 @@ static int clock_prompt_current(const void *context)
 
 static void clock_prompt_choose(void *context, int index)
 {
-    AppState *state = context;
+    auto *state = static_cast<AppState *>(context);
     state->open_date_time = index == 0;
 }
 
@@ -1470,6 +1389,7 @@ static void ask_for_the_clock(uint32_t now_ms)
         return;
     }
     ChoiceConfig config = {.title = i18n_text(STR_SETTINGS_CLOCK_PROMPT),
+                           .options = nullptr,
                            .option_ids = CLOCK_PROMPT_OPTIONS,
                            .option_count = 2,
                            .current = clock_prompt_current,
@@ -1524,7 +1444,7 @@ static void follow_charge_keys(uint32_t now_ms)
 static void charge_step(uint32_t now_ms)
 {
     follow_charge_keys(now_ms);
-    player_flush_save(&app.player);
+    app.session.flush_resume(true);
     if (!app.charging) {
         return;
     }
@@ -1541,7 +1461,8 @@ static void charge_step(uint32_t now_ms)
         set_display(false);
     }
     if (app.display_on) {
-        render((FrameDrawer){.draw = draw_charge, .context = NULL}, true, STRIP_HEIGHT);
+        app.renderer.render(*current_theme(), {draw_charge, nullptr}, true,
+                            echo::AppRenderer::STRIP_HEIGHT);
         light_after_first_frame();
     } else {
         use_wanted_clock();
@@ -1559,7 +1480,8 @@ void app_step(void)
     }
     app.idle = false;
     take_computer_clock();
-    if (app.music_check_requested && fade_finished(&app.splash, hal_clock_milliseconds())) {
+    if (!app.charging && app.music_check_requested &&
+        fade_finished(&app.splash, hal_clock_milliseconds())) {
         app.music_check_requested = false;
         bool changed = hal_system_restart_pending();
         if (!changed) {
@@ -1571,7 +1493,7 @@ void app_step(void)
         }
         app.rescan_requested |= changed;
     }
-    if (app.rescan_requested) {
+    if (!app.charging && app.rescan_requested) {
         app.rescan_requested = false;
         run_rescan();
         return;
@@ -1640,7 +1562,7 @@ void app_show_notice(const char *title, const char *message)
     if (!app.display_on) {
         set_display(true);
     }
-    render((FrameDrawer){.draw = draw_notice, .context = screen}, false, NOTICE_STRIP_HEIGHT);
+    app.renderer.render(*current_theme(), {draw_notice, screen}, false, NOTICE_STRIP_HEIGHT);
     light_after_first_frame();
 }
 
@@ -1684,7 +1606,7 @@ void app_stop(void)
 
 PlayerStatus app_player_status(void)
 {
-    return player_status(&app.player);
+    return app.session.status();
 }
 
 void app_now_playing_layout(ThemeLayout *out)

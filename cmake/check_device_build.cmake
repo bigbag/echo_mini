@@ -1,4 +1,4 @@
-foreach(step "--preset;device" "--build;--preset;device")
+foreach(step "--preset;device;-B;${DEVICE_BINARY_DIR}" "--build;${DEVICE_BINARY_DIR};--target;echo_device_image")
     execute_process(COMMAND ${CMAKE_COMMAND} ${step}
         WORKING_DIRECTORY ${SOURCE_DIR}
         RESULT_VARIABLE result

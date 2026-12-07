@@ -262,6 +262,14 @@ void audio_engine_stop(AudioEngine *engine)
     engine->end_at = engine->produced;
 }
 
+void audio_engine_shutdown(AudioEngine *engine)
+{
+    audio_engine_stop(engine);
+    engine->has_next = false;
+    engine->rate_pending = false;
+    engine->segment_count = 0;
+}
+
 static int64_t floor_shift(int64_t value, int shift)
 {
     return value >= 0 ? value >> shift : -((-value - 1) >> shift) - 1;

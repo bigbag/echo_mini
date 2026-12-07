@@ -175,6 +175,11 @@ echo_add_unit_test(NAME test_app
 )
 target_compile_definitions(test_app PRIVATE ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     ECHO_THEME_PACKS="${PROJECT_SOURCE_DIR}/src/themes/packs")
+echo_add_unit_test(NAME test_app_renderer
+    SOURCES app/test_app_renderer.cpp app/fake_hal.c
+    LIBRARIES echo_app echo_library_scan
+    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
+)
 echo_add_unit_test(NAME test_release_diagnostics
     SOURCES app/test_release_diagnostics.c ${PROJECT_SOURCE_DIR}/src/app/diagnostics_menu_release.c
         app/fake_hal.c
@@ -188,6 +193,11 @@ echo_add_unit_test(NAME test_draw_profile
 )
 echo_add_unit_test(NAME test_player
     SOURCES app/test_player.c app/fake_hal.c
+    LIBRARIES echo_app echo_library_fixtures
+    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
+)
+echo_add_unit_test(NAME test_playback_session
+    SOURCES app/test_playback_session.cpp app/fake_hal.c
     LIBRARIES echo_app echo_library_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
@@ -488,44 +498,55 @@ add_test(NAME np_faces_sections
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/check_np_faces_sections.py ${PROJECT_SOURCE_DIR}
 )
 
-find_program(CLANG_FORMAT clang-format)
-if(CLANG_FORMAT)
+set(ECHO_TOOLS_PYTHON ${PROJECT_SOURCE_DIR}/.venv/bin/python CACHE FILEPATH "Python with the pinned tool dependencies")
+execute_process(
+    COMMAND ${ECHO_TOOLS_PYTHON} -c "import clang_format; print(clang_format.get_executable('clang-format'))"
+    OUTPUT_VARIABLE CLANG_FORMAT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(CLANG_FORMAT AND EXISTS "${CLANG_FORMAT}")
     file(GLOB_RECURSE FORMATTED_SOURCES CONFIGURE_DEPENDS
         ${PROJECT_SOURCE_DIR}/src/*.c ${PROJECT_SOURCE_DIR}/src/*.h
         ${PROJECT_SOURCE_DIR}/platform/*.c ${PROJECT_SOURCE_DIR}/platform/*.h
         ${PROJECT_SOURCE_DIR}/tests/*.c ${PROJECT_SOURCE_DIR}/tests/*.h
+        ${PROJECT_SOURCE_DIR}/src/*.cpp ${PROJECT_SOURCE_DIR}/src/*.hpp
+        ${PROJECT_SOURCE_DIR}/platform/*.cpp ${PROJECT_SOURCE_DIR}/platform/*.hpp
+        ${PROJECT_SOURCE_DIR}/tests/*.cpp ${PROJECT_SOURCE_DIR}/tests/*.hpp
     )
     add_test(NAME format COMMAND ${CLANG_FORMAT} --dry-run --Werror ${FORMATTED_SOURCES})
 else()
-    message(STATUS "clang-format not found: the format test is skipped")
+    message(STATUS "Pinned clang-format not found: install tools/requirements-dev.txt in ${ECHO_TOOLS_PYTHON} to enable the format test")
 endif()
 
+set(ECHO_DEVICE_CHECK_BUILD_DIR ${PROJECT_SOURCE_DIR}/build/device CACHE PATH
+    "Device build used by the updater test fixture")
 find_program(ARM_GCC arm-none-eabi-gcc)
 if(ARM_GCC)
     add_test(NAME target_audit
-        COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/target_audit.py
-            --source-root ${PROJECT_SOURCE_DIR}/src
-            --budget-bytes ${ECHO_APP_RAM_BUDGET_BYTES}
+        COMMAND ${CMAKE_COMMAND} --build ${ECHO_DEVICE_CHECK_BUILD_DIR} --target echo_target_audit
     )
     add_test(NAME device_build
         COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+            -DDEVICE_BINARY_DIR=${ECHO_DEVICE_CHECK_BUILD_DIR}
             -P ${PROJECT_SOURCE_DIR}/cmake/check_device_build.cmake
     )
-    set_tests_properties(device_build PROPERTIES FIXTURES_SETUP device_image)
+    set_tests_properties(device_build PROPERTIES FIXTURES_SETUP device_image RESOURCE_LOCK device_image)
+    set_tests_properties(target_audit PROPERTIES FIXTURES_REQUIRED device_image RESOURCE_LOCK device_image)
     add_executable(check_device_image device/check_device_image.c)
     target_link_libraries(check_device_image PRIVATE echo_device_logic echo_options)
     add_test(NAME device_image_passes_the_updater_check
-        COMMAND check_device_image ${PROJECT_SOURCE_DIR}/build/device/HIFIEC90.IMG
+        COMMAND check_device_image ${ECHO_DEVICE_CHECK_BUILD_DIR}/HIFIEC90.IMG
     )
     set_tests_properties(device_image_passes_the_updater_check PROPERTIES
         FIXTURES_REQUIRED device_image
+        RESOURCE_LOCK device_image
         SKIP_RETURN_CODE 77
     )
 else()
-    message(STATUS "arm-none-eabi-gcc not found: the target_audit test is skipped")
+    message(STATUS "arm-none-eabi-gcc not found: target audit, device build and updater checks are skipped")
 endif()
 
-set(ECHO_TOOLS_PYTHON ${PROJECT_SOURCE_DIR}/.venv/bin/python CACHE FILEPATH "Python with the pinned tool dependencies")
 if(EXISTS ${ECHO_TOOLS_PYTHON})
     add_test(NAME tools_unit_tests
         COMMAND ${ECHO_TOOLS_PYTHON} -m unittest discover -s ${PROJECT_SOURCE_DIR}/tools/tests
@@ -634,3 +655,33 @@ foreach(terminal_test recent_store file_manager)
         PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
     )
 endforeach()
+
+set(ECHO_FAST_TESTS
+    test_hash test_settings test_library test_music_fingerprint test_player test_stores
+    test_playback_session test_app_renderer
+    test_recent_store test_spoken_word test_listen_history test_app test_screen_stack
+    test_navigation test_bluetooth_link test_audio_engine test_usb_connection
+)
+set_tests_properties(${ECHO_FAST_TESTS} PROPERTIES LABELS fast)
+add_custom_target(echo_fast_tests DEPENDS ${ECHO_FAST_TESTS})
+
+if(CLANG_FORMAT AND EXISTS "${CLANG_FORMAT}" AND EXISTS "${ECHO_TOOLS_PYTHON}")
+    add_custom_target(echo_project_checks
+        COMMAND ${CLANG_FORMAT} --dry-run --Werror ${FORMATTED_SOURCES}
+        COMMAND ${ECHO_TOOLS_PYTHON} ${PROJECT_SOURCE_DIR}/tools/check_no_comments.py ${PROJECT_SOURCE_DIR}
+        COMMAND ${ECHO_TOOLS_PYTHON} ${PROJECT_SOURCE_DIR}/tools/check_np_faces_sections.py ${PROJECT_SOURCE_DIR}
+        COMMAND ${ECHO_TOOLS_PYTHON} -m unittest
+            tools.tests.test_size_report tools.tests.test_make_image tools.tests.test_check_np_faces_sections
+            tools.tests.test_target_audit tools.tests.test_check_no_comments
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        VERBATIM
+        USES_TERMINAL
+    )
+else()
+    add_custom_target(echo_project_checks
+        COMMAND ${CMAKE_COMMAND} -E echo
+            "echo_project_checks requires tools Python (${ECHO_TOOLS_PYTHON}) with tools/requirements-dev.txt"
+        COMMAND ${CMAKE_COMMAND} -E false
+        VERBATIM
+    )
+endif()

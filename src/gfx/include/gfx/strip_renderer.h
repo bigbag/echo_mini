@@ -24,4 +24,12 @@ typedef struct StripRenderer {
     bool drawer_paints_everything;
 } StripRenderer;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void strip_renderer_render(const StripRenderer *renderer, FrameDrawer drawer, FrameSink sink);
+
+#ifdef __cplusplus
+}
+#endif

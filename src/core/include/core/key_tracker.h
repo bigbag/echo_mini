@@ -56,6 +56,10 @@ typedef struct KeyTracker {
     uint32_t queue_length;
 } KeyTracker;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void key_tracker_init(KeyTracker *tracker, const KeyConfig *config);
 void key_tracker_set_behavior(KeyTracker *tracker, Key key, KeyBehavior behavior);
 void key_tracker_set_long_press(KeyTracker *tracker, Key key, uint32_t long_press_ms);
@@ -64,3 +68,7 @@ void key_tracker_key_up(KeyTracker *tracker, Key key, uint32_t now_ms);
 void key_tracker_update(KeyTracker *tracker, uint32_t now_ms);
 bool key_tracker_next_event(KeyTracker *tracker, KeyEvent *event);
 bool key_tracker_next_timed_event(KeyTracker *tracker, KeyEvent *event, uint32_t *time_ms);
+
+#ifdef __cplusplus
+}
+#endif

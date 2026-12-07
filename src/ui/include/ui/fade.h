@@ -19,6 +19,14 @@ typedef struct Fade {
     FadeTiming timing;
 } Fade;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void fade_start(Fade *fade, uint32_t now_ms, FadeTiming timing);
 uint8_t fade_alpha(const Fade *fade, uint32_t now_ms);
 bool fade_finished(const Fade *fade, uint32_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif

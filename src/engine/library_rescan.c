@@ -52,6 +52,7 @@ typedef struct RescanFiles {
     RescanProgress progress;
     const char *folder;
     const MusicFolders *skip;
+    bool library_write_attempted;
 } RescanFiles;
 
 static bool open_dir(void *context, const char *path)
@@ -132,7 +133,8 @@ static bool timed_write(const char *path, uint32_t offset, const void *bytes, ui
 
 static bool write_library(void *context, uint32_t offset, const void *bytes, uint32_t length)
 {
-    (void)context;
+    RescanFiles *files = context;
+    files->library_write_attempted = true;
     hal_system_keep_alive();
     return timed_write(LIBRARY_STORE_PATH, offset, bytes, length);
 }
@@ -254,6 +256,7 @@ static void run_passes(const LibraryScanEntry *entry, const ScanJob *job, Rescan
 RescanOutcome library_rescan_run(RescanProgress progress, FolderOrder folder_order)
 {
     static RescanFiles files;
+    files.library_write_attempted = false;
     RescanOutcome outcome = {.result = SCAN_NO_MUSIC_ROOT, .cover_result = SCAN_OK};
     if (hal_system_restart_pending()) {
         outcome.result = SCAN_RESTART_NEEDED;
@@ -292,12 +295,13 @@ RescanOutcome library_rescan_run(RescanProgress progress, FolderOrder folder_ord
         .listing = listing,
         .listing_size = listing_size,
         .scratch = {read_handle, write_scratch, &files.scratch, files.scratch.size},
-        .sink = {write_library, NULL},
+        .sink = {write_library, &files},
         .capacity = capacity,
         .progress = {report, &files},
         .folder_order = folder_order,
     };
     run_passes(entry, &job, &outcome);
+    outcome.library_write_attempted = files.library_write_attempted;
     hal_file_close(&files.scratch);
     hal_system_return_scratch();
     hal_input_drop_presses();

@@ -66,6 +66,10 @@ typedef struct HalBluetoothStatus {
     HalBluetoothRemote remote;
 } HalBluetoothStatus;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void hal_bluetooth_set_power(bool on);
 void hal_bluetooth_scan(void);
 void hal_bluetooth_stop_scan(void);
@@ -74,3 +78,7 @@ void hal_bluetooth_disconnect(void);
 void hal_bluetooth_set_stream(bool on);
 void hal_bluetooth_service(void);
 const HalBluetoothStatus *hal_bluetooth_status(void);
+
+#ifdef __cplusplus
+}
+#endif

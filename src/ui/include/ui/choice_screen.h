@@ -26,4 +26,12 @@ typedef struct ChoiceScreen {
     uint32_t now_ms;
 } ChoiceScreen;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *choice_screen_init(ChoiceScreen *choice, ChoiceConfig config);
+
+#ifdef __cplusplus
+}
+#endif

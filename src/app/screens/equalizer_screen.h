@@ -43,7 +43,15 @@ typedef struct EqualizerScreen {
     char notice[EQUALIZER_NOTICE_CAPACITY];
 } EqualizerScreen;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *equalizer_screen_init(EqualizerScreen *equalizer, EqualizerConfig config);
 ScreenAction equalizer_screen_open(void *context);
 const char *equalizer_screen_summary(const void *context);
 const char *equalizer_screen_preset_name(EqualizerPreset preset);
+
+#ifdef __cplusplus
+}
+#endif

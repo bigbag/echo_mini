@@ -16,6 +16,14 @@ typedef struct Mp4Chapters {
     uint16_t gap_seconds[MP4_CHAPTERS_KEPT];
 } Mp4Chapters;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 bool mp4_chapters_read(Mp4Chapters *chapters, ByteSource source, uint32_t size);
 uint32_t mp4_chapter_start_ms(const Mp4Chapters *chapters, uint16_t index);
 uint16_t mp4_chapter_at(const Mp4Chapters *chapters, uint32_t position_ms);
+
+#ifdef __cplusplus
+}
+#endif

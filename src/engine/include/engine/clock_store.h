@@ -6,6 +6,10 @@
 #include "core/wall_clock.h"
 #include "settings/settings.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char CLOCK_RECORD_PATH[];
 
 enum {
@@ -30,3 +34,7 @@ bool clock_store_set(ClockStore *store, Settings *settings, const WallCivil *civ
                      uint32_t now_ms);
 bool clock_store_now(const ClockStore *store, uint32_t now_ms, WallCivil *civil);
 bool clock_store_record_decode(const uint8_t *bytes, uint32_t *unix_time, int32_t *offset_minutes);
+
+#ifdef __cplusplus
+}
+#endif

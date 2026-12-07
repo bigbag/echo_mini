@@ -6,7 +6,7 @@
 #include "ui/toast.h"
 
 typedef struct RecentConfig {
-    RecentStore *store;
+    const RecentStore *store;
     Player *player;
     Screen *now_playing;
     const Theme *theme;
@@ -23,4 +23,12 @@ typedef struct RecentScreen {
     bool selection_known;
 } RecentScreen;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *recent_screen_init(RecentScreen *recent, RecentConfig config);
+
+#ifdef __cplusplus
+}
+#endif

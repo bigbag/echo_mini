@@ -30,6 +30,14 @@ typedef struct DateTimeScreen {
     bool changed;
 } DateTimeScreen;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 Screen *date_time_screen_init(DateTimeScreen *screen, DateTimeConfig config);
 ScreenAction date_time_screen_open(void *context);
 const char *date_time_screen_summary(const void *context);
+
+#ifdef __cplusplus
+}
+#endif

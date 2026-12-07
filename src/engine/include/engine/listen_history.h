@@ -7,6 +7,10 @@
 #include "engine/player.h"
 #include "library/library.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const char LISTEN_HISTORY_PATH[];
 
 enum {
@@ -62,3 +66,7 @@ void listen_history_follow(ListenHistory *history, const Library *library,
                            const PlayerStatus *status, uint32_t now_ms);
 void listen_history_close(ListenHistory *history, uint32_t now_ms);
 void listen_history_note_computer(ListenHistory *history, uint32_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif

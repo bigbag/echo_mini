@@ -22,12 +22,12 @@
 enum {
     COVER_TOP = 30,
     COVER_GAP = 12,
+    TEXT_COVER_SIZE = 88,
     TITLE_TOP = 28,
     ARTIST_TOP = 50,
     ALBUM_TOP = 70,
     TEXT_LINE_HEIGHT = 22,
     FORMAT_TOP = 97,
-    DETAIL_TOP = 116,
     MODES_TOP = 131,
     SMALL_LINE_HEIGHT = 16,
     CODEC_PADDING = 4,
@@ -583,14 +583,36 @@ static Rect row_of(Rect column, int top, int height)
     return (Rect){column.x, top, column.width, height};
 }
 
-static int text_left(const NowPlayingScreen *now_playing)
+static Rect cover_box(const NowPlayingScreen *now_playing)
+{
+    const Theme *theme = now_playing->config.theme;
+    bool lyrics = lyrics_shown(now_playing);
+    int side = theme->ui_style == THEME_UI_TEXT && !lyrics ? TEXT_COVER_SIZE : COVER_FULL_SIZE;
+    Rect box = {theme->metrics.padding, COVER_TOP, side, side};
+    if (theme_is_portrait(theme)) {
+        box.x = (theme->metrics.screen_width - side) / 2;
+        box.y = theme->metrics.header_height + PORTRAIT_COVER_MIN_GAP;
+        if (box.y < PORTRAIT_COVER_TOP) {
+            box.y = PORTRAIT_COVER_TOP;
+        }
+    }
+    if (theme->layout != NULL && !lyrics) {
+        ThemeLayoutBox worn = theme->layout->boxes[THEME_LAYOUT_COVER];
+        if (worn.align != THEME_ALIGN_UNSET && worn.width > 0) {
+            box = (Rect){worn.x, worn.y, worn.width, worn.width};
+        }
+    }
+    return box;
+}
+
+static int text_left(const NowPlayingScreen *now_playing, Rect cover)
 {
     Image ignored;
     int padding = now_playing->config.theme->metrics.padding;
     if (!current_cover(now_playing, &ignored)) {
         return padding;
     }
-    return padding + COVER_FULL_SIZE + COVER_GAP;
+    return cover.x + cover.width + COVER_GAP;
 }
 
 static void place_text(Layout *layout, Rect column, int title_top, int format_top)
@@ -618,14 +640,13 @@ static void landscape_layout(const NowPlayingScreen *now_playing, Layout *layout
     const Theme *theme = now_playing->config.theme;
     int padding = theme->metrics.padding;
     int width = theme->metrics.screen_width;
-    int left = text_left(now_playing);
+    Rect cover = cover_box(now_playing);
+    int left = text_left(now_playing, cover);
     Rect column = {left, 0, width - left - padding, 0};
     Rect line = {padding, 0, width - 2 * padding, 0};
-    layout->boxes[THEME_LAYOUT_COVER] =
-        (Rect){padding, COVER_TOP, COVER_FULL_SIZE, COVER_FULL_SIZE};
+    layout->boxes[THEME_LAYOUT_COVER] = cover;
     place_text(layout, column, TITLE_TOP, FORMAT_TOP);
     place_bottom(layout, column, MODES_TOP, PROGRESS_TOP);
-    layout->boxes[THEME_LAYOUT_DETAIL].y = DETAIL_TOP;
     layout->boxes[THEME_LAYOUT_PROGRESS].x = line.x;
     layout->boxes[THEME_LAYOUT_PROGRESS].width = line.width;
     layout->boxes[THEME_LAYOUT_TIMES].x = line.x;
@@ -640,22 +661,20 @@ static void portrait_layout(const NowPlayingScreen *now_playing, Layout *layout)
     Image ignored;
     int padding = theme->metrics.padding;
     Rect line = {padding, 0, theme->metrics.screen_width - 2 * padding, 0};
-    int cover_top = theme->metrics.header_height + PORTRAIT_COVER_MIN_GAP;
-    cover_top = cover_top > PORTRAIT_COVER_TOP ? cover_top : PORTRAIT_COVER_TOP;
-    int title_top = cover_top + COVER_FULL_SIZE + PORTRAIT_TEXT_GAP;
+    Rect cover = cover_box(now_playing);
+    int title_top = cover.y + cover.height + PORTRAIT_TEXT_GAP;
     if (!current_cover(now_playing, &ignored) && !lyrics_shown(now_playing)) {
-        title_top = cover_top + (COVER_FULL_SIZE + PORTRAIT_TEXT_GAP) / 2;
+        title_top = cover.y + (cover.height + PORTRAIT_TEXT_GAP) / 2;
     }
     int times_top = theme->metrics.screen_height - SMALL_LINE_HEIGHT - PORTRAIT_BOTTOM_MARGIN;
     int progress_top = times_top - TIMES_GAP - PROGRESS_HEIGHT;
     int lyrics_height = LYRICS_ROWS * LYRICS_ROW_HEIGHT;
-    layout->boxes[THEME_LAYOUT_COVER] = (Rect){(theme->metrics.screen_width - COVER_FULL_SIZE) / 2,
-                                               cover_top, COVER_FULL_SIZE, COVER_FULL_SIZE};
+    layout->boxes[THEME_LAYOUT_COVER] = cover;
     place_text(layout, line, title_top, title_top + 3 * TEXT_LINE_HEIGHT + PORTRAIT_FORMAT_GAP);
     place_bottom(layout, line, progress_top - PORTRAIT_PROGRESS_GAP - SMALL_LINE_HEIGHT,
                  progress_top);
     layout->boxes[THEME_LAYOUT_LYRICS] =
-        row_of(line, cover_top + (COVER_FULL_SIZE - lyrics_height) / 2, lyrics_height);
+        row_of(line, cover.y + (cover.height - lyrics_height) / 2, lyrics_height);
     for (int id = 0; id < THEME_LAYOUT_COUNT; id++) {
         layout->aligns[id] = THEME_ALIGN_CENTER;
     }
@@ -931,17 +950,16 @@ static void draw_times(const NowPlayingScreen *now_playing, Canvas *canvas, cons
     draw_right_aligned(canvas, style, area, remaining);
 }
 
-static void modes_text(const PlayerStatus *status, char *buffer, size_t capacity)
+static void modes_text(const PlayerStatus *status, StringBuilder *builder)
 {
-    StringBuilder builder = string_builder_make(buffer, capacity);
     if (status->shuffle != SHUFFLE_OFF) {
-        string_builder_append(&builder, i18n_text(SHUFFLE_TEXT[status->shuffle - 1]));
+        string_builder_append(builder, i18n_text(SHUFFLE_TEXT[status->shuffle - 1]));
     }
     if (status->shuffle != SHUFFLE_OFF && status->repeat != REPEAT_OFF) {
-        string_builder_append(&builder, SEPARATOR);
+        string_builder_append(builder, SEPARATOR);
     }
     if (status->repeat != REPEAT_OFF) {
-        string_builder_append(&builder, i18n_text(REPEAT_TEXT[status->repeat - 1]));
+        string_builder_append(builder, i18n_text(REPEAT_TEXT[status->repeat - 1]));
     }
 }
 
@@ -995,7 +1013,19 @@ static void draw_details(const NowPlayingScreen *now_playing, Canvas *canvas, co
     draw_small_line(canvas, line_at(layout, THEME_LAYOUT_DETAIL, detail, style), layout,
                     THEME_LAYOUT_DETAIL);
     char modes[STATUS_CAPACITY];
-    modes_text(&now_playing->status, modes, sizeof modes);
+    StringBuilder builder = string_builder_make(modes, sizeof modes);
+    if (theme->ui_style == THEME_UI_TEXT && !lyrics_shown(now_playing) && !now_playing->scrubbing &&
+        now_playing->feedback != NOW_PLAYING_FEEDBACK_VOLUME &&
+        showing(now_playing, now_playing->feedback)) {
+        string_builder_append(&builder, i18n_text(now_playing->status.state == PLAYER_PAUSED
+                                                      ? STR_MENU_PAUSED
+                                                      : STR_BT_PLAYING));
+        if (now_playing->status.shuffle != SHUFFLE_OFF ||
+            now_playing->status.repeat != REPEAT_OFF) {
+            string_builder_append(&builder, SEPARATOR);
+        }
+    }
+    modes_text(&now_playing->status, &builder);
     if (now_playing->scrubbing) {
         StringBuilder seeking = string_builder_make(modes, sizeof modes);
         string_builder_append(&seeking, i18n_text(STR_MENU_SEEKING_HINT));
@@ -1031,7 +1061,9 @@ static void draw_badge(const NowPlayingScreen *now_playing, Canvas *canvas, cons
 {
     Image cover;
     NowPlayingFeedback feedback = now_playing->feedback;
-    if (feedback == NOW_PLAYING_FEEDBACK_VOLUME || !showing(now_playing, feedback) ||
+    if ((now_playing->config.theme->ui_style == THEME_UI_TEXT && !layout->lyrics &&
+         shown(layout, THEME_LAYOUT_MODES)) ||
+        feedback == NOW_PLAYING_FEEDBACK_VOLUME || !showing(now_playing, feedback) ||
         !current_cover(now_playing, &cover) || !shown(layout, THEME_LAYOUT_COVER)) {
         return;
     }
@@ -1102,7 +1134,8 @@ static void face_texts(const NowPlayingScreen *now_playing, NowPlayingFrame *fra
     char *modes = detail + FACE_DETAIL_CAPACITY;
     now_playing_stream_text(now_playing->status.format, texts, FACE_STREAM_CAPACITY);
     now_playing_detail_text(&now_playing->status, detail, FACE_DETAIL_CAPACITY);
-    modes_text(&now_playing->status, modes, FACE_MODES_CAPACITY);
+    StringBuilder builder = string_builder_make(modes, FACE_MODES_CAPACITY);
+    modes_text(&now_playing->status, &builder);
     frame->stream = texts;
     frame->detail = detail;
     frame->modes = modes;

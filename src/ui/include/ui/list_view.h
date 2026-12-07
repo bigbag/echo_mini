@@ -7,6 +7,10 @@
 #include "ui/theme.h"
 
 enum {
+    LIST_DETAIL_BELOW = -1
+};
+
+enum {
     LIST_FAST_SCROLL_AFTER_MS = 1500,
     LIST_SECTION_JUMP_AFTER_MS = 3000,
     LIST_FAST_SCROLL_ROWS = 4,
@@ -48,6 +52,7 @@ extern "C" {
 
 void list_view_init(ListView *view, const ListModel *model, const Theme *theme, uint32_t now_ms);
 int list_view_rows(const ListView *view);
+int list_view_row_height(const ListView *view);
 int list_view_top(const ListView *view);
 void list_view_move(ListView *view, int delta, bool wrap, uint32_t now_ms);
 void list_view_start_scroll(ListView *view, int direction, uint32_t now_ms);

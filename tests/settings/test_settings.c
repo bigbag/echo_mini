@@ -105,7 +105,6 @@ static void the_usb_mode_and_dac_volume_are_saved_at_bytes_fifteen_and_sixteen(v
     Settings settings = custom_settings();
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
-    CHECK_EQUAL(10, bytes[VERSION_FIELD]);
     CHECK_EQUAL(USB_MODE_DAC, bytes[USB_MODE_FIELD]);
     CHECK_EQUAL(37, bytes[DAC_VOLUME_FIELD]);
 }
@@ -228,8 +227,11 @@ static void a_newer_version_is_rejected(void)
     Settings settings = custom_settings();
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
-    bytes[VERSION_FIELD] = 11;
-    rewrite_checksum(bytes);
+    bytes[VERSION_FIELD]++;
+    uint32_t checksum = hash_update(HASH_START, bytes, OPTIONS_CHECKSUM_FIELD);
+    for (int index = 0; index < 4; index++) {
+        bytes[OPTIONS_CHECKSUM_FIELD + index] = (uint8_t)(checksum >> (8 * index));
+    }
     CHECK(!settings_decode(bytes, sizeof bytes, &settings));
 }
 
@@ -464,13 +466,12 @@ static void the_animation_speed_scales_animation_times(void)
     CHECK_EQUAL(70u, settings_animation_ms(NULL, 70));
 }
 
-static void a_version_10_file_is_52_bytes_with_the_checksum_at_the_end(void)
+static void the_current_file_keeps_the_checksum_at_the_end(void)
 {
     Settings settings = settings_with_every_option_at_its_top();
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
     CHECK_EQUAL(52, SETTINGS_FILE_SIZE);
-    CHECK_EQUAL(10, bytes[VERSION_FIELD]);
     CHECK_EQUAL(ANIMATION_FASTER, bytes[OPTIONS_FIELD + OPTION_ANIMATION_SPEED]);
     CHECK_EQUAL(1, bytes[OPTIONS_FIELD + OPTION_LISTEN_HISTORY]);
     CHECK_EQUAL(NP_FACE_OPTION_SLOTS - 1, bytes[NOW_PLAYING_FACE_FIELD]);
@@ -543,7 +544,7 @@ static void a_version_9_file_keeps_settings_and_defaults_to_file_name_order(void
     CHECK_EQUAL(0, reloaded.options[OPTION_FOLDER_ORDER]);
 }
 
-static void a_version_8_file_is_saved_again_as_version_10(void)
+static void a_version_8_file_is_saved_again_in_the_current_format(void)
 {
     Settings settings = settings_with_every_option_at_its_top();
     uint8_t bytes[SETTINGS_FILE_SIZE];
@@ -553,7 +554,6 @@ static void a_version_8_file_is_saved_again_as_version_10(void)
     uint8_t again[SETTINGS_FILE_SIZE];
     settings_encode(&decoded, again);
     Settings reloaded;
-    CHECK_EQUAL(10, again[VERSION_FIELD]);
     CHECK(settings_decode(again, sizeof again, &reloaded));
     check_same_values(&settings, &reloaded);
     CHECK_EQUAL(ROCKER_MODE_COUNT - 1, reloaded.options[OPTION_ROCKER]);
@@ -581,7 +581,6 @@ static void the_now_playing_face_stays_at_byte_41(void)
     settings.options[OPTION_NOW_PLAYING_FACE] = NP_FACE_TURNTABLE;
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
-    CHECK_EQUAL(10, bytes[VERSION_FIELD]);
     CHECK_EQUAL(NP_FACE_TURNTABLE, bytes[NOW_PLAYING_FACE_FIELD]);
     Settings decoded;
     CHECK(settings_decode(bytes, sizeof bytes, &decoded));
@@ -662,17 +661,54 @@ static void a_theme_past_the_last_one_rejects_the_file(void)
     CHECK(!settings_decode(bytes, sizeof bytes, &settings));
 }
 
+static void a_version_10_file_ignores_the_reserved_style_byte(void)
+{
+    Settings settings = settings_with_every_option_at_its_top();
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    settings_encode(&settings, bytes);
+    bytes[VERSION_FIELD] = 10;
+    bytes[OPTIONS_FIELD + OPTION_UI_STYLE] = 0xFF;
+    put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
+    Settings decoded;
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    check_same_values(&settings, &decoded);
+    for (int option = 0; option < OPTION_UI_STYLE; option++) {
+        CHECK_EQUAL(settings.options[option], decoded.options[option]);
+    }
+    CHECK_EQUAL(0, decoded.options[OPTION_UI_STYLE]);
+}
+
+static void the_style_is_validated_and_saved_independently_from_the_palette(void)
+{
+    Settings settings = custom_settings();
+    settings.options[OPTION_THEME] = THEME_LIGHT;
+    settings.options[OPTION_ACCENT] = 3;
+    settings.options[OPTION_UI_STYLE] = 1;
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    settings_encode(&settings, bytes);
+    Settings decoded;
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    CHECK_EQUAL(THEME_LIGHT, decoded.options[OPTION_THEME]);
+    CHECK_EQUAL(3, decoded.options[OPTION_ACCENT]);
+    CHECK_EQUAL(1, decoded.options[OPTION_UI_STYLE]);
+    bytes[OPTIONS_FIELD + OPTION_UI_STYLE] = 2;
+    put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
+    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
         TEST_CASE(the_new_options_are_saved_and_read_back),
         TEST_CASE(the_new_options_default_to_their_first_choice),
         TEST_CASE(the_animation_speed_scales_animation_times),
-        TEST_CASE(a_version_10_file_is_52_bytes_with_the_checksum_at_the_end),
+        TEST_CASE(the_current_file_keeps_the_checksum_at_the_end),
+        TEST_CASE(a_version_10_file_ignores_the_reserved_style_byte),
+        TEST_CASE(the_style_is_validated_and_saved_independently_from_the_palette),
         TEST_CASE(a_file_from_the_internal_storage_switch_still_loads),
         TEST_CASE(a_version_8_file_keeps_every_value_and_gets_the_new_defaults),
         TEST_CASE(a_version_9_file_keeps_settings_and_defaults_to_file_name_order),
-        TEST_CASE(a_version_8_file_is_saved_again_as_version_10),
+        TEST_CASE(a_version_8_file_is_saved_again_in_the_current_format),
         TEST_CASE(a_short_or_corrupted_version_8_file_is_rejected),
         TEST_CASE(the_now_playing_face_stays_at_byte_41),
         TEST_CASE(a_file_with_nothing_in_byte_41_reads_the_standard_face),

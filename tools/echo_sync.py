@@ -599,7 +599,7 @@ def saved_folder_order(card):
             data = file.read(52)
     except FileNotFoundError:
         return "names"
-    if (len(data) != 52 or data[:6] != b"EMST\x0a\x00" or
+    if (len(data) != 52 or data[:4] != b"EMST" or data[4] not in (10, 11) or data[5] != 0 or
             struct.unpack_from("<I", data, 48)[0] != cover_export.fnv1a(data[:48])):
         return "names"
     return "tags" if data[44] == 1 else "names"

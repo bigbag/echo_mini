@@ -276,9 +276,70 @@ static void controls_follow_the_saved_options(void)
     CHECK(!now_playing_controls_of(NULL).menu_skips);
 }
 
+static void player_layout_keeps_track_details_and_progress_separate(void)
+{
+    static CoverCache covers;
+    covers.full_state = COVER_LOADED;
+    Theme theme = {0};
+    theme.metrics.padding = 8;
+    theme.metrics.header_height = 28;
+    NowPlayingScreen player = {.config = {.theme = &theme, .covers = &covers}, .has_text = true};
+    for (int size = 0; size < 4; size++) {
+        bool portrait = size % 2 != 0;
+        int short_side = size < 2 ? 170 : 240;
+        theme.metrics.screen_width = portrait ? short_side : 320;
+        theme.metrics.screen_height = portrait ? 320 : short_side;
+        for (uint8_t style = THEME_UI_TEXT; style <= THEME_UI_ICONS; style++) {
+            theme.ui_style = style;
+            for (int cover = 0; cover < 2; cover++) {
+                covers.full_state = cover ? COVER_LOADED : COVER_MISSING;
+                ThemeLayout layout;
+                now_playing_builtin_layout(&player, &layout);
+                ThemeLayoutBox title = layout.boxes[THEME_LAYOUT_TITLE];
+                ThemeLayoutBox album = layout.boxes[THEME_LAYOUT_ALBUM];
+                ThemeLayoutBox format = layout.boxes[THEME_LAYOUT_FORMAT];
+                ThemeLayoutBox detail = layout.boxes[THEME_LAYOUT_DETAIL];
+                ThemeLayoutBox modes = layout.boxes[THEME_LAYOUT_MODES];
+                ThemeLayoutBox progress = layout.boxes[THEME_LAYOUT_PROGRESS];
+                ThemeLayoutBox times = layout.boxes[THEME_LAYOUT_TIMES];
+                ThemeLayoutBox art = layout.boxes[THEME_LAYOUT_COVER];
+                CHECK(title.width > 0);
+                CHECK(album.y + album.height <= format.y);
+                CHECK(format.y + format.height <= detail.y);
+                CHECK(detail.y + detail.height <= modes.y);
+                CHECK(modes.y + modes.height <= progress.y);
+                CHECK(progress.y + progress.height <= times.y);
+                CHECK(times.y + times.height <= theme.metrics.screen_height);
+                if (cover) {
+                    CHECK(portrait ? art.y + art.height <= title.y : art.x + art.width <= title.x);
+                }
+            }
+        }
+    }
+}
+
+static void text_presentation_leaves_more_room_for_track_text(void)
+{
+    static CoverCache covers;
+    covers.full_state = COVER_LOADED;
+    Theme theme = {0};
+    theme.metrics = (ThemeMetrics){.screen_width = 320, .screen_height = 170, .padding = 8};
+    NowPlayingScreen player = {.config = {.theme = &theme, .covers = &covers}, .has_text = true};
+    ThemeLayout text;
+    ThemeLayout icons;
+    theme.ui_style = THEME_UI_TEXT;
+    now_playing_builtin_layout(&player, &text);
+    theme.ui_style = THEME_UI_ICONS;
+    now_playing_builtin_layout(&player, &icons);
+    CHECK(text.boxes[THEME_LAYOUT_COVER].width < icons.boxes[THEME_LAYOUT_COVER].width);
+    CHECK(text.boxes[THEME_LAYOUT_TITLE].width > icons.boxes[THEME_LAYOUT_TITLE].width);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(player_layout_keeps_track_details_and_progress_separate),
+        TEST_CASE(text_presentation_leaves_more_room_for_track_text),
         TEST_CASE(the_detail_line_shows_the_chapter_of_a_book_with_chapters),
         TEST_CASE(tap_skip_hold_volume_swaps_the_rocker_gestures),
         TEST_CASE(a_turned_rocker_swaps_volume_skip_and_scrub),

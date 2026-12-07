@@ -125,9 +125,13 @@ def check_glyphs(code, catalogue, translations):
 def build_pack(catalogue, translations):
     body = bytearray()
     offsets = []
+    stored = {}
     for name, english in catalogue:
-        offsets.append(len(body))
-        body += (translations.get(name) or english).encode("utf-8") + b"\0"
+        text = translations.get(name) or english
+        if text not in stored:
+            stored[text] = len(body)
+            body += text.encode("utf-8") + b"\0"
+        offsets.append(stored[text])
     if len(body) > 0xFFFF:
         raise PackError("the strings are too long for 16-bit offsets")
     table = b"".join(struct.pack("<H", offset) for offset in offsets)

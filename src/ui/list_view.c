@@ -14,8 +14,6 @@ enum {
     OUTLINE_SIDE_INSET = 6,
     OUTLINE_EDGE_INSET = 1,
     OUTLINE_THICKNESS = 1,
-    NARROW_DETAIL_SHARE = 30,
-    PERCENT = 100,
     SECTION_HEIGHT_SHARE = 2,
     SECTION_SHARE_PARTS_HIGH = 3,
     SECTION_WIDTH_SHARE = 4,
@@ -44,9 +42,21 @@ static int max_of(int first, int second)
     return first > second ? first : second;
 }
 
+int list_view_row_height(const ListView *view)
+{
+    const Theme *theme = view->theme;
+    if (view->model->detail_max_width == LIST_DETAIL_BELOW && theme_is_portrait(theme)) {
+        return max_of(theme->metrics.row_height,
+                      font_line_height(theme->fonts.body) + font_line_height(theme->fonts.small));
+    }
+    return theme->metrics.row_height;
+}
+
 int list_view_rows(const ListView *view)
 {
-    int rows = view->visible_rows > 0 ? view->visible_rows : theme_visible_rows(view->theme);
+    int rows = view->visible_rows > 0
+                   ? view->visible_rows
+                   : theme_content_area(view->theme).height / list_view_row_height(view);
     return max_of(1, rows);
 }
 
@@ -262,21 +272,23 @@ static Row draw_detail(const ListView *view, Canvas *canvas, Row row)
         return row;
     }
     TextStyle style = row_style(view, row.selected, view->theme->colors->text_secondary);
-    bool narrow = theme_is_portrait(view->theme);
-    if (narrow) {
+    bool portrait = theme_is_portrait(view->theme);
+    if (portrait) {
         style.font = view->theme->fonts.small;
     }
+    if (model->detail_max_width == LIST_DETAIL_BELOW && portrait) {
+        int height = font_line_height(style.font);
+        Rect area = {row.text.x, row.text.y + row.text.height - height, row.text.width, height};
+        label_draw(canvas, style, (Label){.area = area, .text = detail});
+        row.text.height -= height;
+        return row;
+    }
     int width = text_width(style.font, detail);
+    if (portrait && width > row.text.width * 30 / 100) {
+        width = row.text.width * 30 / 100;
+    }
     if (model->detail_max_width > 0 && width > model->detail_max_width) {
         width = model->detail_max_width;
-    }
-    if (narrow) {
-        const char *label = model->label(model->context, row.index);
-        int label_width = text_width(view->theme->fonts.body, label);
-        int room = row.text.width - label_width - view->theme->metrics.detail_gap;
-        int smallest = row.text.width * NARROW_DETAIL_SHARE / PERCENT;
-        int widest = room > smallest ? room : smallest;
-        width = width < widest ? width : widest;
     }
     Rect area = {row.text.x + row.text.width - width, row.text.y, width, row.text.height};
     label_draw(canvas, style, (Label){.area = area, .text = detail});
@@ -326,7 +338,8 @@ static Row make_row(const ListView *view, Rect rows, int top, int position)
 {
     const ThemeMetrics *metrics = &view->theme->metrics;
     int index = top + position;
-    Rect area = {rows.x, rows.y + position * metrics->row_height, rows.width, metrics->row_height};
+    int height = list_view_row_height(view);
+    Rect area = {rows.x, rows.y + position * height, rows.width, height};
     Rect text = {area.x + metrics->padding, area.y, area.width - 2 * metrics->padding, area.height};
     return (Row){.index = index, .area = area, .text = text, .selected = index == view->selected};
 }
@@ -352,6 +365,8 @@ static void draw_section(const ListView *view, Canvas *canvas, Rect area, uint32
 
 void list_view_draw(const ListView *view, Canvas *canvas, Rect area, uint32_t now_ms)
 {
+    Canvas clipped = canvas_clipped(canvas, area);
+    canvas = &clipped;
     backdrop_paint(canvas, view->theme, area);
     Rect rows = area;
     int visible = list_view_rows(view);

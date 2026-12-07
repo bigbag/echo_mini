@@ -152,6 +152,8 @@ static void update(void *context, uint32_t now_ms)
 {
     FileManagerScreen *files = context;
     files->now_ms = now_ms;
+    int rows = theme_visible_rows(files->config.theme);
+    files->list.visible_rows = rows > FILE_MANAGER_ROWS ? FILE_MANAGER_ROWS : rows;
     if (files->first != list_view_top(&files->list)) {
         list_directory(files);
     }
@@ -161,6 +163,8 @@ static void enter(void *context, uint32_t now_ms)
 {
     FileManagerScreen *files = context;
     files->now_ms = now_ms;
+    int rows = theme_visible_rows(files->config.theme);
+    files->list.visible_rows = rows > FILE_MANAGER_ROWS ? FILE_MANAGER_ROWS : rows;
     refresh(files);
 }
 

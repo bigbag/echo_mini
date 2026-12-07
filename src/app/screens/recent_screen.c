@@ -10,9 +10,15 @@
 #include "ui/list_navigation.h"
 
 enum {
-    ROW_HEIGHT = 44,
     TIME_WIDTH = 66
 };
+
+static int row_height(const Theme *theme)
+{
+    int height = font_line_height(theme->fonts.body) +
+                 font_line_height(theme->fonts.small) * (theme_is_portrait(theme) ? 2 : 1) + 4;
+    return height > 44 ? height : 44;
+}
 
 static int count(const void *context)
 {
@@ -60,7 +66,7 @@ static void update(void *context, uint32_t now_ms)
 {
     RecentScreen *recent = context;
     recent->now_ms = now_ms;
-    int rows = theme_content_area(recent->config.theme).height / ROW_HEIGHT;
+    int rows = theme_content_area(recent->config.theme).height / row_height(recent->config.theme);
     recent->list.visible_rows = rows > 0 ? rows : 1;
     if (recent->selection_known) {
         for (int index = 0; index < count(recent); index++) {
@@ -86,31 +92,39 @@ static void draw(void *context, Canvas *canvas)
                    (Label){area, "No recent tracks"});
         return;
     }
+    int height = row_height(theme);
     int top = list_view_top(&recent->list);
     for (int row = 0; row < list_view_rows(&recent->list) && top + row < count(recent); row++) {
         const RecentEntry *entry = &recent->config.store->entries[top + row];
-        Rect bounds = {area.x, area.y + row * ROW_HEIGHT, area.width, ROW_HEIGHT};
+        Rect bounds = {area.x, area.y + row * height, area.width, height};
         bool selected = top + row == recent->list.selected;
         if (selected) {
             box_draw(canvas, theme->colors, theme_selection_box(theme), bounds);
         }
-        Color text = selected ? theme->colors->selection_text : theme->colors->text;
+        Color text = selected ? theme_selected_text(theme) : theme->colors->text;
         Color detail = selected ? text : theme->colors->text_secondary;
         char folder[PLAYER_PATH_CAPACITY];
         const char *slash = path_name(entry->path) - 1;
         size_t length = (size_t)(slash - entry->path);
         __builtin_memcpy(folder, entry->path, length);
         folder[length] = '\0';
-        Rect heading = {bounds.x + theme->metrics.padding, bounds.y,
-                        bounds.width - 2 * theme->metrics.padding, ROW_HEIGHT / 2};
-        label_draw(canvas, (TextStyle){theme->fonts.body, text},
+        int small = font_line_height(theme->fonts.small);
+        int body = font_line_height(theme->fonts.body);
+        int used = body + small * (theme_is_portrait(theme) ? 2 : 1);
+        Rect heading = {bounds.x + theme->metrics.padding, bounds.y + (height - used) / 2,
+                        bounds.width - 2 * theme->metrics.padding, small};
+        label_draw(canvas, (TextStyle){theme->fonts.small, detail},
                    (Label){heading, length > 0 ? folder : "/"});
-        Rect file = {heading.x, heading.y + heading.height, heading.width - TIME_WIDTH,
-                     heading.height};
-        label_draw(canvas, (TextStyle){theme->fonts.small, detail}, (Label){file, slash + 1});
+        Rect file = {heading.x, heading.y + heading.height, heading.width, body};
+        if (!theme_is_portrait(theme)) {
+            file.width -= TIME_WIDTH;
+        }
+        label_draw(canvas, (TextStyle){theme->fonts.body, text}, (Label){file, slash + 1});
         char time[16];
         format_duration(entry->position_ms, time, sizeof time);
-        Rect duration = {file.x + file.width, file.y, TIME_WIDTH, file.height};
+        Rect duration = theme_is_portrait(theme)
+                            ? (Rect){heading.x, file.y + file.height, heading.width, small}
+                            : (Rect){file.x + file.width, file.y, TIME_WIDTH, file.height};
         label_draw(canvas, (TextStyle){theme->fonts.small, detail}, (Label){duration, time});
     }
 }

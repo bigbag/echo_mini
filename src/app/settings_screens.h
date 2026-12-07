@@ -25,10 +25,10 @@ typedef enum SettingsGroup {
 } SettingsGroup;
 
 enum {
-    SETTINGS_CHOICE_COUNT = 36,
+    SETTINGS_CHOICE_COUNT = 37,
     SETTINGS_TOP_COUNT = 5 + SETTINGS_GROUP_COUNT,
     SETTINGS_MENU_COUNT = SETTINGS_TOP_COUNT + 2,
-    SETTINGS_GROUP_ROWS_MAX = 11
+    SETTINGS_GROUP_ROWS_MAX = 12
 };
 
 typedef struct SettingsContext {

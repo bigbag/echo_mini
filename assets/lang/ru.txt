@@ -366,3 +366,6 @@ STR_SETTINGS_BUTTONS = Кнопки
 STR_SETTINGS_SYSTEM = Система
 STR_MENU_CHAPTERS = Главы
 STR_SETTINGS_PLAY_MODE_ICONS = Значки перемешивания и повтора
+STR_SETTINGS_UI_STYLE = Стиль интерфейса
+STR_SETTINGS_UI_TEXT = Текст
+STR_SETTINGS_UI_ICONS = Значки

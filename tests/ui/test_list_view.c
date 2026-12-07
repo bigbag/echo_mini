@@ -384,6 +384,51 @@ static void a_long_detail_stops_at_its_maximum_width(void)
     CHECK(ui_test_area_has_color(&canvas, right_of_row_one, TEST_THEME.colors->text_secondary));
 }
 
+static void portrait_values_use_a_separate_line_and_last_row_scrolls_into_view(void)
+{
+    Theme theme = TEST_THEME;
+    theme.metrics.screen_width = 10;
+    ListView view = list_of(4);
+    view.theme = &theme;
+    model.detail_max_width = LIST_DETAIL_BELOW;
+    items.detail_at_one = "BBBB";
+    Canvas canvas = ui_test_canvas();
+    Rect content = theme_content_area(&theme);
+    list_view_draw(&view, &canvas, content, 100);
+    CHECK(ui_test_area_has_color(&canvas, (Rect){1, 10, 8, 3}, theme.colors->text));
+    CHECK(ui_test_area_has_color(&canvas, (Rect){1, 13, 8, 3}, theme.colors->text_secondary));
+    list_view_select(&view, 3, 100);
+    canvas = ui_test_canvas();
+    list_view_draw(&view, &canvas, content, 100);
+    CHECK(ui_test_area_has_color(&canvas, (Rect){0, 10, 8, 6}, theme.colors->selection_background));
+}
+
+static void portrait_inline_details_leave_room_for_the_label(void)
+{
+    Theme theme = TEST_THEME;
+    theme.metrics.screen_width = 18;
+    for (int limit = 0; limit <= 110; limit += 110) {
+        ListView view = list_of(2);
+        view.theme = &theme;
+        model.detail_max_width = limit;
+        items.detail_at_one = "BBBBBBBBBBBB";
+        Canvas canvas = ui_test_canvas();
+        list_view_draw(&view, &canvas, theme_content_area(&theme), 100);
+        Rect left = {1, row_rect(1).y, 8, TEST_ROW_HEIGHT};
+        CHECK(ui_test_area_has_color(&canvas, left, theme.colors->text));
+        CHECK(!ui_test_area_has_color(&canvas, left, theme.colors->text_secondary));
+    }
+}
+
+static void a_short_scene_clips_the_list_to_its_area(void)
+{
+    ListView view = list_of(3);
+    Canvas canvas = ui_test_canvas();
+    Rect area = {0, TEST_HEADER_HEIGHT, TEST_SCREEN_WIDTH, 2};
+    list_view_draw(&view, &canvas, area, 100);
+    CHECK_EQUAL(0x0821, canvas_pixel_at(&canvas, 0, TEST_HEADER_HEIGHT + 2));
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -412,6 +457,9 @@ int main(void)
         TEST_CASE(a_theme_chevron_is_drawn_from_its_mask_and_takes_its_width),
         TEST_CASE(a_detail_is_drawn_in_the_secondary_color_at_the_right),
         TEST_CASE(a_long_detail_stops_at_its_maximum_width),
+        TEST_CASE(portrait_values_use_a_separate_line_and_last_row_scrolls_into_view),
+        TEST_CASE(portrait_inline_details_leave_room_for_the_label),
+        TEST_CASE(a_short_scene_clips_the_list_to_its_area),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

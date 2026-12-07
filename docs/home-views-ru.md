@@ -4,11 +4,16 @@
 
 ## Home
 
-Home — карусель Views из трёх пунктов:
+Home contains four entries:
 
-1. Recent: буква R в круге.
-2. File manager: папка.
-3. Settings: шестерёнка.
+1. Played — current track.
+2. Recent — saved positions.
+3. File manager — files and folders.
+4. Settings.
+
+Played opens Now Playing without a reload or seek. A paused track stays paused. If no track is loaded, the player shows its empty state.
+
+Settings → Display → Interface style selects Text or Icons. Theme and Accent color remain independent. Both styles use the same controls.
 
 Качелька выбирает пункт по кругу, Play открывает его. Короткий Back возвращает на предыдущий экран, удержание Back — на Home. Отдельного окна Views и новой кнопки нет. Музыка продолжает играть при переходах. Menu с настройками по умолчанию открывает Now Playing; если действие Menu изменено в Settings, действует выбранная настройка.
 
@@ -16,6 +21,7 @@ Shuffle, Repeat, Bluetooth, Equalizer и Sleep timer доступны в Setting
 
 | Переход | Возврат коротким Back |
 |---|---|
+| Home → Played | Home |
 | Home → Recent → трек | Recent → Home |
 | Home → File manager → папки → трек | Текущая папка → родительские папки → Home |
 | Home → Settings → группа → параметр | Группа → Settings → Home |
@@ -73,7 +79,7 @@ Repeat → Off останавливает воспроизведение в ко
 
 ## Совместимость и обновление
 
-Новые настройки записываются в `/.echo/settings.bin` версии 10, 52 байта. Версии 1–9 читаются с сохранением старых параметров; Folder order получает значение File names. Старый неиспользуемый слот Internal storage не переиспользован. При откате на старую прошивку файл версии 10 будет отвергнут, и настройки вернутся к значениям по умолчанию. Перед экспериментами сохраните копию каталога `.echo` с microSD.
+Settings use `/.echo/settings.bin`, version 11, 52 bytes. Versions 1–10 retain their existing values. The new interface style defaults to Text. Versions before 10 also default Folder order to File names. The old Internal storage slot remains unused. Older firmware rejects version 11 and uses default settings.
 
 В архиве один и тот же custom-образ имеет три имени. Для обновления **уже установленного EchoPod** используйте `ECHOMINI.IMG`: в этой сессии именно это имя сработало на устройстве пользователя. `HIFIEC90.IMG` и `MINIV898.IMG` сохранены для соответствующих штатных механизмов 8 ГБ и 512 МБ. Копировать сразу все три файла не нужно. Заводские образы восстановления разных моделей не взаимозаменяемы.
 

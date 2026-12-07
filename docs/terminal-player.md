@@ -1,10 +1,10 @@
 # Echo Mini Player interface
 
-This is an experimental EchoPod fork for the SNOWSKY ECHO MINI 8 GB and 512 MB. It adds a Home carousel and file interface inspired by [cardputer_adv_player](https://github.com/bigbag/cardputer_adv_player). It uses the existing EchoPod drivers, audio engine, codecs and filesystem support.
+This is an experimental EchoPod fork for the SNOWSKY ECHO MINI 8 GB and 512 MB. It adds Home navigation and a file interface inspired by [cardputer_adv_player](https://github.com/bigbag/cardputer_adv_player). It uses the existing EchoPod drivers, audio engine, codecs and filesystem support.
 
 ## Navigation
 
-Home contains exactly Recent (R in a circle), File manager (folder) and Settings (gear). The rocker moves around the carousel. Play opens the selected view, Back returns to the parent, and holding Back returns Home. Startup restores the last available file paused at its saved position. See [the current navigation and audiobook guide](home-views-ru.md) for the full transition map, seeking, folder order and update instructions.
+Home contains Played, Recent, File manager and Settings. The rocker selects an entry. Play opens it. Back returns to the parent. Hold Back to return Home. Played opens the current track without a reload, seek or change to the pause state. If no track is loaded, Played opens the empty player. Startup restores the last available file paused at its saved position. See [the navigation and audiobook guide](home-views-ru.md) for seeking, folder order and update instructions.
 
 - File manager reads directories directly. The root shows microSD contents and an Internal storage entry when available. It shows non-hidden directories and files, including files outside the current music index. It does not rename, copy or delete files.
 - Selecting indexed audio starts that file through the existing player. Ordinary folder playback uses the files in that folder. Browsing other directories does not change the playing queue. Folder queues constrain both song and album shuffle to the current folder. Starting a file replaces the previous Up Next queue.
@@ -19,7 +19,7 @@ Both indexers reject an audio path that exceeds 259 UTF-8 bytes, including the l
 
 Desktop sync uses the saved Folder order setting. Missing or invalid settings use File names.
 
-The default theme and any saved theme remain available. Select Settings → Display → Theme → Phosphor for green text and a flat green selection. The existing fonts remain in use. Language packs include the new Folder order strings, with Russian translations; new Home labels and file-manager errors are English.
+Settings → Display → Interface style selects Text or Icons. Text is the default. Both styles use the same navigation and playback state. Theme and Accent color remain separate choices. Existing theme packages retain their fonts, wallpaper, custom layouts and player faces. The standard player uses a smaller cover in Text and a larger cover in Icons. Portrait settings show values below their labels. Recent shows the folder, filename and position on separate portrait lines. New Home labels and file-manager errors are English.
 
 ## Recent storage
 
@@ -31,7 +31,7 @@ Paths include the volume. Internal paths use the existing `/:internal/` namespac
 
 ## Memory and compatibility
 
-Cover Flow and the Home artwork panel are removed from the active interface. Their display settings are hidden. A saved Cover Flow start screen opens Albums. The Folders start screen opens File manager. Existing option numbers remain unchanged. Settings versions 1–9 migrate to version 10 (52 bytes); downgrading to older firmware resets settings to defaults because that version is unknown. Theme Home scenes are ignored; colours, fonts, wallpaper and Now Playing themes remain supported.
+Cover Flow and the Home artwork panel are removed from the active interface. Their display settings are hidden. A saved Cover Flow start screen opens Albums. The Folders start screen opens File manager. Existing option numbers remain unchanged. Settings versions 1–10 migrate to version 11 (52 bytes). The new style defaults to Text when an older file is loaded. Older firmware rejects version 11 and uses default settings. Theme Home scenes are ignored; colours, fonts, wallpaper and Now Playing themes remain supported.
 
 The half-size artwork cache shrinks from seven slots to one. Now Playing keeps its full-size cover. Existing Cover Flow helper code remains in the source for upstream unit coverage, but is not connected to the device interface. Restoring that interface requires restoring its cache capacity.
 

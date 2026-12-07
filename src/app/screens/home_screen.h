@@ -3,6 +3,7 @@
 #include "ui/menu_screen.h"
 
 enum {
+    HOME_PLAYED,
     HOME_RECENT,
     HOME_FILES,
     HOME_SETTINGS,

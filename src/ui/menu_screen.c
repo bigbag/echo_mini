@@ -79,7 +79,7 @@ static int rows_above_panel(const MenuScreen *menu)
 {
     const Theme *theme = menu->config.theme;
     int room = (theme_content_area(theme).height - menu->config.panel.min_height) /
-               theme->metrics.row_height;
+               list_view_row_height(&menu->list);
     int count = item_count(menu);
     int rows = count < room ? count : room;
     return rows > 0 ? rows : 1;
@@ -138,7 +138,7 @@ static void draw(void *context, Canvas *canvas)
         return;
     }
     if (panel_below(menu)) {
-        int height = list_view_rows(&menu->list) * theme->metrics.row_height;
+        int height = list_view_rows(&menu->list) * list_view_row_height(&menu->list);
         Rect list = {content.x, content.y, content.width, height};
         Rect below = {content.x, content.y + height, content.width, content.height - height};
         list_view_draw(&menu->list, canvas, list, menu->now_ms);
@@ -159,6 +159,12 @@ Screen *menu_screen_init(MenuScreen *menu, MenuConfig config)
                               .label = item_label,
                               .detail = item_value,
                               .opens = item_opens};
+    for (int index = 0; index < config.item_count; index++) {
+        if (config.items[index].value != NULL) {
+            menu->model.detail_max_width = LIST_DETAIL_BELOW;
+            break;
+        }
+    }
     list_view_init(&menu->list, &menu->model, config.theme, 0);
     menu->screen = (Screen){
         .title = config.title,
@@ -175,7 +181,7 @@ Screen *menu_screen_init(MenuScreen *menu, MenuConfig config)
 void menu_screen_scene_list(void *context, Canvas *canvas, Rect area)
 {
     MenuScreen *menu = context;
-    int rows = area.height / menu->config.theme->metrics.row_height;
+    int rows = area.height / list_view_row_height(&menu->list);
     menu->list.visible_rows = rows > 0 ? rows : 1;
     list_view_draw(&menu->list, canvas, area, menu->now_ms);
 }

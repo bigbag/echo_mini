@@ -571,13 +571,15 @@ class SyncTest(unittest.TestCase):
             tags["tracknumber"] = str(track_number)
             tags.save()
         names = ["1.flac", "2.flac", "10.flac"]
-        for choice, valid, expected in ((None, True, names), (0, True, names),
-                                        (1, True, names[::-1]), (1, False, names),
-                                        (2, True, names)):
-            with self.subTest(choice=choice, valid=valid):
+        for version, choice, valid, expected in (
+                (10, None, True, names), (10, 0, True, names),
+                (10, 1, True, names[::-1]), (11, 1, True, names[::-1]),
+                (11, 1, False, names), (11, 2, True, names), (12, 1, True, names)):
+            with self.subTest(version=version, choice=choice, valid=valid):
                 if choice is not None:
                     data = bytearray(52)
-                    data[:6] = b"EMST\x0a\x00"
+                    data[:4] = b"EMST"
+                    data[4] = version
                     data[6] = 7
                     data[44] = choice
                     checksum = cover_export.fnv1a(data[:48]) ^ (0 if valid else 1)

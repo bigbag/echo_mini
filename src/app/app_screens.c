@@ -190,6 +190,8 @@ static void build_home(AppScreens *screens, AppScreensContext context)
                                                         .now_playing = &screens->now_playing.screen,
                                                         .theme = context.theme,
                                                         .toast = context.toast});
+    screens->home_items[HOME_PLAYED] =
+        app_screens_open_item("Played", &screens->now_playing.screen);
     screens->home_items[HOME_RECENT] = app_screens_open_item("Recent", &screens->recent.screen);
     screens->home_items[HOME_FILES] = app_screens_open_item("File manager", &screens->files.screen);
     screens->home_items[HOME_SETTINGS] =

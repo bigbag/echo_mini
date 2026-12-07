@@ -17,6 +17,5 @@ void header_draw(Canvas *canvas, const Theme *theme, const char *title)
                          title_row.height - DIVIDER_HEIGHT};
     TextStyle style = {.font = theme->fonts.title, .color = theme->colors->header_text};
     box_draw(canvas, theme->colors, &theme->boxes->header, area);
-    Rect title_area = label_centered_area(style.font, title_bounds, title);
-    label_draw(canvas, style, (Label){.area = title_area, .text = title});
+    label_draw(canvas, style, (Label){.area = title_bounds, .text = title});
 }

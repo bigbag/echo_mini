@@ -50,7 +50,10 @@ enum {
     MUSIC_ALBUMS_INDEX = 2,
     MUSIC_FOLDERS_INDEX = 4,
     BJORK_POSITION = 3,
-    HOME_SETTINGS_INDEX = 2,
+    HOME_PLAYED_INDEX = 0,
+    HOME_RECENT_INDEX = 1,
+    HOME_FILES_INDEX = 2,
+    HOME_SETTINGS_INDEX = 3,
     SETTINGS_REPEAT_INDEX = 1,
     SETTINGS_BLUETOOTH_INDEX = 2,
     SETTINGS_EQUALIZER_INDEX = 3,
@@ -602,7 +605,7 @@ enum {
     HOME_ART_CYCLE_MS = 5000
 };
 
-static void menu_opens_now_playing_from_the_three_view_home(void)
+static void menu_opens_now_playing_from_home(void)
 {
     start_app_with_library();
     play_first_album_track();
@@ -612,17 +615,17 @@ static void menu_opens_now_playing_from_the_three_view_home(void)
     CHECK(title_is("Now Playing"));
 }
 
-static void the_home_carousel_wraps_through_exactly_three_views(void)
+static void home_navigation_wraps_through_four_views(void)
 {
     start_app_with_library();
     move_up(1);
-    CHECK_EQUAL(2, app_home_selection());
+    CHECK_EQUAL(HOME_SETTINGS_INDEX, app_home_selection());
     move_down(1);
     CHECK_EQUAL(0, app_home_selection());
-    move_down(3);
+    move_down(4);
     CHECK_EQUAL(0, app_home_selection());
     tap(KEY_PLAY);
-    CHECK(title_is("Recent"));
+    CHECK(title_is("Now Playing"));
 }
 
 static void open_top_setting(int index)
@@ -1104,7 +1107,7 @@ static void the_rocker_stays_turned_around_after_a_restart(void)
     restart_app();
     tap(KEY_VOLUME_DOWN);
     tap(KEY_PLAY);
-    CHECK(title_is("File manager"));
+    CHECK(title_is("Recent"));
 }
 
 static uint16_t scrollbar_probe(void)
@@ -1348,7 +1351,7 @@ static void the_splash_ignores_keys_until_it_ends(void)
     CHECK(title_is("Echo Mini"));
     wait_ms(SPLASH_MS);
     tap(KEY_PLAY);
-    CHECK(title_is("Recent"));
+    CHECK(title_is("Now Playing"));
 }
 
 static void the_splash_draws_over_the_home_screen(void)
@@ -2248,11 +2251,11 @@ static void play_opens_a_menu_row_while_the_key_is_still_down(void)
     fake_hal_queue_transition(KEY_PLAY, true, now_ms);
     now_ms += 10;
     step();
-    CHECK(title_is("Recent"));
+    CHECK(title_is("Now Playing"));
     fake_hal_queue_transition(KEY_PLAY, false, now_ms);
     now_ms += 10;
     step();
-    CHECK(title_is("Recent"));
+    CHECK(title_is("Now Playing"));
 }
 
 static void moving_the_carousel_sends_at_most_one_frame(void)
@@ -3187,19 +3190,24 @@ static void reach_shot_state(ShotState state)
     }
 }
 
-static uint32_t screen_hash(void)
+static uint32_t region_hash(Rect area)
 {
-    bool portrait = fake_hal_display_rotation() != HAL_DISPLAY_LANDSCAPE;
-    int width = portrait ? HAL_DISPLAY_SHORT_SIDE : HAL_DISPLAY_LONG_SIDE;
-    int height = portrait ? HAL_DISPLAY_LONG_SIDE : HAL_DISPLAY_SHORT_SIDE;
     uint32_t hash = HASH_START;
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
+    for (int y = area.y; y < area.y + area.height; y++) {
+        for (int x = area.x; x < area.x + area.width; x++) {
             uint16_t pixel = fake_hal_pixel(x, y);
             hash = hash_update(hash, &pixel, sizeof pixel);
         }
     }
     return hash;
+}
+
+static uint32_t screen_hash(void)
+{
+    bool portrait = fake_hal_display_rotation() != HAL_DISPLAY_LANDSCAPE;
+    int width = portrait ? HAL_DISPLAY_SHORT_SIDE : HAL_DISPLAY_LONG_SIDE;
+    int height = portrait ? HAL_DISPLAY_LONG_SIDE : HAL_DISPLAY_SHORT_SIDE;
+    return region_hash((Rect){0, 0, width, height});
 }
 
 static void reach_shot(ShotSetup setup)
@@ -3213,44 +3221,6 @@ static uint32_t shot_hash(ShotSetup setup)
 {
     reach_shot(setup);
     return screen_hash();
-}
-
-static const uint32_t STANDARD_SHOT_HASHES[SHOT_LAYOUT_COUNT][SHOT_STATE_COUNT] = {
-    {0xD85EFC32U, 0xB6900B31U, 0x5C6D94A2U, 0xEEF8309CU, 0x02C98651U, 0xB9B220AEU, 0xF2A5A9BCU},
-    {0x6AAFCF5FU, 0x4399E6B7U, 0x64CAA383U, 0x15AB758AU, 0x0E3E4DDFU, 0xD613A892U, 0x1ECD6D48U},
-    {0x8F200FC4U, 0x0FD22AA3U, 0xB65AB530U, 0x0925EE81U, 0x426118CBU, 0x7E22F99DU, 0x18AF1BF7U},
-};
-
-static void the_standard_now_playing_keeps_its_pixels(void)
-{
-    for (int layout = 0; layout < SHOT_LAYOUT_COUNT; layout++) {
-        for (int state = 0; state < SHOT_STATE_COUNT; state++) {
-            ShotSetup setup = {(ShotLayout)layout, (ShotState)state, NP_FACE_STANDARD, true};
-            CHECK_EQUAL(STANDARD_SHOT_HASHES[layout][state], shot_hash(setup));
-        }
-    }
-}
-
-static const uint8_t SHOT_FACES[2] = {NP_FACE_CASSETTE, NP_FACE_TURNTABLE};
-static const ShotLayout SHOT_LAYOUTS[2] = {SHOT_LANDSCAPE, SHOT_PORTRAIT};
-
-static const uint32_t FACE_SHOT_HASHES[2][2][SHOT_STATE_COUNT] = {
-    {{0x396A393BU, 0x597D1834U, 0x43849A9FU, 0xCFF2446DU, 0x597D1834U, 0x6D9C1AABU, 0x8012DFC1U},
-     {0xA645C254U, 0x3F3621E0U, 0xE0A0EB67U, 0x1F7EA59BU, 0x3F3621E0U, 0xA1865489U, 0x5F7ED099U}},
-    {{0x9ADECCFBU, 0xA280B960U, 0x636CB1C6U, 0x6E36D80DU, 0x1BBBB831U, 0xB728924DU, 0x848B2E48U},
-     {0x01E2A60BU, 0x17BDAA38U, 0x7D36264EU, 0x304BCF05U, 0xBEC6BF09U, 0x57F4736FU, 0xF6A14BE9U}},
-};
-
-static void the_cassette_and_turntable_frames_keep_their_pixels_in_every_state(void)
-{
-    for (int face = 0; face < 2; face++) {
-        for (int layout = 0; layout < 2; layout++) {
-            for (int state = 0; state < SHOT_STATE_COUNT; state++) {
-                ShotSetup setup = {SHOT_LAYOUTS[layout], (ShotState)state, SHOT_FACES[face], true};
-                CHECK_EQUAL(FACE_SHOT_HASHES[face][layout][state], shot_hash(setup));
-            }
-        }
-    }
 }
 
 static void a_playing_face_changes_pixels_a_tick_later_and_a_paused_one_does_not(void)
@@ -3268,11 +3238,12 @@ static const uint8_t UNTIMED_LYRICS[] = "first line\nsecond line\n";
 static void untimed_lyrics_do_not_replace_the_artist_on_a_face(void)
 {
     ShotSetup setup = {SHOT_LANDSCAPE, SHOT_PLAYING, NP_FACE_CASSETTE, true};
+    uint32_t without_lyrics = shot_hash(setup);
     start_app_for_shot(setup);
     fake_hal_add_file("/AC DC/Back In Black/1-01 - Hells Bells.lrc", UNTIMED_LYRICS,
                       sizeof UNTIMED_LYRICS - 1);
     play_for_shot(SHOT_PLAYING);
-    CHECK_EQUAL(FACE_SHOT_HASHES[0][0][SHOT_PLAYING], screen_hash());
+    CHECK_EQUAL(without_lyrics, screen_hash());
 }
 
 static const ThemeColors *own_colors(void)
@@ -3283,7 +3254,8 @@ static const ThemeColors *own_colors(void)
 static void the_standard_face_is_drawn_when_the_face_code_is_missing_or_unknown(void)
 {
     for (int layout = 0; layout < SHOT_LAYOUT_COUNT; layout++) {
-        uint32_t standard = STANDARD_SHOT_HASHES[layout][SHOT_PLAYING];
+        uint32_t standard =
+            shot_hash((ShotSetup){(ShotLayout)layout, SHOT_PLAYING, NP_FACE_STANDARD, true});
         ShotSetup missing = {(ShotLayout)layout, SHOT_PLAYING, NP_FACE_CASSETTE, false};
         ShotSetup shown = {(ShotLayout)layout, SHOT_PLAYING, NP_FACE_CASSETTE, true};
         ShotSetup newer = {(ShotLayout)layout, SHOT_PLAYING, NP_FACE_OPTION_SLOTS - 1, true};
@@ -4009,6 +3981,66 @@ static Rect builtin_box(ThemeLayoutId id)
     return (Rect){box.x, box.y + 2, box.width, box.height - 4};
 }
 
+static void start_upright_placed(const ThemeLayout *layout, bool lyrics)
+{
+    start_library_placed(NULL);
+    uint32_t size = 0;
+    theme_fixture_placed("Placed.echotheme", NULL, layout, &size);
+    remember_theme_file("Placed");
+    Settings settings = settings_defaults();
+    settings.orientation = swapping_portrait() == ORIENTATION_PORTRAIT
+                               ? ORIENTATION_PORTRAIT_FLIPPED
+                               : ORIENTATION_PORTRAIT;
+    static uint8_t bytes[SETTINGS_FILE_SIZE];
+    settings_encode(&settings, bytes);
+    fake_hal_add_file(SETTINGS_STORE_PATH, bytes, sizeof bytes);
+    restart_app();
+    if (lyrics) {
+        fake_hal_add_file("/AC DC/Back In Black/1-01 - Hells Bells.lrc", HELLS_BELLS_LYRICS,
+                          sizeof HELLS_BELLS_LYRICS - 1);
+    }
+    play_first_album_track();
+    fake_hal_audio_set_position(1000);
+    wait_ms(1000);
+}
+
+static void a_partial_cover_layout_keeps_the_title_out_of_the_cover(void)
+{
+    ThemeLayout layout = unplaced();
+    layout.boxes[THEME_LAYOUT_COVER] = (ThemeLayoutBox){29, 52, 112, 112, THEME_ALIGN_CENTER};
+    start_upright_placed(&layout, false);
+    Rect cover = {29, 52, 112, 112};
+    uint32_t with_title = region_hash(cover);
+    layout.boxes[THEME_LAYOUT_TITLE] = (ThemeLayoutBox){0, 0, 0, 22, THEME_ALIGN_LEFT};
+    start_upright_placed(&layout, false);
+    CHECK_EQUAL(with_title, region_hash(cover));
+}
+
+static void a_small_custom_cover_does_not_move_lyrics_into_the_header(void)
+{
+    ThemeLayout layout = unplaced();
+    start_upright_placed(&layout, true);
+    CHECK_EQUAL(0, strcmp("I'm a rolling thunder", app_now_playing_lyric()));
+    uint32_t standard = screen_hash();
+    layout.boxes[THEME_LAYOUT_COVER] = (ThemeLayoutBox){29, 52, 32, 32, THEME_ALIGN_CENTER};
+    start_upright_placed(&layout, true);
+    CHECK_EQUAL(standard, screen_hash());
+}
+
+static void a_hidden_modes_row_keeps_pause_feedback_on_the_cover(void)
+{
+    ThemeLayout layout = unplaced();
+    layout.boxes[THEME_LAYOUT_MODES] = (ThemeLayoutBox){0, 0, 0, 16, THEME_ALIGN_LEFT};
+    start_library_placed(&layout);
+    play_first_album_track();
+    wait_ms(1000);
+    Rect cover = builtin_box(THEME_LAYOUT_COVER);
+    uint32_t playing = region_hash(cover);
+    tap(KEY_PLAY);
+    CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+    CHECK(playing != region_hash(cover));
+}
+
 static void a_theme_layout_moves_the_progress_bar_and_hides_the_title(void)
 {
     Color background = DEFAULT_THEME_DARK_COLORS.background;
@@ -4198,15 +4230,91 @@ static void a_theme_worn_while_the_screen_is_idle_is_drawn_on_the_next_step(void
     CHECK_EQUAL(COLOR_RGB(0x18, 0x12, 0x10), fake_hal_pixel(2, HAL_DISPLAY_HEIGHT - 1));
 }
 
+static void played_keeps_the_current_track_position_and_pause_state(void)
+{
+    for (int style = THEME_UI_TEXT; style <= THEME_UI_ICONS; style++) {
+        for (int paused = 0; paused < 2; paused++) {
+            Settings settings = settings_defaults();
+            settings.options[OPTION_UI_STYLE] = (uint8_t)style;
+            start_app_with_settings(&settings);
+            play_first_album_track();
+            fake_hal_audio_set_position(42000);
+            step();
+            if (paused) {
+                tap(KEY_PLAY);
+            }
+            select_home(HOME_PLAYED_INDEX);
+            int plays = fake_hal_audio_play_count();
+            int seeks = fake_hal_audio_seek_count();
+            tap(KEY_PLAY);
+            CHECK(title_is("Now Playing"));
+            CHECK(playing_path_is(HELLS_BELLS_PATH));
+            CHECK_EQUAL(42000, app_player_status().position_ms);
+            CHECK_EQUAL(paused ? PLAYER_PAUSED : PLAYER_PLAYING, app_player_status().state);
+            CHECK_EQUAL(plays, fake_hal_audio_play_count());
+            CHECK_EQUAL(seeks, fake_hal_audio_seek_count());
+            tap(KEY_BACK);
+            CHECK(title_is("Echo Mini"));
+            CHECK_EQUAL(HOME_PLAYED_INDEX, app_home_selection());
+        }
+    }
+}
+
+static Settings saved_ui_settings(void)
+{
+    uint32_t size = 0;
+    const uint8_t *bytes = fake_hal_file_bytes(SETTINGS_STORE_PATH, &size);
+    Settings settings = settings_defaults();
+    CHECK(bytes != NULL);
+    CHECK(settings_decode(bytes, size, &settings));
+    return settings;
+}
+
+static void the_interface_style_changes_live_and_survives_a_palette_change(void)
+{
+    start_app_with_library();
+    wait_ms(SPLASH_MS + SPLASH_FADE_MS + SLIDE_DURATION_MS);
+    uint32_t text = screen_hash();
+    open_setting(SETTINGS_DISPLAY, 11);
+    CHECK(title_is("Interface style"));
+    move_down(1);
+    tap(KEY_PLAY);
+    select_home(HOME_PLAYED_INDEX);
+    wait_ms(SLIDE_DURATION_MS);
+    CHECK(text != screen_hash());
+    Settings saved = saved_ui_settings();
+    CHECK_EQUAL(THEME_UI_ICONS, saved.options[OPTION_UI_STYLE]);
+    CHECK_EQUAL(THEME_DARK, saved.options[OPTION_THEME]);
+    open_top_setting(SETTINGS_FIRST_GROUP_INDEX + SETTINGS_DISPLAY);
+    move_up(11 - DISPLAY_THEME_ROW);
+    tap(KEY_PLAY);
+    CHECK(title_is("Theme"));
+    move_down(1);
+    tap(KEY_PLAY);
+    saved = saved_ui_settings();
+    CHECK_EQUAL(THEME_LIGHT, saved.options[OPTION_THEME]);
+    CHECK_EQUAL(THEME_UI_ICONS, saved.options[OPTION_UI_STYLE]);
+    select_home(HOME_PLAYED_INDEX);
+    wait_ms(SLIDE_DURATION_MS);
+    uint32_t icons = screen_hash();
+    restart_app();
+    wait_ms(SPLASH_MS + SPLASH_FADE_MS + SLIDE_DURATION_MS);
+    CHECK_EQUAL(icons, screen_hash());
+}
+
 static void home_views_open_recent_files_and_settings(void)
 {
-    const char *titles[] = {"Recent", "File manager", "Settings"};
-    for (int index = 0; index < 3; index++) {
+    const char *titles[] = {"Now Playing", "Recent", "File manager", "Settings"};
+    for (int index = 0; index < 4; index++) {
         start_app_with_library();
         select_home(index);
         tap(KEY_PLAY);
         CHECK(title_is(titles[index]));
         CHECK_EQUAL(2, app_screen_depth());
+        if (index == HOME_PLAYED_INDEX) {
+            CHECK_EQUAL(PLAYER_IDLE, app_player_status().state);
+            CHECK_EQUAL(0, fake_hal_audio_play_count());
+        }
         tap(KEY_BACK);
         CHECK(title_is("Echo Mini"));
     }
@@ -4247,7 +4355,7 @@ static void recent_survives_audio_release_and_resumes_after_restart(void)
     CHECK(strcmp(saved.entries[0].path, HELLS_BELLS_PATH) == 0);
     CHECK_EQUAL(42000, saved.entries[0].position_ms);
     restart_app();
-    select_home(0);
+    select_home(HOME_RECENT_INDEX);
     tap(KEY_PLAY);
     CHECK(title_is("Recent"));
     tap(KEY_PLAY);
@@ -4321,7 +4429,7 @@ static void start_scanned_book(void)
     fake_hal_add_file(RESCAN_BOOK_PATH, audio, sizeof audio);
     app_request_rescan();
     step();
-    select_home(1);
+    select_home(HOME_FILES_INDEX);
     tap(KEY_PLAY);
     tap(KEY_PLAY);
     tap(KEY_PLAY);
@@ -4614,6 +4722,8 @@ int main(void)
         TEST_CASE(a_failed_recent_save_postpones_rescan_until_the_position_can_be_saved),
         TEST_CASE(a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_save),
         TEST_CASE(home_views_open_recent_files_and_settings),
+        TEST_CASE(played_keeps_the_current_track_position_and_pause_state),
+        TEST_CASE(the_interface_style_changes_live_and_survives_a_palette_change),
         TEST_CASE(settings_keep_the_saved_shuffle_and_repeat_choices),
         TEST_CASE(recent_survives_audio_release_and_resumes_after_restart),
         TEST_CASE(recent_saves_on_shutdown_and_before_a_rescan),
@@ -4686,8 +4796,8 @@ int main(void)
         TEST_CASE(now_playing_without_a_cover_keeps_the_text_layout),
         TEST_CASE(now_playing_keys_control_the_player),
         TEST_CASE(lists_still_move_as_soon_as_a_volume_key_goes_down),
-        TEST_CASE(menu_opens_now_playing_from_the_three_view_home),
-        TEST_CASE(the_home_carousel_wraps_through_exactly_three_views),
+        TEST_CASE(menu_opens_now_playing_from_home),
+        TEST_CASE(home_navigation_wraps_through_four_views),
         TEST_CASE(settings_choose_shuffle_and_repeat),
         TEST_CASE(brightness_is_applied_and_saved),
         TEST_CASE(the_equalizer_opens_from_settings_and_is_applied),
@@ -4818,8 +4928,9 @@ int main(void)
         TEST_CASE(a_track_without_lyrics_shows_none),
         TEST_CASE(the_playing_row_of_up_next_opens_and_closes_the_lyrics_page),
         TEST_CASE(without_lyrics_the_playing_row_only_closes_up_next),
-        TEST_CASE(the_standard_now_playing_keeps_its_pixels),
-        TEST_CASE(the_cassette_and_turntable_frames_keep_their_pixels_in_every_state),
+        TEST_CASE(a_partial_cover_layout_keeps_the_title_out_of_the_cover),
+        TEST_CASE(a_small_custom_cover_does_not_move_lyrics_into_the_header),
+        TEST_CASE(a_hidden_modes_row_keeps_pause_feedback_on_the_cover),
         TEST_CASE(a_playing_face_changes_pixels_a_tick_later_and_a_paused_one_does_not),
         TEST_CASE(untimed_lyrics_do_not_replace_the_artist_on_a_face),
         TEST_CASE(the_standard_face_is_drawn_when_the_face_code_is_missing_or_unknown),

@@ -87,6 +87,17 @@ class PackTest(unittest.TestCase):
         packs, _ = self.build("STR_ON = Конец 中文 ü\n")
         self.assertIn("中文".encode("utf-8"), packs["de"])
 
+    def test_shared_translations_fit_without_changing_string_lookup(self):
+        text = "Текст" * 600
+        catalogue = [("STR_A", text), ("STR_B", "Other"), ("STR_C", text), ("STR_D", text)]
+        pack = lang_pack.build_pack(catalogue, {})
+        offsets = struct.unpack_from("<4H", pack, lang_pack.HEADER.size)
+        base = lang_pack.HEADER.size + 8
+        for index, (_, expected) in enumerate(catalogue):
+            start = base + offsets[index]
+            self.assertEqual(expected, pack[start:pack.index(0, start)].decode("utf-8"))
+        self.assertLess(len(pack), lang_pack.PACK_LIMIT)
+
     def test_an_oversized_pack_is_an_error(self):
         with self.assertRaises(lang_pack.PackError):
             self.build("STR_ON = " + "x" * lang_pack.PACK_LIMIT + "\n")

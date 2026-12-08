@@ -5,10 +5,10 @@
 
 #include "codec/flac.h"
 #include "core/audio_range.h"
+#include "core/path.h"
 #include "dsp/equalizer.h"
 
 enum {
-    AUDIO_ENGINE_PATH_CAPACITY = 256,
     AUDIO_ENGINE_SEGMENTS = 4,
     AUDIO_ENGINE_VOLUME_MAX = 50,
     AUDIO_ENGINE_MAX_REPEAT = 6
@@ -92,7 +92,7 @@ typedef struct AudioSegment {
     uint32_t base_ms;
     uint32_t rate;
     AudioTrackInfo track;
-    char path[AUDIO_ENGINE_PATH_CAPACITY];
+    char path[PLAYER_PATH_CAPACITY];
     AudioRange range;
 } AudioSegment;
 
@@ -141,7 +141,7 @@ typedef struct AudioEngine {
     uint32_t output_rate;
     bool has_next;
     uint32_t next_token;
-    char next_path[AUDIO_ENGINE_PATH_CAPACITY];
+    char next_path[PLAYER_PATH_CAPACITY];
     AudioRange next_range;
     uint32_t gain;
     Equalizer equalizer;

@@ -3498,7 +3498,7 @@ static void the_landscape_clock_and_battery_show_at_every_minute(void)
         Rect clock = status_bar_clock_area(&DEFAULT_THEME, state);
         hidden += rect_is_empty(clock) ? 1 : 0;
         Rect percent = status_bar_percent_area(&DEFAULT_THEME, "100%", false);
-        hidden += HAL_DISPLAY_WIDTH - DEFAULT_THEME.metrics.header_inset > percent.x ? 1 : 0;
+        hidden += clock.x + clock.width > percent.x - DEFAULT_THEME.metrics.padding / 2 ? 1 : 0;
     }
     CHECK_EQUAL(0, hidden);
 }

@@ -324,6 +324,7 @@ BuilderResult library_builder_add_track(LibraryBuilder *builder, const BuilderTr
                     .track_gain = track->track_gain,
                     .album_gain = track->album_gain,
                     .duration_ms = track->duration_ms,
+                    .modified = track->modified,
                     .range = track->range};
     const char *texts[BUILDER_FIELDS - 1] = {track->title, track->artist, track->album_artist,
                                              track->album, track->genre};
@@ -513,6 +514,22 @@ BuilderResult library_builder_find_file(LibraryBuilder *builder, const char *pat
             return BUILDER_OK;
         }
     }
+}
+
+BuilderResult library_builder_file_modified(LibraryBuilder *builder, uint16_t track,
+                                            uint32_t *modified)
+{
+    BuilderState *state = state_of(builder);
+    if (state == NULL || state->scan == NULL || !state->scan->admitted_ready ||
+        track >= state->scan->admitted_count) {
+        return BUILDER_OUT_OF_MEMORY;
+    }
+    uint8_t row[BUILDER_ROW_SIZE];
+    if (!scan_row(state, track, row)) {
+        return outcome(state);
+    }
+    *modified = builder_get32(row + 68);
+    return BUILDER_OK;
 }
 
 BuilderResult library_builder_replace_file(LibraryBuilder *builder, uint16_t track)

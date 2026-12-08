@@ -1,3 +1,4 @@
+import os
 import struct
 import sys
 import tempfile
@@ -26,6 +27,7 @@ class CueImportTest(unittest.TestCase):
             root = Path(directory)
             (root / 'Album').mkdir()
             write_silent_flac(root / 'Album' / 'image.flac', 10)
+            os.utime(root / 'Album' / 'image.flac', (1767225600, 1767225600))
             (root / 'Album' / 'disc.cue').write_text(
                 'PERFORMER "Band"\nTITLE "Record"\nREM GENRE Rock\nREM DATE 2020\n'
                 'FILE "image.flac" WAVE\n TRACK 01 AUDIO\n TITLE "First"\n'
@@ -35,6 +37,7 @@ class CueImportTest(unittest.TestCase):
             (root / 'Album' / 'list.m3u').write_text('image.flac\n', encoding='utf-8')
             tracks, playlists, failures = library_index.scan(root)
             self.assertEqual([], failures)
+            self.assertEqual([0x5C210000, 0x5C210000], [track.modified for track in tracks])
             model = library_index.build_library(tracks, playlists)
             self.assertEqual([('First', 'Album/image.flac', 0, 375, 'Album/disc.cue'),
                               ('02', 'Album/image.flac', 375, 0, 'Album/disc.cue')],
@@ -42,6 +45,11 @@ class CueImportTest(unittest.TestCase):
                               for t in model.tracks])
             self.assertEqual([('disc', 1, [0, 1]), ('list', 0, [0, 1])],
                              [(p.name, p.flags, p.tracks) for p in model.playlists])
+            for mode in ('title', 'newest'):
+                ordered = library_index.build_library(tracks, playlists, folder_order=mode)
+                self.assertEqual([('disc', ['First', '02']), ('list', ['First', '02'])],
+                                 [(p.name, [ordered.tracks[i].title for i in p.tracks])
+                                  for p in ordered.playlists])
             data = library_index.encode_library(model)
             self.assertEqual((b'EMDB', 4, 10), struct.unpack_from('<4sHH', data))
             offset, count, size, _ = struct.unpack_from('<IIHH', data, 8)

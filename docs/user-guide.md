@@ -6,10 +6,14 @@ This guide covers this fork only. For scope see [firmware](firmware.md). For ins
 
 Home has Played, Recent, File manager, and Settings. The rocker moves the selection. Play opens the entry. Back returns one level. Hold Back to return Home. Music keeps playing across screens.
 
+When enabled, the clock appears on the right, just before the battery indicators.
+
 - Played opens Now Playing for the current track. It does not reload or seek. If no track is loaded, it shows the empty player.
 - Recent lists five folders. Each row shows folder, last file, and saved position. Select a row to resume that file at that position. A missing file stays listed. A position past a shortened file starts at zero.
-- File manager shows card folders and Internal storage. It shows files outside the music index. It does not rename, copy, or delete. Display order follows the file system.
+- File manager shows card folders and Internal storage, including files outside the music index. Folders come first, then files. Names use alphabetical order with numeric parts (`Chapter 2` before `Chapter 10`), not copy order. It does not rename, copy, or delete.
 - Music lives under Settings. It keeps Artists, Album Artists, Albums, Genres, Folders, All Songs, Playlists, Favorites, Audiobooks, and Podcasts. M3U playlists open under Playlists.
+
+File names ignore ASCII letter case. Other characters use Unicode code-point order, without locale-specific collation. Equal numeric names use the full original name as a tie-break. Large directories need another scan when the cached window changes; playback stays serviced.
 
 ## Startup
 
@@ -23,7 +27,7 @@ Select Main menu to open Home instead. The track can remain loaded and paused. O
 - Volume rocker use follows Settings → Buttons → Volume buttons. The default taps change volume and holds skip tracks. Right after a tap, a hold keeps changing volume.
 - Audiobook and podcast folders use 30 s forward and 15 s back jumps with held Vol+ and Vol- on Now Playing.
 - For books of separate files set Shuffle to Off and Repeat to Off. Start from File manager plays that file, then the rest of that folder in order, then it stops. It does not enter nearby folders.
-- Settings → Library → Folder order selects File names (numeric name order) or Disc / Track (tags, then names). Rescan after each change. File manager display stays in file system order.
+- Settings → Library → Folder order selects File names, Disc / Track, Title, or Newest first for folder playback. Title uses the tag title, or the name-derived title when the tag is absent. Newest first uses the file modification date, not the copy date; files without a date come last. Equal titles or dates use file name order. Rescan after each change. File manager always shows natural name order; an opened CUE keeps its track order.
 - Shuffle Songs shuffles the folder queue and starts the picked file first. Shuffle Albums stays in the folder. Start from File manager or Recent replaces Up Next.
 - Each book and episode keeps its own mark in `/.echo/bookmarks.bin`. Recent writes every 15 s, on pause, before USB audio release, at shutdown, and before rescan. Power loss before a save can lose the latest position.
 
@@ -48,7 +52,7 @@ Select Main menu to open Home instead. The track can remain loaded and paused. O
 - Start the scan by hand with Settings → Library → Rescan library. Do this after copies, after USB changes if no scan starts, after Folder order changes, and after firmware update if art or order looks wrong.
 - Settings → Library → Music folders ticks top-level folders in or out. Back saves the choice and rebuilds without unticked folders.
 - The library, covers, settings, Recent, and bookmarks live in `/.echo` on the card. A card is required. Without a card, Home reports no card and settings do not persist. Do not delete `/.echo` unless a rebuild is wanted.
-- Keep full audio paths to 255 UTF-8 bytes or less, including the leading slash and volume prefix. Longer paths can appear in the library but fail during seek or next-track playback. The fingerprint index supports 32 levels and 1024 path bytes. Paths beyond scanner limits stop the scan with an error. Shorten the path and scan again.
+- Keep full audio paths to 259 UTF-8 bytes or less, including the leading slash and volume prefix. The fingerprint index supports 32 levels and 1024 path bytes. Paths beyond scanner limits stop the scan with an error. Shorten the path and scan again.
 
 ## Sound extras
 

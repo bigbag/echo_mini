@@ -41,7 +41,7 @@ Re-check playback, pause, seek, resume, manual scan, USB storage, USB DAC, charg
 - DAC is UAC1 only: 44.1 or 48 kHz, 16 or 24 bit, without EQ. Its audio queue targets 20 ms; total host-to-output latency is not measured. Higher rates do not fit. Screen-off DAC, media keys, and each host need separate device checks.
 - Scan runs in the foreground. Large cards take minutes and block use. Do not connect USB mid-scan.
 - Library file is 4 MB. Very large libraries can fill it. Covers grow to 8,192 albums, and art past that is missing.
-- Device audio caches truncate paths beyond 255 UTF-8 bytes, including the leading slash and volume prefix. A longer path can enter the library but fail during seek or next-track playback. Shorten such paths before use.
+- Full audio paths have a 259-byte UTF-8 limit, excluding the terminator. Count the leading slash and volume prefix. Shorten longer paths before use.
 - macOS `._` files are ignored but take space.
 
 ## Reports

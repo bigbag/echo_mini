@@ -23,9 +23,9 @@ This fork builds on EchoPod for Snowsky (FiiO) Echo Mini 8 GB and 512 MB. It cha
 
 ## Limits
 
-- Keep full audio paths to 255 UTF-8 bytes or less, excluding the terminator. Count the leading slash and volume prefix. Application buffers hold 260 bytes including the terminator, but the device audio engine caches only 256. Longer accepted paths can fail during seek or next-track playback. Long display names clip at a UTF-8 boundary.
+- Full audio paths hold up to 259 UTF-8 bytes, excluding the terminator. Count the leading slash and volume prefix. Application and device audio caches use the same 260-byte buffer size. Long display names clip at a UTF-8 boundary.
 - The fingerprint index supports 32 levels and 1024 path bytes. Deeper or longer paths can fail first.
-- Display order in File manager follows the file system. Folder playback order follows Settings → Library → Folder order.
+- File manager shows folders first, then files, in natural name order (`2` before `10`). Folder playback order follows Settings → Library → Folder order.
 - The settings file is version 11 (52 bytes). Older firmware rejects it and uses defaults.
 - Cover Flow and the Home artwork panel are removed. Related display settings are hidden.
 - Project modules live in `src/`. Platform implementations live in `src/platform/`. Vendor code lives in `lib/`. Build rules live in [development](development.md). Hardware limits live in [device specifications](device-specifications.md) and [known issues](known-issues.md).

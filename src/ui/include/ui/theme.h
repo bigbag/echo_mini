@@ -122,6 +122,7 @@ typedef struct ThemeMetrics {
     int screen_height;
     int header_height;
     int header_inset;
+    int header_clock_inset;
     int row_height;
     int padding;
     int scrollbar_width;

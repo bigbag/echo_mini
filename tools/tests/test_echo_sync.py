@@ -569,12 +569,17 @@ class SyncTest(unittest.TestCase):
             tags = FLAC(path)
             tags["album"] = "Ordered"
             tags["tracknumber"] = str(track_number)
+            tags["title"] = {"1.flac": "Zulu", "2.flac": "Alpha", "10.flac": "Beta"}[name]
             tags.save()
+            modified = {"1.flac": 1767225606, "2.flac": 1767225602, "10.flac": 1767225604}[name]
+            os.utime(path, (modified, modified))
         names = ["1.flac", "2.flac", "10.flac"]
         for version, choice, valid, expected in (
                 (10, None, True, names), (10, 0, True, names),
                 (10, 1, True, names[::-1]), (11, 1, True, names[::-1]),
-                (11, 1, False, names), (11, 2, True, names), (12, 1, True, names)):
+                (11, 1, False, names), (11, 2, True, ["2.flac", "10.flac", "1.flac"]),
+                (11, 3, True, ["1.flac", "10.flac", "2.flac"]),
+                (11, 4, True, names), (12, 1, True, names)):
             with self.subTest(version=version, choice=choice, valid=valid):
                 if choice is not None:
                     data = bytearray(52)
@@ -590,6 +595,13 @@ class SyncTest(unittest.TestCase):
                 ordered = next(item for item in model.folders if item.name == "Ordered")
                 actual = [Path(model.tracks[index].path).name for index in ordered.tracks]
                 self.assertEqual(expected, actual)
+
+    def test_library_uses_native_exfat_time_for_track_metadata(self):
+        path = self.card / "Artist" / "Album" / "01 - Song.flac"
+        os.utime(path, (1767225600, 1767225600))
+        with contextlib.redirect_stdout(io.StringIO()):
+            model, _ = echo_sync.build_library(self.card, volume=EXFAT)
+        self.assertEqual(883612800, model.tracks[0].modified)
 
     def test_no_clock_leaves_the_clock_record_out(self):
         self.prepare_echo()

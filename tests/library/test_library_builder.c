@@ -792,6 +792,34 @@ static void folder_order_can_choose_names_or_tags_for_the_same_book(void)
     }
 }
 
+static void folder_order_uses_title_keys_and_unsigned_dates(void)
+{
+    BuilderTrack tracks[] = {
+        track("Book/10.mp3", "alpha", "A", "A", "Book", "Pop", 2000, 1),
+        track("Book/2.mp3", "Alpha", "A", "A", "Book", "Pop", 2000, 2),
+        track("Book/1.mp3", "Zulu", "A", "A", "Book", "Pop", 2000, 3),
+        track("Book/3.mp3", "Beta", "A", "A", "Book", "Pop", 2000, 4),
+    };
+    tracks[0].modified = UINT32_C(0x80000000);
+    tracks[1].modified = UINT32_C(0x80000000);
+    tracks[2].modified = 0;
+    tracks[3].modified = UINT32_C(0x7fffffff);
+    const char *expected[2][4] = {{"2", "10", "3", "1"}, {"2", "10", "3", "1"}};
+    for (int mode = 0; mode < 2; mode++) {
+        Opened opened;
+        build_tracks_order(tracks, 4, mode == 0 ? FOLDER_ORDER_TITLE : FOLDER_ORDER_NEWEST,
+                           &opened);
+        BrowseQuery root = browse_root_query(BROWSE_FOLDER), book;
+        CHECK(browse_child(root, folder_named(&opened.library, root, "Book"), &book));
+        for (uint32_t index = 0; index < 4; index++) {
+            char label[32];
+            CHECK(browse_label(&opened.library, book, index, label, sizeof label));
+            CHECK_EQUAL(0, strcmp(expected[mode][index], label));
+        }
+        free(opened.built.output.bytes);
+    }
+}
+
 static void a_claimed_file_slot_is_reused_at_the_track_limit(void)
 {
     LibraryBuilder builder;
@@ -880,14 +908,17 @@ static void cue_playlists_and_m3u_images_expand_in_track_order(void)
 {
     LibraryBuilder builder;
     start(&builder);
+    library_builder_folder_order(&builder, FOLDER_ORDER_NEWEST);
     BuilderTrack cue =
         track("Album/image.flac", "Two", "Artist", "Artist", "Album", "Rock", 2000, 2);
     cue.cue_path = "Album/sheet.cue";
     cue.range = (AudioRange){750, 0};
+    cue.modified = 1;
     CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &cue));
     cue.title = "One";
     cue.number = 1;
     cue.range = (AudioRange){0, 750};
+    cue.modified = UINT32_MAX;
     CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &cue));
     cue.path = "Album/second.flac";
     cue.title = "Three";
@@ -1058,6 +1089,7 @@ int main(void)
         TEST_CASE(single_album_folders_keep_their_discs_together),
         TEST_CASE(single_album_folders_follow_track_numbers_before_file_names),
         TEST_CASE(folder_order_can_choose_names_or_tags_for_the_same_book),
+        TEST_CASE(folder_order_uses_title_keys_and_unsigned_dates),
     };
     int result = test_run_all(cases, TEST_CASE_COUNT(cases));
     free(scratch_of_size(1)->bytes);

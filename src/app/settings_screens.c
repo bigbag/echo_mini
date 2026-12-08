@@ -100,8 +100,9 @@ ECHO_RESIDENT static const StringId THEME_OPTIONS[THEME_COUNT] = {
 ECHO_RESIDENT static const StringId STATUS_BAR_OPTIONS[2] = {STR_SETTINGS_STANDARD,
                                                              STR_SETTINGS_LARGE};
 ECHO_RESIDENT static const StringId POWER_ON_OPTIONS[2] = {STR_SETTINGS_PRESS, STR_SETTINGS_HOLD};
-ECHO_RESIDENT static const StringId FOLDER_ORDER_OPTIONS[2] = {STR_SETTINGS_FILE_NAMES,
-                                                               STR_SETTINGS_DISC_TRACK};
+ECHO_RESIDENT static const StringId FOLDER_ORDER_OPTIONS[4] = {
+    STR_SETTINGS_FILE_NAMES, STR_SETTINGS_DISC_TRACK, STR_SETTINGS_TITLE,
+    STR_SETTINGS_NEWEST_FIRST};
 ECHO_RESIDENT static const StringId USB_MODE_OPTIONS[USB_MODE_COUNT] = {STR_SETTINGS_STORAGE,
                                                                         STR_SETTINGS_DAC};
 ECHO_RESIDENT static const StringId USB_MODE_MESSAGES[USB_MODE_COUNT] = {STR_SETTINGS_USB_DRIVES,

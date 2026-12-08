@@ -529,6 +529,22 @@ static void a_version_9_file_keeps_settings_and_defaults_to_file_name_order(void
     CHECK_EQUAL(0, reloaded.options[OPTION_FOLDER_ORDER]);
 }
 
+static void folder_order_modes_survive_save_and_reject_unknown_values(void)
+{
+    Settings settings = settings_defaults();
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    Settings decoded;
+    for (uint8_t mode = 0; mode < 4; mode++) {
+        settings.options[OPTION_FOLDER_ORDER] = mode;
+        settings_encode(&settings, bytes);
+        CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+        CHECK_EQUAL(mode, decoded.options[OPTION_FOLDER_ORDER]);
+    }
+    settings.options[OPTION_FOLDER_ORDER] = 4;
+    settings_encode(&settings, bytes);
+    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+}
+
 static void a_version_8_file_is_saved_again_in_the_current_format(void)
 {
     Settings settings = settings_with_every_option_at_its_top();
@@ -694,6 +710,7 @@ int main(void)
         TEST_CASE(a_file_from_the_internal_storage_switch_still_loads),
         TEST_CASE(a_version_8_file_keeps_every_value_and_gets_the_new_defaults),
         TEST_CASE(a_version_9_file_keeps_settings_and_defaults_to_file_name_order),
+        TEST_CASE(folder_order_modes_survive_save_and_reject_unknown_values),
         TEST_CASE(a_version_8_file_is_saved_again_in_the_current_format),
         TEST_CASE(a_short_or_corrupted_version_8_file_is_rejected),
         TEST_CASE(the_now_playing_face_stays_at_byte_41),

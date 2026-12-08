@@ -49,6 +49,21 @@ static void a_long_title_stays_clear_of_the_header_insets(void)
     CHECK(!ui_test_area_has_color(&canvas, right, TEST_THEME.colors->header_text));
 }
 
+static void a_long_title_leaves_room_for_the_clock_on_the_right(void)
+{
+    Theme theme = TEST_THEME;
+    theme.metrics.header_inset = 3;
+    Rect right = {20, 0, 17, TEST_HEADER_HEIGHT};
+    Canvas canvas = ui_test_canvas();
+    header_draw(&canvas, &theme, "ABABABABABABAB");
+    CHECK(ui_test_area_has_color(&canvas, right, theme.colors->header_text));
+    theme.metrics.header_clock_inset = TEST_SCREEN_WIDTH - right.x;
+    header_draw(&canvas, &theme, "ABABABABABABAB");
+    CHECK(!ui_test_area_has_color(&canvas, right, theme.colors->header_text));
+    Rect left = {3, 0, 17, TEST_HEADER_HEIGHT};
+    CHECK(ui_test_area_has_color(&canvas, left, theme.colors->header_text));
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -57,6 +72,7 @@ int main(void)
         TEST_CASE(a_divider_separates_the_header_from_the_content),
         TEST_CASE(the_title_starts_after_the_status_inset),
         TEST_CASE(a_long_title_stays_clear_of_the_header_insets),
+        TEST_CASE(a_long_title_leaves_room_for_the_clock_on_the_right),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

@@ -6,6 +6,7 @@ import sys
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 import cue_sheet
@@ -75,6 +76,7 @@ class TrackInfo:
     start_cd_frame: int = 0
     end_cd_frame: int = 0
     cue_path: str = ""
+    modified: int = 0
 
 
 @dataclass
@@ -366,6 +368,15 @@ def music_path(prefix, relative):
     return prefix if text == "." else f"{prefix}/{text}"
 
 
+def dos_stamp(local_seconds):
+    moment = datetime(1970, 1, 1) + timedelta(seconds=local_seconds)
+    if not 1980 <= moment.year <= 2107:
+        return 0
+    date = (moment.year - 1980) << 9 | moment.month << 5 | moment.day
+    clock = moment.hour << 11 | moment.minute << 5 | moment.second // 2
+    return date << 16 | clock
+
+
 def qoa_duration(path):
     with open(path, "rb") as handle:
         data = handle.read(16)
@@ -378,17 +389,22 @@ def qoa_duration(path):
     return samples / rate
 
 
-def read_track(root, path, prefix=""):
+def read_track(root, path, prefix="", stat=None, time_offset=0, exfat=False):
+    stat = path.stat() if stat is None else stat
+    seconds = stat.st_mtime_ns // 1_000_000_000
+    modified = seconds // 2 & MAX_U32 if exfat else dos_stamp(seconds + time_offset)
+    relative = nfc(music_path(prefix, path.relative_to(root)))
     if path.suffix.casefold() == ".qoa":
-        return track_from_tags(nfc(music_path(prefix, path.relative_to(root))), {},
-                               qoa_duration(path))
-    from mutagen import File
-    from tag_skim import open_skimming
-    with open_skimming(path) as handle:
-        audio = File(handle)
-    duration = audio.info.length if audio is not None else 0.0
-    relative = music_path(prefix, path.relative_to(root))
-    return track_from_tags(nfc(relative), normalized_tags(audio), duration, chapter_count(audio))
+        track = track_from_tags(relative, {}, qoa_duration(path))
+    else:
+        from mutagen import File
+        from tag_skim import open_skimming
+        with open_skimming(path) as handle:
+            audio = File(handle)
+        duration = audio.info.length if audio is not None else 0.0
+        track = track_from_tags(relative, normalized_tags(audio), duration, chapter_count(audio))
+    track.modified = modified
+    return track
 
 
 def parse_m3u(text):
@@ -554,11 +570,17 @@ def add_folder(folders, node, name, parent, tracks, folder_order):
                                             position, tracks, folder_order))
     same_album = len({album_key(tracks[index]) for index in node["tracks"]}) <= 1
     tags = folder_order == "tags" or (folder_order == "auto" and same_album)
-    folder.tracks = sorted(
-        node["tracks"],
-        key=lambda index: (tracks[index].disc if tags else 0,
-                           tracks[index].number if tags else 0,
-                           natural_sort_key(PurePosixPath(tracks[index].path).name)))
+
+    def folder_key(index):
+        track = tracks[index]
+        filename = natural_sort_key(PurePosixPath(track.path).name)
+        if folder_order == "title":
+            return sort_key(track.title), filename
+        if folder_order == "newest":
+            return -track.modified, filename
+        return track.disc if tags else 0, track.number if tags else 0, filename
+
+    folder.tracks = sorted(node["tracks"], key=folder_key)
     return position
 
 
@@ -897,7 +919,7 @@ def import_cue(base, path, prefix, sources, owned):
     return result, set(paths), RawPlaylist(nfc(path.stem), "", [], cue_path)
 
 
-def scan(root, internal=None, excluded=frozenset()):
+def scan(root, internal=None, excluded=frozenset(), time_offsets=(0, 0), exfat=(False, False)):
     roots = MusicRoots(root, internal, excluded)
     tracks, failures = [], []
     audio_files = roots.files(AUDIO_SUFFIXES)
@@ -905,7 +927,9 @@ def scan(root, internal=None, excluded=frozenset()):
                  for base, path, prefix in audio_files}
     for base, path, prefix in audio_files:
         try:
-            tracks.append(read_track(base, path, prefix))
+            name = nfc(music_path(prefix, path.relative_to(base)))
+            tracks.append(read_track(base, path, prefix, snapshots[name][1],
+                                     time_offsets[bool(prefix)], exfat[bool(prefix)]))
         except Exception as error:
             name = nfc(music_path(prefix, path.relative_to(base)))
             failures.append(f"{name}: {error}")
@@ -933,7 +957,8 @@ def scan(root, internal=None, excluded=frozenset()):
 
 def parse_arguments():
     parser = argparse.ArgumentParser(description="Index a music folder into an Echo Mini library")
-    parser.add_argument("--folder-order", choices=("names", "tags", "auto"), default="names",
+    parser.add_argument("--folder-order", choices=("names", "tags", "title", "newest", "auto"),
+                        default="names",
                         help="folder playback order; names uses natural numeric sorting")
     parser.add_argument("--music", type=Path, required=True, help="music root (read only)")
     parser.add_argument("--internal", type=Path,

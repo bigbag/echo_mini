@@ -17,7 +17,7 @@ enum {
     BUILDER_ALBUM = 3,
     BUILDER_GENRE = 4,
     BUILDER_FILE = 5,
-    BUILDER_ROW_SIZE = 68,
+    BUILDER_ROW_SIZE = 72,
     BUILDER_ROW_SPOKEN_BIT = 1,
     BUILDER_ROW_GUESSED_BIT = 2,
     BUILDER_ROW_SUPPRESSED_BIT = 8,
@@ -93,6 +93,7 @@ typedef struct TrackRow {
     int8_t track_gain;
     int8_t album_gain;
     uint32_t duration_ms;
+    uint32_t modified;
     AudioRange range;
     uint32_t cue_path;
     uint16_t cue_length;

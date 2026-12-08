@@ -11,7 +11,7 @@ enum {
     ALBUM_FINAL = 20,
     GROUP_TUPLE = 10,
     GROUP_ENTRY = 8,
-    LINK_TUPLE = 12,
+    LINK_TUPLE = 16,
     FOLDER_FINAL = 16,
     TITLE_TUPLE = 8,
     KIND_CHILD = 0,
@@ -810,12 +810,17 @@ static int by_folder_link(const uint8_t *left, const uint8_t *right, const void 
             return order;
         }
     }
+    uint32_t a = builder_get32(left + 12);
+    uint32_t b = builder_get32(right + 12);
+    if (a != b) {
+        return a < b ? -1 : 1;
+    }
     int key = compare_u16(left, right, 8);
     return key != 0 ? key : compare_u16(left, right, 10);
 }
 
 static bool put_link_tuple(Tail *tail, uint32_t folder, uint32_t kind, uint32_t disc,
-                           uint32_t number, uint32_t key, uint32_t value)
+                           uint32_t number, uint32_t key, uint32_t value, uint32_t order)
 {
     uint8_t tuple[LINK_TUPLE];
     builder_put16(tuple, LINK_TUPLE);
@@ -826,12 +831,18 @@ static bool put_link_tuple(Tail *tail, uint32_t folder, uint32_t kind, uint32_t 
     tuple[7] = 0;
     builder_put16(tuple + 8, key);
     builder_put16(tuple + 10, value);
+    builder_put32(tuple + 12, order);
     return out_put(&tail->out, tuple, sizeof tuple);
 }
 
 static bool emit_folder_links(BuilderState *state, Prepared *prepared, const uint16_t *final_tracks,
                               const FolderPhase *phase, const uint8_t *mixed_albums, Region *input)
 {
+    if (state->folder_order == FOLDER_ORDER_TITLE) {
+        for (uint32_t slot = 0; slot < prepared->heap.count; slot++) {
+            prepared->heap.tags[slot] = UINT32_MAX;
+        }
+    }
     uint8_t *buffer = arena_take(&state->arena, STREAM_BUFFER);
     uint16_t *files =
         builder_load_column(state, prepared->columns[BUILDER_FILE], state->track_count);
@@ -843,7 +854,8 @@ static bool emit_folder_links(BuilderState *state, Prepared *prepared, const uin
         FolderRow row;
         uint32_t child = phase->new_index[node];
         if (!builder_read_folder(&prepared->folders, state, node, &row) ||
-            !put_link_tuple(&tail, phase->new_index[row.parent], KIND_CHILD, 0, 0, child, child)) {
+            !put_link_tuple(&tail, phase->new_index[row.parent], KIND_CHILD, 0, 0, child, child,
+                            0)) {
             return false;
         }
     }
@@ -858,8 +870,19 @@ static bool emit_folder_links(BuilderState *state, Prepared *prepared, const uin
                          1u;
         bool tags = state->folder_order == FOLDER_ORDER_TAGS ||
                     (state->folder_order == FOLDER_ORDER_AUTO && mixed == 0);
+        uint32_t order = 0;
+        if (state->folder_order == FOLDER_ORDER_TITLE) {
+            uint8_t rank[2];
+            if (!cache_read(&prepared->heap, prepared->columns[BUILDER_TITLE].offset + track * 2,
+                            rank, sizeof rank)) {
+                return false;
+            }
+            order = builder_get16(rank);
+        } else if (state->folder_order == FOLDER_ORDER_NEWEST) {
+            order = UINT32_MAX - row.modified;
+        }
         if (!put_link_tuple(&tail, phase->new_index[row.folder], KIND_TRACK, tags ? row.disc : 0,
-                            tags ? row.number : 0, files[track], position)) {
+                            tags ? row.number : 0, files[track], position, order)) {
             return false;
         }
     }

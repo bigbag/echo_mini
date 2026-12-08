@@ -112,7 +112,7 @@ static uint32_t ring_words;
 static bool stopped_waiting;
 static uint32_t stopped_since_ms;
 static bool tone_active;
-static char last_path[AUDIO_ENGINE_PATH_CAPACITY];
+static char last_path[PLAYER_PATH_CAPACITY];
 static uint8_t volume_level;
 static uint8_t stream_hardware_value;
 static void (*stream_service)(void);
@@ -135,7 +135,7 @@ static bool queued_light;
 static TrackProbe queued_probe;
 static uint32_t queued_token;
 static AudioRange queued_range;
-static char queued_path[AUDIO_ENGINE_PATH_CAPACITY];
+static char queued_path[PLAYER_PATH_CAPACITY];
 static uint32_t rest_position_ms;
 static uint32_t paused_since_ms;
 static uint32_t lead_frames;
@@ -350,7 +350,7 @@ static AudioSource chosen_source(void)
 static void remember(char *copy, const char *path)
 {
     uint32_t index = 0;
-    while (path[index] != '\0' && index + 1 < AUDIO_ENGINE_PATH_CAPACITY) {
+    while (path[index] != '\0' && index + 1 < PLAYER_PATH_CAPACITY) {
         copy[index] = path[index];
         index++;
     }

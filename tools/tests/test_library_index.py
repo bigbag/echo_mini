@@ -1,5 +1,6 @@
 import contextlib
 import io
+import os
 import struct
 import sys
 import unicodedata
@@ -317,6 +318,27 @@ class BuildLibraryTest(unittest.TestCase):
         self.assertEqual(["Beta", "Gamma", "Alpha"],
                          [library.tracks[index].title for index in album.tracks])
 
+    def test_new_folder_orders_are_encoded_in_folder_links(self):
+        tracks = [
+            library_index.track_from_tags("Mix/10.flac", {"title": ["The Alpha"]}, 1),
+            library_index.track_from_tags("Mix/2.flac", {"title": ["Álpha"]}, 1),
+            library_index.track_from_tags("Mix/01 - Beta.flac", {}, 1),
+            library_index.track_from_tags("Mix/unknown.flac", {"title": ["Zulu"]}, 1),
+        ]
+        for track, modified in zip(tracks, (0xFFFFFFFF, 0x80000000, 0xFFFFFFFF, 0)):
+            track.modified = modified
+        for mode, expected in (
+                ("title", ["2.flac", "10.flac", "01 - Beta.flac", "unknown.flac"]),
+                ("newest", ["01 - Beta.flac", "10.flac", "2.flac", "unknown.flac"])):
+            with self.subTest(mode=mode):
+                model = library_index.build_library(tracks, folder_order=mode)
+                data = library_index.encode_library(model)
+                folder_offset = SECTION_ENTRY.unpack_from(data, 8 + 5 * SECTION_ENTRY.size)[0]
+                link_offset = SECTION_ENTRY.unpack_from(data, 8 + 8 * SECTION_ENTRY.size)[0]
+                record = FOLDER_RECORD.unpack_from(data, folder_offset + FOLDER_RECORD.size)
+                links = struct.unpack_from(f"<{record[4]}H", data, link_offset + 2 * record[3])
+                self.assertEqual(expected, [Path(model.tracks[index].path).name for index in links])
+                self.assertEqual(4, struct.unpack_from("<H", data, 4)[0])
 
 def numbered_track(path, title, album, disc, number):
     return library_index.TrackInfo(path=path, title=title, artist="Artist", album_artist="Artist",
@@ -577,10 +599,25 @@ class ReadTrackTest(unittest.TestCase):
             audio["title"] = "Tagged Title"
             audio["artist"] = "Tagged Artist"
             audio.save()
+            os.utime(path, (1767225600, 1767225600))
             track = library_index.read_track(root, path)
         self.assertEqual("Artist/Album/01 - Song.flac", track.path)
         self.assertEqual(("Tagged Title", "Tagged Artist"), (track.title, track.artist))
         self.assertEqual(3000, track.duration_ms)
+        self.assertEqual(0x5C210000, track.modified)
+
+    def test_scan_uses_each_volumes_native_timestamp(self):
+        with tempfile.TemporaryDirectory() as card_dir, tempfile.TemporaryDirectory() as internal_dir:
+            card, internal = Path(card_dir), Path(internal_dir)
+            for root in (card, internal):
+                path = root / "song.flac"
+                write_silent_flac(path, 1)
+                os.utime(path, (1767225600, 1767225600))
+            tracks, _, failures = library_index.scan(card, internal, time_offsets=(3600, 0),
+                                                      exfat=(False, True))
+            self.assertEqual([], failures)
+            self.assertEqual({"song.flac": 0x5C210800, ":internal/song.flac": 883612800},
+                             {track.path: track.modified for track in tracks})
 
     def test_a_qoa_file_without_a_valid_header_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -598,11 +635,13 @@ class ReadTrackTest(unittest.TestCase):
             frame_header = (2 << 56) | (44100 << 32) | (5120 << 16) | 4136
             path.write_bytes(b"qoaf" + struct.pack(">I", 44100) +
                              struct.pack(">Q", frame_header) + bytes(4128))
+            os.utime(path, (1767225600, 1767225600))
             track = library_index.read_track(root, path)
         self.assertEqual("Artist/Album/01 - Song.QOA", track.path)
         self.assertEqual("Song", track.title)
         self.assertEqual(("Unknown Artist", "Album"), (track.artist, track.album))
         self.assertEqual(1000, track.duration_ms)
+        self.assertEqual(0x5C210000, track.modified)
 
 
 class UnicodeFormTest(unittest.TestCase):

@@ -174,15 +174,10 @@ Rect status_bar_clock_area(const Theme *theme, StatusBarState state)
     Rect last = state.play_modes ? status_bar_repeat_area(theme) : bluetooth;
     int gap = percent_gap(theme);
     int left = last.x + last.width + gap;
-    int right = right_items_left(theme, state) - gap;
+    int right = right_items_left(theme, state) - (state.battery_known ? gap : 0);
     int width = state.clock != NULL ? clock_room(status_font(theme), state.clock) : 0;
-    bool centered = theme->metrics.status_height > 0;
-    int x = centered ? (theme->metrics.screen_width - width) / 2 : left;
-    int limit = centered ? right : theme->metrics.header_inset;
-    if (centered && x + width > limit) {
-        x = left;
-    }
-    if (width == 0 || x < left || x + width > limit) {
+    int x = right - width;
+    if (width == 0 || x < left) {
         return (Rect){0, 0, 0, 0};
     }
     return (Rect){x, bluetooth.y, width, bluetooth.height};
@@ -257,9 +252,11 @@ static void draw_battery(Canvas *canvas, const Theme *theme, StatusBarState stat
 
 void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state)
 {
-    if (state.clock != NULL && theme->metrics.status_height > 0 &&
-        rect_is_empty(status_bar_clock_area(theme, state))) {
+    Rect clock = status_bar_clock_area(theme, state);
+    if (state.clock != NULL && theme->metrics.status_height > 0 && rect_is_empty(clock) &&
+        !state.hide_percent) {
         state.hide_percent = true;
+        clock = status_bar_clock_area(theme, state);
     }
     Rect icon = status_bar_playback_area(theme);
     Color color = theme->colors->header_text;
@@ -281,7 +278,6 @@ void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state)
         icon_draw_repeat(canvas, status_bar_repeat_icon_area(theme, state), color,
                          state.repeat == STATUS_REPEAT_ONE);
     }
-    Rect clock = status_bar_clock_area(theme, state);
     if (!rect_is_empty(clock)) {
         TextStyle style = {.font = status_font(theme), .color = color};
         label_draw(canvas, style,

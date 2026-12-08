@@ -831,6 +831,14 @@ static void render_frame(void)
 {
     uint32_t started_us = hal_clock_microseconds();
     app.status_bar = current_status_bar();
+    ThemeMetrics &metrics = app.theme.metrics;
+    metrics.header_clock_inset = 0;
+    if (metrics.status_height == 0 && app.status_bar.clock != nullptr) {
+        Rect clock = status_bar_clock_area(&app.theme, app.status_bar);
+        if (!rect_is_empty(clock)) {
+            metrics.header_clock_inset = metrics.screen_width - clock.x + metrics.padding / 2;
+        }
+    }
     bool screen_paints = top_screen()->paints_every_pixel && !fade_running() && !slide_running();
     marquee_frame_start();
     echo::RenderSample sample = app.renderer.render(*current_theme(), {draw_frame, &app},
@@ -1135,8 +1143,8 @@ static void run_rescan(void)
     }
     app_show_notice(i18n_text(STR_RESCAN_TITLE), i18n_text(STR_RESCAN_STARTING));
     RescanProgress progress = {show_rescan_progress, show_cover_progress};
-    FolderOrder order = app.settings.settings.options[OPTION_FOLDER_ORDER] == 0 ? FOLDER_ORDER_NAMES
-                                                                                : FOLDER_ORDER_TAGS;
+    FolderOrder order = static_cast<FolderOrder>(
+        FOLDER_ORDER_NAMES + app.settings.settings.options[OPTION_FOLDER_ORDER]);
     RescanOutcome outcome = library_rescan_run(progress, order);
     uint32_t fingerprint = 0;
     if (outcome.result == SCAN_OK) {

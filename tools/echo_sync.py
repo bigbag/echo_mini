@@ -42,8 +42,6 @@ SYSTEM_FOLDER = b"system volume information"
 INTERNAL_NAME = library_index.INTERNAL_FOLDER.encode("ascii")
 INTERNAL_LABEL = "ECHO MINI"
 UNIX_EPOCH = datetime(1970, 1, 1)
-DOS_FIRST_YEAR = 1980
-DOS_LAST_YEAR = 2107
 NANOSECONDS = 1_000_000_000
 FAT_NAMES = {"fat", "fat12", "fat16", "fat32", "vfat", "msdos"}
 EXFAT_NAMES = {"exfat"}
@@ -180,13 +178,7 @@ def music_fingerprint(list_folder, root_location, excluded=frozenset()):
     return Fingerprint(complete, state.first, state.second, state.entries)
 
 
-def dos_stamp(local_seconds):
-    moment = UNIX_EPOCH + timedelta(seconds=local_seconds)
-    if not DOS_FIRST_YEAR <= moment.year <= DOS_LAST_YEAR:
-        return 0
-    date = (moment.year - DOS_FIRST_YEAR) << 9 | moment.month << 5 | moment.day
-    clock = moment.hour << 11 | moment.minute << 5 | moment.second // 2
-    return date << 16 | clock
+dos_stamp = library_index.dos_stamp
 
 
 def current_offset():
@@ -602,12 +594,17 @@ def saved_folder_order(card):
     if (len(data) != 52 or data[:4] != b"EMST" or data[4] not in (10, 11) or data[5] != 0 or
             struct.unpack_from("<I", data, 48)[0] != cover_export.fnv1a(data[:48])):
         return "names"
-    return "tags" if data[44] == 1 else "names"
+    orders = ("names", "tags", "title", "newest")
+    return orders[data[44]] if data[44] < len(orders) else "names"
 
 
-def build_library(card, internal=None, excluded=frozenset()):
+def build_library(card, internal=None, excluded=frozenset(), volume=None):
     step("Reading the music...")
-    tracks, playlists, failures = library_index.scan(card, internal_root(internal), excluded)
+    offsets = (0 if volume is None or volume.exfat else volume.fixed_offset,
+               0 if internal is None or internal.volume.exfat else internal.volume.fixed_offset)
+    exfat = (volume is not None and volume.exfat, internal is not None and internal.volume.exfat)
+    tracks, playlists, failures = library_index.scan(card, internal_root(internal), excluded, offsets,
+                                                      exfat)
     model = library_index.build_library(tracks, playlists, saved_folder_order(card))
     try:
         data = library_index.encode_library(model)
@@ -717,7 +714,7 @@ def sync(card, volume, options, internal=None, internal_missing=False, excluded=
         print(f"{before.entries:,} files and folders" if before.complete else "incomplete")
     model, library_data, covers_data = None, None, None
     if options.library:
-        model, library_data = build_library(card, internal, excluded)
+        model, library_data = build_library(card, internal, excluded, volume)
     if options.covers:
         sources = album_sources(card, model, library_path, internal, excluded)
         covers_data = build_covers(card, sources, volume, options, internal)

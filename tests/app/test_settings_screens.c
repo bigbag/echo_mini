@@ -368,6 +368,26 @@ static void hidden_rows_leave_the_other_display_rows_in_place(void)
     CHECK(shown_display_row_is(2, "Brightness"));
 }
 
+static void folder_order_choices_can_be_selected_and_saved(void)
+{
+    SettingsStore store;
+    start_with_theme(&store, THEME_DARK);
+    open_group(SETTINGS_LIBRARY);
+    screens.rows[5].select(screens.rows[5].context);
+    static const char *const labels[] = {"File names", "Disc / Track", "Title", "Newest first"};
+    CHECK_EQUAL(4, screens.choice.model.count(&screens.choice));
+    for (int mode = 0; mode < 4; mode++) {
+        CHECK(strcmp(labels[mode], screens.choice.model.label(&screens.choice, mode)) == 0);
+        screens.choice.config.choose(screens.choice.config.context, mode);
+        CHECK_EQUAL(mode, screens.choice.config.current(screens.choice.config.context));
+        uint8_t bytes[SETTINGS_FILE_SIZE];
+        Settings decoded;
+        settings_encode(&store.settings, bytes);
+        CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+        CHECK_EQUAL(mode, decoded.options[OPTION_FOLDER_ORDER]);
+    }
+}
+
 int main(void)
 {
     const TestCase cases[] = {
@@ -387,6 +407,7 @@ int main(void)
         TEST_CASE(the_highlight_row_shows_only_on_gradient_themes),
         TEST_CASE(the_accent_choice_lists_the_accents_the_theme_offers),
         TEST_CASE(hidden_rows_leave_the_other_display_rows_in_place),
+        TEST_CASE(folder_order_choices_can_be_selected_and_saved),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

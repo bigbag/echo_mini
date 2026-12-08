@@ -16,6 +16,7 @@ typedef struct BuilderTrack {
     uint8_t disc;
     uint8_t number;
     uint32_t duration_ms;
+    uint32_t modified;
     bool album_artist_guessed;
     uint8_t chapters;
     int8_t track_gain;
@@ -52,7 +53,9 @@ typedef struct LibraryBuilder {
 typedef enum FolderOrder {
     FOLDER_ORDER_AUTO,
     FOLDER_ORDER_NAMES,
-    FOLDER_ORDER_TAGS
+    FOLDER_ORDER_TAGS,
+    FOLDER_ORDER_TITLE,
+    FOLDER_ORDER_NEWEST
 } FolderOrder;
 
 #ifdef __cplusplus
@@ -65,6 +68,8 @@ void library_builder_folder_order(LibraryBuilder *builder, FolderOrder order);
 BuilderResult library_builder_add_track(LibraryBuilder *builder, const BuilderTrack *track);
 BuilderResult library_builder_find_file(LibraryBuilder *builder, const char *root_relative_path,
                                         uint16_t *track);
+BuilderResult library_builder_file_modified(LibraryBuilder *builder, uint16_t track,
+                                            uint32_t *modified);
 BuilderResult library_builder_replace_file(LibraryBuilder *builder, uint16_t track);
 BuilderResult library_builder_prepare(LibraryBuilder *builder);
 BuilderResult library_builder_begin_playlist(LibraryBuilder *builder, const char *name,

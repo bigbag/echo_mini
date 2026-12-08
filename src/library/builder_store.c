@@ -300,6 +300,7 @@ void builder_row_encode(const TrackRow *row, uint8_t *bytes)
     builder_put32(bytes + 60, row->cue_path);
     builder_put16(bytes + 64, row->cue_length);
     builder_put16(bytes + 66, 0);
+    builder_put32(bytes + 68, row->modified);
 }
 
 void builder_row_decode(const uint8_t *bytes, TrackRow *row)
@@ -323,6 +324,7 @@ void builder_row_decode(const uint8_t *bytes, TrackRow *row)
     row->range.end_cd_frame = builder_get32(bytes + 56);
     row->cue_path = builder_get32(bytes + 60);
     row->cue_length = builder_get16(bytes + 64);
+    row->modified = builder_get32(bytes + 68);
 }
 
 void builder_folder_encode(const FolderRow *row, uint8_t *bytes)

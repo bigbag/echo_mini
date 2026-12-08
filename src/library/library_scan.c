@@ -71,7 +71,7 @@ static uint32_t text_length(const char *text)
 
 static const char *entry_name(const ScanState *state, uint32_t offset)
 {
-    return (const char *)state->listing + offset + 1;
+    return (const char *)state->listing + offset + 5;
 }
 
 static bool entry_is_directory(const ScanState *state, uint32_t offset)
@@ -129,15 +129,19 @@ static void sort_names(const ScanState *state, uint32_t *items, uint32_t *scratc
 static bool store_entry(ScanState *state, const ScanEntry *entry)
 {
     uint32_t length = text_length(entry->name);
-    if (length + 2 > state->playlist_floor - state->listing_used) {
+    if (length + 6 > state->playlist_floor - state->listing_used) {
         return false;
     }
     uint8_t *record = state->listing + state->listing_used;
     record[0] = entry->directory ? 1 : 0;
+    record[1] = (uint8_t)entry->modified;
+    record[2] = (uint8_t)(entry->modified >> 8);
+    record[3] = (uint8_t)(entry->modified >> 16);
+    record[4] = (uint8_t)(entry->modified >> 24);
     for (uint32_t index = 0; index <= length; index++) {
-        record[1 + index] = (uint8_t)entry->name[index];
+        record[5 + index] = (uint8_t)entry->name[index];
     }
-    state->listing_used += length + 2;
+    state->listing_used += length + 6;
     return true;
 }
 
@@ -153,7 +157,7 @@ static uint32_t *sorted_offsets(ScanState *state, uint32_t start, uint32_t count
     uint32_t cursor = start;
     for (uint32_t index = 0; index < count; index++) {
         offsets[index] = cursor;
-        cursor += 2 + text_length(entry_name(state, cursor));
+        cursor += 6 + text_length(entry_name(state, cursor));
     }
     sort_names(state, offsets, offsets + count, count);
     return offsets;
@@ -211,7 +215,7 @@ typedef struct Batch {
 
 static bool batch_fits(const ScanState *state, const Batch *batch, uint32_t length)
 {
-    uint64_t need = (uint64_t)align4(state->listing_used + length + 2) +
+    uint64_t need = (uint64_t)align4(state->listing_used + length + 6) +
                     (uint64_t)(batch->count + 1) * ENTRY_OVERHEAD;
     return need <= batch->end;
 }
@@ -227,7 +231,7 @@ static void keep_smaller_half(ScanState *state, Batch *batch)
     }
     uint32_t write = batch->start;
     for (uint32_t read = batch->start; read < state->listing_used;) {
-        uint32_t size = 2 + text_length(entry_name(state, read));
+        uint32_t size = 6 + text_length(entry_name(state, read));
         if (compare_texts(entry_name(state, read), state->cutoff) < 0) {
             for (uint32_t index = 0; index < size; index++) {
                 state->listing[write + index] = state->listing[read + index];
@@ -365,7 +369,8 @@ static ScanResult builder_result(BuilderResult result)
     return SCAN_WRITE_FAILED;
 }
 
-static ScanResult add_file(ScanState *state, const ScanJob *job, ScanStats *stats)
+static ScanResult add_file(ScanState *state, const ScanJob *job, ScanStats *stats,
+                           uint32_t modified)
 {
     if (state->path_length >= PLAYER_PATH_CAPACITY) {
         return SCAN_PATH_TOO_LONG;
@@ -382,6 +387,7 @@ static ScanResult add_file(ScanState *state, const ScanJob *job, ScanStats *stat
     ScanResult result = SCAN_OK;
     if (read) {
         track_fields_from_tags(state->path + 1, &state->tags, &state->fields);
+        state->fields.track.modified = modified;
         result = builder_result(library_builder_add_track(&state->builder, &state->fields.track));
         stats->tracks += result == SCAN_OK;
     } else {
@@ -465,7 +471,10 @@ static ScanResult visit_entry(ScanState *state, const ScanJob *job, ScanStats *s
         return SCAN_PATH_TOO_LONG;
     }
     if (!directory) {
-        ScanResult result = add_file(state, job, stats);
+        const uint8_t *entry = state->listing + offset;
+        uint32_t modified = (uint32_t)entry[1] | (uint32_t)entry[2] << 8 |
+                            (uint32_t)entry[3] << 16 | (uint32_t)entry[4] << 24;
+        ScanResult result = add_file(state, job, stats, modified);
         truncate_path(state, state->levels[state->depth - 1].path_length);
         return result;
     }
@@ -675,7 +684,8 @@ static uint32_t cue_tags_checksum(uint32_t hash, const TrackTags *tags)
 
 static ScanResult cue_pass(ScanState *state, const ScanJob *job, const uint8_t *record,
                            bool importing, uint32_t *checksum, uint32_t *tag_checksum,
-                           uint16_t *rows, uint32_t *row_count, bool *accepted, ScanStats *stats)
+                           uint16_t *rows, uint32_t *row_count, uint32_t *dates, bool *accepted,
+                           ScanStats *stats)
 {
     const char *sheet = (const char *)record + 4;
     ByteSource source;
@@ -696,6 +706,7 @@ static ScanResult cue_pass(ScanState *state, const ScanJob *job, const uint8_t *
     bool started[99] = {false};
     uint32_t current_file = 0;
     uint32_t seen_count = 0;
+    uint32_t cue_index = 0;
     for (;;) {
         uint32_t reopened_size;
         if (!job->files.open_file(job->files.context, sheet, &source, &reopened_size)) {
@@ -750,12 +761,18 @@ static ScanResult cue_pass(ScanState *state, const ScanJob *job, const uint8_t *
             }
             started[current_file] = true;
             starts[current_file] = cue->start;
+            BuilderResult dated = library_builder_file_modified(&state->builder, rows[current_file],
+                                                                &dates[cue_index]);
+            if (dated != BUILDER_OK) {
+                return builder_result(dated);
+            }
         }
         if ((uint64_t)cue->start * 1000 >= (uint64_t)state->tags.duration_ms * 75) {
             return cue_failure(importing, accepted);
         }
         if (importing) {
             track_fields_from_tags(state->cue_file + 1, &state->tags, &state->fields);
+            state->fields.track.modified = dates[cue_index];
             BuilderTrack *track = &state->fields.track;
             state->fields.title[0] = (char)('0' + cue->number / 10);
             state->fields.title[1] = (char)('0' + cue->number % 10);
@@ -795,6 +812,7 @@ static ScanResult cue_pass(ScanState *state, const ScanJob *job, const uint8_t *
             }
             stats->tracks++;
         }
+        cue_index++;
     }
     if (importing && tag_hash != *tag_checksum) {
         return cue_failure(true, accepted);
@@ -829,10 +847,11 @@ static ScanResult read_cues(ScanState *state, const ScanJob *job, ScanStats *sta
         }
         uint32_t checksum = 0, tag_checksum = 0;
         uint16_t rows[99];
+        uint32_t dates[99];
         uint32_t row_count = 0;
         bool accepted;
         ScanResult result = cue_pass(state, job, record, false, &checksum, &tag_checksum, rows,
-                                     &row_count, &accepted, stats);
+                                     &row_count, dates, &accepted, stats);
         if (result != SCAN_OK) {
             return result;
         }
@@ -847,7 +866,7 @@ static ScanResult read_cues(ScanState *state, const ScanJob *job, ScanStats *sta
             stats->tracks--;
         }
         result = cue_pass(state, job, record, true, &checksum, &tag_checksum, rows, &row_count,
-                          &accepted, stats);
+                          dates, &accepted, stats);
         if (result != SCAN_OK) {
             return result;
         }

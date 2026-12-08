@@ -5,6 +5,7 @@
 #include "check.h"
 #include "hal/storage.h"
 #include "library/library.h"
+#include "library/library_browse.h"
 #include "library/library_scan.h"
 #include "library/music_folders.h"
 #include "library_compare.h"
@@ -47,6 +48,7 @@ static bool next_entry(void *context, ScanEntry *entry)
     } while (files->entry.directory &&
              music_folders_skips(host_skip, files->folder, files->entry.name));
     entry->directory = files->entry.directory;
+    entry->modified = files->entry.modified;
     memcpy(entry->name, files->entry.name, sizeof entry->name);
     return true;
 }
@@ -296,6 +298,7 @@ enum {
 typedef struct TreeEntry {
     char name[TREE_PATH];
     bool directory;
+    uint32_t modified;
 } TreeEntry;
 
 typedef struct Tree {
@@ -312,6 +315,7 @@ typedef struct Tree {
     uint32_t active_size;
     uint32_t audio_opens;
     uint32_t fail_audio_at;
+    FolderOrder order;
 } Tree;
 
 static Tree tree;
@@ -348,6 +352,9 @@ static bool tree_open_dir(void *context, const char *path)
             TreeEntry *entry = &tree.listing[tree.listed++];
             snprintf(entry->name, TREE_PATH, "%.*s", (int)length, rest);
             entry->directory = slash != NULL;
+            entry->modified = strcmp(entry->name, "image.mp3") == 0   ? UINT32_C(0x80000000)
+                              : strcmp(entry->name, "other.mp3") == 0 ? 1
+                                                                      : 0;
         }
     }
     return tree.listed > 0;
@@ -361,6 +368,7 @@ static bool tree_next_entry(void *context, ScanEntry *entry)
     }
     const TreeEntry *next = &tree.listing[tree.listed - 1 - tree.cursor++];
     entry->directory = next->directory;
+    entry->modified = next->modified;
     snprintf(entry->name, sizeof entry->name, "%s", next->name);
     return true;
 }
@@ -407,6 +415,7 @@ static void start_tree(void)
     tree.cue = NULL;
     tree.audio_opens = 0;
     tree.fail_audio_at = 0;
+    tree.order = FOLDER_ORDER_AUTO;
     memset(tree.blob, 0, sizeof tree.blob);
     for (uint32_t frame = 0; frame < FRAMES; frame++) {
         uint8_t *header = tree.blob + frame * FRAME_BYTES;
@@ -432,6 +441,7 @@ static ScanResult scan_tree_at(uint32_t listing_skip, uint32_t listing_size, Out
         .listing_size = listing_size,
         .scratch = SCRATCH,
         .sink = {write_output, output},
+        .folder_order = tree.order,
     };
     return library_scan(&job, stats);
 }
@@ -619,6 +629,83 @@ static void paths_must_fit_playback_on_both_volumes(void)
     }
 }
 
+static void title_scan_uses_the_filename_when_tags_have_no_title(void)
+{
+    static Output output;
+    ScanStats stats;
+    Library library;
+    start_tree();
+    tree_add("/01 - Zebra.mp3");
+    tree_add("/02 - Alpha.mp3");
+    tree.order = FOLDER_ORDER_TITLE;
+    CHECK_EQUAL(SCAN_OK, scan_tree(16 * 1024, &output, &stats));
+    CHECK_EQUAL(LIBRARY_OK,
+                library_open(&library, (ByteSource){output_read, &output}, output.length));
+    BrowseItem item;
+    LibraryTrack track;
+    char path[64];
+    CHECK(browse_item(&library, browse_root_query(BROWSE_FOLDER), 0, &item));
+    CHECK(library_read_track(&library, item.index, &track));
+    CHECK(library_read_string(&library, track.path, path, sizeof path));
+    CHECK_EQUAL(0, strcmp("02 - Alpha.mp3", path));
+}
+
+static void newest_scan_preserves_dates_in_batched_listings(void)
+{
+    static Output output;
+    ScanStats stats;
+    Library library;
+    start_tree();
+    char path[64];
+    for (uint32_t index = 0; index < 1000; index++) {
+        snprintf(path, sizeof path, "/song %04u long filename.mp3", index);
+        tree_add(path);
+    }
+    tree_add("/image.mp3");
+    tree_add("/other.mp3");
+    tree.order = FOLDER_ORDER_NEWEST;
+    CHECK_EQUAL(SCAN_OK, scan_tree(16 * 1024, &output, &stats));
+    CHECK(tree.opens > 1);
+    CHECK_EQUAL(LIBRARY_OK,
+                library_open(&library, (ByteSource){output_read, &output}, output.length));
+    BrowseQuery root = browse_root_query(BROWSE_FOLDER);
+    for (uint32_t index = 0; index < 2; index++) {
+        BrowseItem item;
+        LibraryTrack track;
+        CHECK(browse_item(&library, root, index, &item));
+        CHECK(library_read_track(&library, item.index, &track));
+        CHECK(library_read_string(&library, track.path, path, sizeof path));
+        CHECK_EQUAL(0, strcmp(index == 0 ? "image.mp3" : "other.mp3", path));
+    }
+}
+
+static void newest_scan_keeps_the_source_date_for_cue_tracks(void)
+{
+    static Output output;
+    ScanStats stats;
+    Library library;
+    start_tree();
+    tree_add("/image.mp3");
+    tree_add("/other.mp3");
+    tree_add("/album.cue");
+    tree.cue = "FILE \"image.mp3\" MP3\nTRACK 01 AUDIO\nTITLE \"First\"\n"
+               "INDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Second\"\nINDEX 01 00:00:01\n";
+    tree.order = FOLDER_ORDER_NEWEST;
+    CHECK_EQUAL(SCAN_OK, scan_tree(16 * 1024, &output, &stats));
+    CHECK_EQUAL(LIBRARY_OK,
+                library_open(&library, (ByteSource){output_read, &output}, output.length));
+    BrowseQuery root = browse_root_query(BROWSE_FOLDER);
+    for (uint32_t index = 0; index < 3; index++) {
+        BrowseItem item;
+        LibraryTrack track;
+        char path[64];
+        CHECK(browse_item(&library, root, index, &item));
+        CHECK(library_read_track(&library, item.index, &track));
+        CHECK(library_read_string(&library, track.path, path, sizeof path));
+        CHECK_EQUAL(0, strcmp(index < 2 ? "image.mp3" : "other.mp3", path));
+    }
+}
+
 static void a_valid_cue_replaces_the_image_and_an_invalid_one_does_not(void)
 {
     static Output output;
@@ -739,6 +826,9 @@ int main(void)
         TEST_CASE(a_big_folder_nested_in_big_folders_is_read_in_batches),
         TEST_CASE(batches_build_the_same_library_as_one_whole_read),
         TEST_CASE(a_listing_at_an_odd_address_builds_the_same_library),
+        TEST_CASE(title_scan_uses_the_filename_when_tags_have_no_title),
+        TEST_CASE(newest_scan_keeps_the_source_date_for_cue_tracks),
+        TEST_CASE(newest_scan_preserves_dates_in_batched_listings),
         TEST_CASE(a_valid_cue_replaces_the_image_and_an_invalid_one_does_not),
         TEST_CASE(overlapping_sheets_do_not_duplicate_tracks),
         TEST_CASE(unadmitted_and_cross_volume_references_keep_the_original),

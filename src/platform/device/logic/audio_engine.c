@@ -21,7 +21,7 @@ static const uint32_t SUPPORTED_RATES[] = {44100, 48000, 88200, 96000, 176400, 1
 static void copy_path(char *destination, const char *source)
 {
     size_t index = 0;
-    while (source[index] != '\0' && index + 1 < AUDIO_ENGINE_PATH_CAPACITY) {
+    while (source[index] != '\0' && index + 1 < PLAYER_PATH_CAPACITY) {
         destination[index] = source[index];
         index++;
     }

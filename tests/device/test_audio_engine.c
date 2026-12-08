@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/path.h"
 #include "device/audio_engine.h"
 #include "device/flac_source.h"
 
@@ -24,6 +25,7 @@ static uint32_t ring[RING_WORDS];
 static AudioEngine engine;
 static Fixture opened;
 static unsigned file_opens;
+static const char *fixture_alias;
 
 static Fixture load(const char *name, const char *extension)
 {
@@ -60,7 +62,9 @@ static bool open_file(void *context, const char *path, FlacInput *input)
     (void)context;
     file_opens++;
     free(opened.bytes);
-    opened = load(path, "flac");
+    const char *name =
+        fixture_alias != NULL && strcmp(path, fixture_alias) == 0 ? "lpc_16_44k_stereo" : path;
+    opened = load(name, "flac");
     *input = (FlacInput){.read = read_fixture, .context = &opened, .size = opened.size};
     return opened.size > 0;
 }
@@ -72,6 +76,7 @@ static void close_file(void *context)
 
 static void start_engine(void)
 {
+    fixture_alias = NULL;
     flac_use_block_buffer(&decoder, &block);
     flac_source_init(&source,
                      (FlacFileOpener){.open = open_file, .close = close_file, .context = NULL},
@@ -516,6 +521,56 @@ static void closing_the_source_keeps_the_pause_and_the_position(void)
     CHECK_EQUAL(AUDIO_ENGINE_PAUSED, audio_engine_status(&engine).state);
     pump_until_full(0);
     CHECK(ring_holds("lpc_16_44k_stereo", 2205, 0, 1000, 16));
+}
+
+static void full_length_paths_keep_reopened_audio_playable(void)
+{
+    static const size_t lengths[] = {255, 256, 259};
+    static const char *const prefixes[] = {"/Music/", "/:internal/Music/"};
+    static const char *const suffixes[] = {".flac", "\xc3\xa9.flac"};
+    for (size_t size = 0; size < sizeof lengths / sizeof lengths[0]; size++) {
+        for (size_t volume = 0; volume < sizeof prefixes / sizeof prefixes[0]; volume++) {
+            for (size_t text = 0; text < sizeof suffixes / sizeof suffixes[0]; text++) {
+                char path[PLAYER_PATH_CAPACITY];
+                size_t length = lengths[size];
+                size_t suffix_length = strlen(suffixes[text]);
+                memset(path, 'x', length);
+                memcpy(path, prefixes[volume], strlen(prefixes[volume]));
+                memcpy(path + length - suffix_length, suffixes[text], suffix_length + 1);
+
+                start_engine();
+                fixture_alias = path;
+                CHECK(audio_engine_play(&engine, path, 0, 5, ((AudioRange){0})));
+                CHECK(audio_engine_seek(&engine, 50));
+                pump_until_full(0);
+                CHECK(ring_holds("lpc_16_44k_stereo", 2205, 0, 1000, 16));
+                CHECK_EQUAL(50u, audio_engine_status(&engine).position_ms);
+                audio_engine_pause(&engine);
+                audio_engine_close_source(&engine);
+                CHECK(audio_engine_seek(&engine, 100));
+                CHECK_EQUAL(AUDIO_ENGINE_PAUSED, audio_engine_status(&engine).state);
+                audio_engine_resume(&engine);
+                pump_until_full(0);
+                CHECK_EQUAL(AUDIO_ENGINE_PLAYING, audio_engine_status(&engine).state);
+                CHECK(ring_holds("lpc_16_44k_stereo", 4410, 0, 1000, 16));
+                audio_engine_shutdown(&engine);
+
+                start_engine();
+                fixture_alias = path;
+                CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
+                CHECK(audio_engine_queue_next(&engine, path, 4, ((AudioRange){0})));
+                pump_until_full(0);
+                CHECK(ring_holds("lpc_16_44k_stereo", 0, 3001, 4000, 16));
+                audio_engine_pump(&engine, 3001 + 441);
+                CHECK_EQUAL(4u, audio_engine_status(&engine).token);
+                CHECK(audio_engine_seek(&engine, 20));
+                pump_until_full(0);
+                CHECK(ring_holds("lpc_16_44k_stereo", 882, 0, 1000, 16));
+                audio_engine_shutdown(&engine);
+                fixture_alias = NULL;
+            }
+        }
+    }
 }
 
 static void volume_scales_the_samples(void)
@@ -989,6 +1044,7 @@ int main(void)
         TEST_CASE(a_next_track_waiting_for_its_rate_cannot_be_replaced),
         TEST_CASE(the_position_keeps_counting_past_two_to_the_31st_frames),
         TEST_CASE(closing_the_source_keeps_the_pause_and_the_position),
+        TEST_CASE(full_length_paths_keep_reopened_audio_playable),
         TEST_CASE(volume_scales_the_samples),
         TEST_CASE(mono_plays_on_both_channels),
         TEST_CASE(low_rates_play_at_a_rate_they_divide),

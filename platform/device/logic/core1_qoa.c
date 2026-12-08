@@ -45,5 +45,5 @@ static Core1DecodeResult decode_qoa(void *context, Core1Block *block)
 Core1Decoder core1_qoa_decoder(Core1Qoa *qoa, QoaDecoder *decoder)
 {
     *qoa = (Core1Qoa){.decoder = decoder};
-    return (Core1Decoder){start_qoa, decode_qoa, qoa};
+    return (Core1Decoder){start_qoa, decode_qoa, qoa, NULL};
 }

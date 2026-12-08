@@ -7,8 +7,16 @@ if(ECHO_BUILD_DEVICE)
     target_include_directories(echo_qoa SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/libmad_libc)
 endif()
 
+set_source_files_properties(
+    ${PROJECT_SOURCE_DIR}/third_party/ape/ape.c
+    ${PROJECT_SOURCE_DIR}/third_party/ape/ape_filters.c
+    PROPERTIES COMPILE_OPTIONS -O2)
+
 set(ECHO_CODEC_SOURCES
     alac.c
+    ape_file.c
+    ${PROJECT_SOURCE_DIR}/third_party/ape/ape.c
+    ${PROJECT_SOURCE_DIR}/third_party/ape/ape_filters.c
     flac.c
     flac_bits.c
     mp4.c

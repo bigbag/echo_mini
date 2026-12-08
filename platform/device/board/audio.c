@@ -65,6 +65,7 @@ typedef enum SourceKind {
     SOURCE_OPUS,
     SOURCE_QOA,
     SOURCE_VORBIS,
+    SOURCE_APE,
     SOURCE_UNKNOWN
 } SourceKind;
 
@@ -133,6 +134,7 @@ static bool deferred;
 static bool queued_light;
 static TrackProbe queued_probe;
 static uint32_t queued_token;
+static AudioRange queued_range;
 static char queued_path[AUDIO_ENGINE_PATH_CAPACITY];
 static uint32_t rest_position_ms;
 static uint32_t paused_since_ms;
@@ -260,6 +262,9 @@ static TrackProbe probe_header(const uint8_t *magic, bool read)
         return (TrackProbe){SOURCE_FLAC, (uint32_t)rate[0] << 12 | (uint32_t)rate[1] << 4 |
                                              (uint32_t)rate[2] >> 4};
     }
+    if (tag_is(magic, "MAC ")) {
+        return (TrackProbe){SOURCE_APE, 0};
+    }
     if (tag_is(magic, "qoaf")) {
         return (TrackProbe){SOURCE_QOA, (uint32_t)magic[9] << 16 | (uint32_t)magic[10] << 8 |
                                             (uint32_t)magic[11]};
@@ -312,6 +317,9 @@ static Core1Program program_for(SourceKind kind)
     if (kind == SOURCE_VORBIS) {
         return CORE1_PROGRAM_VORBIS;
     }
+    if (kind == SOURCE_APE) {
+        return CORE1_PROGRAM_APE;
+    }
     return kind == SOURCE_AAC ? CORE1_PROGRAM_AAC : CORE1_PROGRAM_FLAC;
 }
 
@@ -331,6 +339,9 @@ static AudioSource chosen_source(void)
     }
     if (source_kind == SOURCE_QOA) {
         return core1_source_qoa_interface(&core1_source);
+    }
+    if (source_kind == SOURCE_APE) {
+        return core1_source_ape_interface(&core1_source);
     }
     return using_core1 ? core1_source_interface(&core1_source)
                        : flac_source_interface(&software_source);
@@ -417,6 +428,8 @@ static void ensure_engine(void)
     core1_source_init(&core1_source, core1_region(), files, &decoding.flac.decoder,
                       FILL_BUDGET_BYTES);
     core1_source_set_wake(&core1_source, signal_core1);
+    core1_source_set_read_at(&core1_source, (Core1InputControl *)(uintptr_t)CORE1_INPUT_CONTROL,
+                             board_core1_quiesce);
     wav_source_init(&wav_source, files, &decoding.wav);
     AudioSource source = {open_chosen, next_chosen, release_chosen, close_chosen, NULL};
     audio_engine_init(
@@ -559,7 +572,7 @@ static bool start_output(bool audible)
     uint32_t started_ms = hal_clock_milliseconds();
     uint32_t prefill = rate / PREFILL_DIVISOR + lead;
     prefill = prefill < RING_FRAMES * 3 / 4 ? prefill : RING_FRAMES * 3 / 4;
-    while (audio_engine_buffered(&engine, 0) < prefill &&
+    while (audio_engine_buffered(&engine, 0) < prefill && !engine.ended &&
            hal_clock_milliseconds() - started_ms < PREFILL_TIMEOUT_MS) {
         pump(0);
     }
@@ -646,11 +659,11 @@ static void follow_queue(void)
     }
     bool restart = stream_service == NULL && (clock_for(queued_light) != hal_system_clock_mhz() ||
                                               core1_restart_for(queued_probe));
-    audio_engine_queue_next(&engine, restart ? NULL : queued_path, queued_token);
+    audio_engine_queue_next(&engine, restart ? NULL : queued_path, queued_token, queued_range);
     deferred = restart;
 }
 
-bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
+bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token, AudioRange range)
 {
     ensure_engine();
     resting = false;
@@ -658,7 +671,7 @@ bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
     stop_tone();
     stop_transfer();
     choose_clock(path);
-    if (!audio_engine_play(&engine, path, start_ms, token)) {
+    if (!audio_engine_play(&engine, path, start_ms, token, range)) {
         return false;
     }
     if (!start_output(true)) {
@@ -668,10 +681,10 @@ bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
     return true;
 }
 
-bool hal_audio_queue_next(const char *path, uint32_t token)
+bool hal_audio_queue_next(const char *path, uint32_t token, AudioRange range)
 {
     ensure_engine();
-    if (!audio_engine_queue_next(&engine, path, token)) {
+    if (!audio_engine_queue_next(&engine, path, token, range)) {
         return false;
     }
     deferred = false;
@@ -683,6 +696,7 @@ bool hal_audio_queue_next(const char *path, uint32_t token)
     queued_light = board_saving(HAL_SAVING_SLOW_CLOCK) && light_probe(queued_probe);
     queued_token = token;
     remember(queued_path, path);
+    queued_range = range;
     follow_queue();
     return true;
 }
@@ -704,7 +718,7 @@ static void start_deferred(void)
         return;
     }
     deferred = false;
-    hal_audio_play(queued_path, 0, queued_token);
+    hal_audio_play(queued_path, 0, queued_token, queued_range);
 }
 
 void hal_audio_pause(void)
@@ -900,6 +914,8 @@ static HalAudioCodec codec_of(AudioCodec codec)
         return HAL_AUDIO_CODEC_QOA;
     case AUDIO_CODEC_VORBIS:
         return HAL_AUDIO_CODEC_VORBIS;
+    case AUDIO_CODEC_APE:
+        return HAL_AUDIO_CODEC_APE;
     case AUDIO_CODEC_FLAC:
         break;
     }

@@ -9,7 +9,7 @@ enum {
     SECTION_COUNT_FIELD = 6,
     SECTION_TABLE = 8,
     SECTION_ENTRY_SIZE = 12,
-    TRACK_SIZE = 24,
+    TRACK_SIZE = 36,
     ALBUM_SIZE = 16,
     GROUP_SIZE = 12,
     FOLDER_SIZE = 16,
@@ -157,6 +157,8 @@ bool library_read_track(const Library *library, uint32_t index, LibraryTrack *tr
         .number = record[21],
         .chapters = record[22],
         .replay_gain = (int8_t)record[23],
+        .range = {u32_at(record, 24), u32_at(record, 28)},
+        .cue_path = u32_at(record, 32),
     };
     return true;
 }
@@ -190,6 +192,7 @@ bool library_read_group(const Library *library, LibrarySection section, uint32_t
         .name = u32_at(record, 0),
         .first_link = u32_at(record, 4),
         .link_count = u16_at(record, 8),
+        .flags = u16_at(record, 10),
     };
     return true;
 }

@@ -499,10 +499,51 @@ static void a_paused_face_asks_for_no_frame(void)
     CHECK_EQUAL(0u, frame_wait_after_drawing_the_face());
 }
 
+static void cue_bookmarks_keep_absolute_disk_time_and_relative_resume(void)
+{
+    SpokenLibrary cue;
+    Library *original = library;
+    library = spoken_cue_library_open(&cue);
+    start();
+    uint32_t first = 0;
+    BrowseQuery source = folder_of("Audiobooks/Cue Book/album.wav", &first);
+    CHECK(player_play_list(&player, source, first + 1, SEED));
+    uint16_t second_track = player_status(&player).track;
+    follow(0);
+    fake_hal_audio_set_position(MIDWAY_MS);
+    player_toggle_pause(&player);
+    follow(1000);
+    uint32_t size = 0;
+    const uint8_t *bytes = fake_hal_file_bytes(SPOKEN_STORE_PATH, &size);
+    Bookmarks saved;
+    Bookmark bookmark;
+    CHECK(bytes != NULL && bookmarks_decode(bytes, size, &saved));
+    CHECK(bookmarks_find(&saved, spoken_bookmark_key("Audiobooks/Cue Book/album.wav"), &bookmark));
+    CHECK_EQUAL(723000, bookmark.position_ms);
+    CHECK(spoken_store_track(&store, second_track, &bookmark));
+    CHECK_EQUAL(MIDWAY_MS, bookmark.position_ms);
+    CHECK_EQUAL(1, spoken_store_resume_chapter(&store, source.subject));
+    CHECK(player_play_list(&player, source, first, SEED));
+    CHECK_EQUAL(0, fake_hal_audio_play_start());
+    CHECK(player_play_list(&player, source, first + 1, SEED));
+    CHECK_EQUAL(MIDWAY_MS, fake_hal_audio_play_start());
+    fake_hal_audio_set_position(5000);
+    follow(6000);
+    fake_hal_audio_finish_track();
+    player_update(&player, 7000);
+    follow(7000);
+    CHECK(spoken_store_track(&store, second_track, &bookmark));
+    CHECK(!bookmark_finished(bookmark));
+    CHECK_EQUAL(5000, bookmark.position_ms);
+    spoken_library_close(&cue);
+    library = original;
+}
+
 int main(void)
 {
     library = spoken_library_open(&spoken);
     static const TestCase cases[] = {
+        TEST_CASE(cue_bookmarks_keep_absolute_disk_time_and_relative_resume),
         TEST_CASE(books_play_in_order_even_with_shuffle_on),
         TEST_CASE(holding_volume_jumps_within_a_chapter),
         TEST_CASE(jumping_past_the_end_starts_the_next_chapter),

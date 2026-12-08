@@ -8,8 +8,10 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
+import cue_sheet
+
 MAGIC = b"EMDB"
-VERSION = 3
+VERSION = 4
 HEADER_SIZE = 128
 SECTION_ALIGNMENT = 4
 NONE = 0xFFFF
@@ -36,7 +38,7 @@ FNV_PRIME = 16777619
 
 HEADER_PREFIX = struct.Struct("<4sHH")
 SECTION_ENTRY = struct.Struct("<IIHH")
-TRACK_RECORD = struct.Struct("<IIHHHHIBBH")
+TRACK_RECORD = struct.Struct("<IIHHHHIBBHIII")
 ALBUM_RECORD = struct.Struct("<IHHHHHH")
 GROUP_RECORD = struct.Struct("<IIHH")
 FOLDER_RECORD = struct.Struct("<IHHIHH")
@@ -70,6 +72,9 @@ class TrackInfo:
     chapters: int = 0
     track_gain: int = 0
     album_gain: "int | None" = None
+    start_cd_frame: int = 0
+    end_cd_frame: int = 0
+    cue_path: str = ""
 
 
 @dataclass
@@ -102,6 +107,7 @@ class RawPlaylist:
     name: str
     folder: str
     entries: list
+    cue_path: str = ""
 
 
 @dataclass
@@ -109,6 +115,7 @@ class Playlist:
     name: str
     tracks: list = field(default_factory=list)
     unresolved: int = 0
+    flags: int = 0
 
 
 @dataclass
@@ -436,16 +443,31 @@ class PathIndex:
 
 
 def resolve_playlists(raw_playlists, tracks):
-    paths = PathIndex([track.path for track in tracks])
+    by_path = {}
+    by_cue = {}
+    for index, track in enumerate(tracks):
+        by_path.setdefault(track.path.casefold(), []).append(index)
+        if track.cue_path:
+            by_cue.setdefault(track.cue_path, []).append(index)
+    unique_indices = [indices[0] for indices in by_path.values()]
+    paths = PathIndex([tracks[index].path for index in unique_indices])
     playlists = []
     for raw in raw_playlists:
-        playlist = Playlist(raw.name)
-        for entry in raw.entries:
-            index = paths.resolve(entry, raw.folder)
-            if index is None:
-                playlist.unresolved += 1
-            else:
-                playlist.tracks.append(index)
+        playlist = Playlist(raw.name, flags=int(bool(raw.cue_path)))
+        if raw.cue_path:
+            playlist.tracks = sorted(by_cue.get(raw.cue_path, []),
+                                     key=lambda index: tracks[index].number)
+        else:
+            for entry in raw.entries:
+                index = paths.resolve(entry, raw.folder)
+                if index is not None:
+                    index = unique_indices[index]
+                if index is None:
+                    playlist.unresolved += 1
+                else:
+                    indices = by_path[tracks[index].path.casefold()]
+                    playlist.tracks.extend(sorted(indices, key=lambda item: tracks[item].number)
+                                           if tracks[index].cue_path else indices)
         playlists.append(playlist)
     return sorted(playlists, key=lambda playlist: (sort_key(playlist.name), playlist.name))
 
@@ -647,7 +669,9 @@ def encode_tracks(model, strings):
                                   model.track_albums[position], model.track_artists[position],
                                   model.track_genres[position], model.track_folders[position],
                                   track.duration_ms, track.disc, track.number,
-                                  track.chapters | (track.track_gain & 0xFF) << 8)
+                                  track.chapters | (track.track_gain & 0xFF) << 8,
+                                  track.start_cd_frame, track.end_cd_frame,
+                                  strings.add(track.cue_path))
     return data
 
 
@@ -681,7 +705,8 @@ def encode_folders(folders, strings, links):
 def encode_playlists(playlists, strings, links):
     data = bytearray()
     for playlist in playlists:
-        data += GROUP_RECORD.pack(strings.add(playlist.name), len(links), len(playlist.tracks), 0)
+        data += GROUP_RECORD.pack(strings.add(playlist.name), len(links), len(playlist.tracks),
+                                  playlist.flags)
         links.extend(playlist.tracks)
     return data
 
@@ -817,16 +842,92 @@ class MusicRoots:
         return [(root, path, prefix) for _, root, path, prefix in found]
 
 
+def cue_reference(sheet_path, reference, prefix):
+    reference = reference.replace("\\", "/")
+    if (reference.startswith("/") or ":" in reference or not reference or
+            len(reference.encode("utf-8")) > 255):
+        raise ValueError("invalid reference")
+    base = sheet_path.split("/")[:-1]
+    floor = 1 if prefix else 0
+    for part in reference.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if len(base) <= floor:
+                raise ValueError("reference escapes volume")
+            base.pop()
+        else:
+            base.append(part)
+    if not prefix and base and base[0].casefold() == INTERNAL_FOLDER:
+        raise ValueError("reference crosses volume")
+    return nfc("/".join(base))
+
+
+def import_cue(base, path, prefix, sources, owned):
+    cue_path = nfc(music_path(prefix, path.relative_to(base)))
+    if len(cue_path.encode("utf-8")) + 2 > PLAYER_PATH_CAPACITY:
+        raise ValueError("cue path too long")
+    album, entries = cue_sheet.parse(path.read_bytes())
+    paths = [cue_reference(cue_path, entry["file"], prefix) for entry in entries]
+    if any(name not in sources or name in owned for name in paths):
+        raise ValueError("missing or owned source")
+    last_start = {}
+    result = []
+    for entry, name in zip(entries, paths):
+        source = sources[name]
+        start, end = entry["01"], entry["end"]
+        if start <= last_start.get(name, -1) or start * 1000 >= source.duration_ms * 75:
+            raise ValueError("invalid source range")
+        last_start[name] = start
+        artist = tag_text(entry.get("PERFORMER") or album.get("PERFORMER") or source.artist)
+        album_artist = tag_text(album.get("PERFORMER") or source.album_artist)
+        genre = tag_text(entry.get("GENRE") or album.get("GENRE") or source.genre)
+        year = parse_year(entry.get("DATE") or album.get("DATE") or "") or source.year
+        disc = min(parse_number(entry.get("DISCNUMBER") or album.get("DISCNUMBER") or "")
+                   or source.disc, MAX_U8)
+        duration = ((end - start) * 1000 // 75 if end else
+                    max(0, source.duration_ms - start * 1000 // 75))
+        result.append(replace(source, title=tag_text(entry.get("TITLE") or f'{entry["number"]:02d}'),
+                              artist=artist, album_artist=album_artist,
+                              album=tag_text(album.get("TITLE") or source.album), genre=genre, year=year,
+                              disc=disc, number=entry["number"], duration_ms=duration,
+                              album_artist_guessed=source.album_artist_guessed and not album.get("PERFORMER"),
+                              chapters=0, start_cd_frame=start,
+                              end_cd_frame=end, cue_path=cue_path))
+    return result, set(paths), RawPlaylist(nfc(path.stem), "", [], cue_path)
+
+
 def scan(root, internal=None, excluded=frozenset()):
     roots = MusicRoots(root, internal, excluded)
     tracks, failures = [], []
-    for base, path, prefix in roots.files(AUDIO_SUFFIXES):
+    audio_files = roots.files(AUDIO_SUFFIXES)
+    snapshots = {nfc(music_path(prefix, path.relative_to(base))): (path, path.stat())
+                 for base, path, prefix in audio_files}
+    for base, path, prefix in audio_files:
         try:
             tracks.append(read_track(base, path, prefix))
         except Exception as error:
-            failures.append(f"{music_path(prefix, path.relative_to(base))}: {error}")
+            name = nfc(music_path(prefix, path.relative_to(base)))
+            failures.append(f"{name}: {error}")
+    sources = {track.path: track for track in tracks}
+    owned, cue_tracks, cue_playlists, sheets = set(), [], [], []
+    for base, path, prefix in roots.files({".cue"}):
+        before = path.stat()
+        try:
+            imported, claimed, playlist = import_cue(base, path, prefix, sources, owned)
+        except (ValueError, UnicodeError):
+            continue
+        owned.update(claimed)
+        cue_tracks.extend(imported)
+        cue_playlists.append(playlist)
+        sheets.append((path, before))
+    for path, before in sheets + [snapshots[name] for name in owned]:
+        after = path.stat()
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise OSError(f"file changed during CUE import: {path}")
+    tracks = [track for track in tracks if track.path not in owned] + cue_tracks
     playlists = [read_playlist(base, path, prefix)
-                 for base, path, prefix in roots.files(PLAYLIST_SUFFIXES)]
+                 for base, path, prefix in roots.files(PLAYLIST_SUFFIXES)] + cue_playlists
     return tracks, playlists, failures
 
 

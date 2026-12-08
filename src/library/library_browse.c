@@ -2,6 +2,8 @@
 
 #include "core/format.h"
 #include "core/i18n.h"
+#include "core/path.h"
+#include "core/resident.h"
 #include "core/string_builder.h"
 #include "core/utf8.h"
 #include "core/volume_path.h"
@@ -157,6 +159,31 @@ BrowseQuery browse_folder_tracks(BrowseQuery folder)
     folder.kind = BROWSE_FOLDER_TRACKS;
     folder.artist = LIBRARY_NONE;
     return folder;
+}
+
+ECHO_RESIDENT_CODE bool browse_cue_query(const Library *library, const char *relative_path,
+                                         BrowseQuery *query)
+{
+    uint32_t count = library_count(library, LIBRARY_PLAYLISTS);
+    for (uint32_t index = 0; index < count; index++) {
+        LibraryGroup group;
+        LibraryTrack track;
+        uint16_t first;
+        char path[PLAYER_PATH_CAPACITY];
+        if (library_read_group(library, LIBRARY_PLAYLISTS, index, &group) &&
+            (group.flags & LIBRARY_GROUP_CUE) != 0 && group.link_count > 0 &&
+            library_read_index(library, LIBRARY_LINKS, group.first_link, &first) &&
+            library_read_track(library, first, &track) && track.cue_path != 0 &&
+            library_read_string(library, track.cue_path, path, sizeof path) &&
+            path_equal(path, relative_path)) {
+            *query = (BrowseQuery){.kind = BROWSE_PLAYLIST_TRACKS,
+                                   .group = LIBRARY_PLAYLISTS,
+                                   .subject = (uint16_t)index,
+                                   .artist = LIBRARY_NONE};
+            return true;
+        }
+    }
+    return false;
 }
 
 static uint32_t folder_item_count(const Library *library, uint32_t subject)
@@ -430,7 +457,8 @@ static bool album_text(const Library *library, BrowseItem item, BrowseText text)
 static bool track_label(const Library *library, BrowseQuery query, LibraryTrack track,
                         BrowseText text)
 {
-    if (query.kind != BROWSE_FOLDER && query.kind != BROWSE_FOLDER_TRACKS) {
+    if (track.cue_path != 0 ||
+        (query.kind != BROWSE_FOLDER && query.kind != BROWSE_FOLDER_TRACKS)) {
         return library_read_string(library, track.title, text.label, text.label_capacity);
     }
     char path[PATH_CAPACITY];

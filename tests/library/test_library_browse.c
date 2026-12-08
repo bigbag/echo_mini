@@ -289,9 +289,36 @@ static void play_all_lists_every_track_of_an_artist_or_genre(void)
     CHECK(title_is(library, browse_group_tracks(bjork), "Björk"));
 }
 
+static void cue_paths_resolve_only_their_flagged_playlist(void)
+{
+    Library *library = fixture_cue_library_open(&fixture);
+    BrowseQuery query;
+    CHECK(browse_cue_query(library, "CUE/album.cue", &query));
+    CHECK_EQUAL(BROWSE_PLAYLIST_TRACKS, query.kind);
+    CHECK_EQUAL(3, browse_count(library, query));
+    CHECK(title_is(library, query, "album"));
+    const char *titles[] = {"First", "Second", "Last"};
+    for (uint32_t index = 0; index < 3; index++) {
+        BrowseItem item = item_at(library, query, index);
+        CHECK(label_is(library, query, item, titles[index]));
+        LibraryTrack track;
+        CHECK(library_read_track(library, item.index, &track));
+        BrowseQuery folder = {.kind = BROWSE_FOLDER, .subject = track.folder};
+        CHECK(label_is(library, folder, item, titles[index]));
+    }
+    CHECK(!browse_cue_query(library, "elsewhere/album.cue", &query));
+    CHECK(!browse_cue_query(library, "CUE/album.wav", &query));
+    LibrarySectionInfo playlists = library->sections[LIBRARY_PLAYLISTS];
+    uint8_t *flags = fixture.bytes + playlists.offset + query.subject * playlists.record_size + 10;
+    flags[0] = 0;
+    flags[1] = 0;
+    CHECK(!browse_cue_query(library, "CUE/album.cue", &query));
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(cue_paths_resolve_only_their_flagged_playlist),
         TEST_CASE(play_all_lists_every_track_of_an_artist_or_genre),
         TEST_CASE(top_level_views_count_their_tables),
         TEST_CASE(top_level_items_point_at_their_records),

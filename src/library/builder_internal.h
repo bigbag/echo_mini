@@ -17,9 +17,10 @@ enum {
     BUILDER_ALBUM = 3,
     BUILDER_GENRE = 4,
     BUILDER_FILE = 5,
-    BUILDER_ROW_SIZE = 52,
+    BUILDER_ROW_SIZE = 68,
     BUILDER_ROW_SPOKEN_BIT = 1,
     BUILDER_ROW_GUESSED_BIT = 2,
+    BUILDER_ROW_SUPPRESSED_BIT = 8,
     BUILDER_ROW_ALBUM_GAIN_BIT = 4,
     BUILDER_FOLDER_SIZE = 8,
     BUILDER_MAX_DEPTH = 64,
@@ -92,6 +93,9 @@ typedef struct TrackRow {
     int8_t track_gain;
     int8_t album_gain;
     uint32_t duration_ms;
+    AudioRange range;
+    uint32_t cue_path;
+    uint16_t cue_length;
 } TrackRow;
 
 typedef struct FolderRow {
@@ -123,6 +127,11 @@ typedef struct ScanTime {
     uint16_t *folder_slots;
     uint32_t folder_capacity;
     uint32_t folder_mask;
+    uint32_t admitted_count;
+    uint32_t admitted_index;
+    uint32_t admitted_mask;
+    uint32_t free_row;
+    bool admitted_ready;
 } ScanTime;
 
 typedef struct GroupTable {
@@ -174,6 +183,9 @@ typedef struct Prepared {
     Cache rows;
     Cache folders;
     Cache heap;
+    Region cue_table;
+    Region cue_next;
+    uint32_t cue_mask;
     PlaylistRow *playlists;
     uint32_t playlist_count;
     Region playlist_names;

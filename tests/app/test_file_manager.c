@@ -224,9 +224,59 @@ static void a_position_beyond_a_shortened_file_restarts_from_the_beginning(void)
     CHECK_EQUAL(0, fake_hal_audio_last_seek());
 }
 
+static void cue_files_open_titles_and_return_to_the_physical_directory(void)
+{
+    start();
+    player_init(&player, fixture_cue_library_open(&fixture));
+    fake_hal_add_directory_entry("/", "CUE", true, false);
+    fake_hal_add_directory_entry("/CUE", "album.wav", false, false);
+    fake_hal_add_directory_entry("/CUE", "album.cue", false, false);
+    enter();
+    key(&files.screen, KEY_PLAY);
+    CHECK_EQUAL(2, files.count);
+    CHECK(strcmp(files.model.label(&files, 0), "album.wav") == 0);
+    key(&files.screen, KEY_VOLUME_UP);
+    CHECK(files.model.opens(&files, 1));
+    CHECK_EQUAL(SCREEN_ACTION_NONE, key(&files.screen, KEY_PLAY).type);
+    CHECK_EQUAL(3, files.count);
+    CHECK(strcmp(files.model.label(&files, 0), "First") == 0);
+    CHECK(strcmp(files.model.label(&files, 1), "Second") == 0);
+    CHECK(strcmp(files.model.label(&files, 2), "Last") == 0);
+    CHECK(!files.model.opens(&files, 1));
+    key(&files.screen, KEY_VOLUME_UP);
+    ScreenAction action = key(&files.screen, KEY_PLAY);
+    CHECK_EQUAL(SCREEN_ACTION_PUSH, action.type);
+    CHECK(action.target == &now_playing);
+    CHECK_EQUAL(76, fake_hal_audio_playing_range().start_cd_frame);
+    CHECK_EQUAL(0, player_status(&player).position_ms);
+    CHECK_EQUAL(BROWSE_PLAYLIST_TRACKS, player.queue.plan.source.kind);
+    key(&files.screen, KEY_BACK);
+    CHECK(strcmp(files.path, "/CUE") == 0);
+    CHECK_EQUAL(2, files.count);
+    CHECK_EQUAL(1, files.list.selected);
+    CHECK(strcmp(files.model.label(&files, 1), "album.cue") == 0);
+    key(&files.screen, KEY_BACK);
+    CHECK(strcmp(files.path, "/") == 0);
+}
+
+static void an_unindexed_cue_does_not_replace_current_playback(void)
+{
+    start();
+    CHECK(player_play_path(&player, FIRST, 1000, 42));
+    fake_hal_add_directory_entry("/", "new.CUE", false, false);
+    enter();
+    CHECK(files.model.opens(&files, 0));
+    CHECK_EQUAL(SCREEN_ACTION_NONE, key(&files.screen, KEY_PLAY).type);
+    CHECK(strcmp(fake_hal_audio_playing_path(), FIRST) == 0);
+    CHECK_EQUAL(1000, player_status(&player).position_ms);
+    CHECK(strcmp(files.path, "/") == 0);
+}
+
 int main(void)
 {
     const TestCase cases[] = {
+        TEST_CASE(cue_files_open_titles_and_return_to_the_physical_directory),
+        TEST_CASE(an_unindexed_cue_does_not_replace_current_playback),
         TEST_CASE(browsing_lists_both_volumes_and_hides_system_files),
         TEST_CASE(pages_restore_the_parent_selection_after_leaving_a_folder),
         TEST_CASE(browsing_other_folders_does_not_change_the_playing_queue),

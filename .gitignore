@@ -9,3 +9,4 @@ log/
 assets/fonts/noto-cjk/*.otf
 .wrangler/
 .cloudflare/
+!tests/fixtures/ape/*.ape

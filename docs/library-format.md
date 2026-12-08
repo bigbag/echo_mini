@@ -1,6 +1,6 @@
-# Library database format (version 3)
+# Library database format (version 4)
 
-The PC indexer (`tools/library_index.py`) writes the library database. The device reads it (`src/library`). Everything is sorted on the PC, so the device never sorts. It reads fixed-size records by index and strings by offset, a few hundred bytes at a time.
+The PC indexer (`tools/library_index.py`) and device scanner (`src/library`) write this database. They sort records when they build it. Playback reads fixed-size records by index and strings by offset.
 
 - Location on the card: `/.echo/library.db`
 - Byte order: little-endian
@@ -12,7 +12,7 @@ The PC indexer (`tools/library_index.py`) writes the library database. The devic
 | Offset | Type | Field |
 |---|---|---|
 | 0 | `char[4]` | magic `EMDB` |
-| 4 | `u16` | version = 3 (the player rebuilds a library of any other version) |
+| 4 | `u16` | version = 4 (the player rebuilds a library of any other version) |
 | 6 | `u16` | section count = 10 |
 | 8 | 10 × 12 B | section directory, in the order below |
 
@@ -20,14 +20,14 @@ Each section directory entry is `u32 offset`, `u32 count`, `u16 record size`, `u
 
 | # | Section | Record size | Content |
 |---|---|---|---|
-| 0 | tracks | 24 | grouped by album in album order, then disc, track number and title |
+| 0 | tracks | 36 | grouped by album in album order, then disc, track number and title |
 | 1 | albums | 16 | sorted by title, then album artist |
 | 2 | artists | 12 | track artists, sorted by name |
 | 3 | album artists | 12 | sorted by name |
 | 4 | genres | 12 | sorted by name |
 | 5 | folders | 16 | depth-first; folder 0 is the music root (empty name) |
 | 6 | title order | 2 | track indices sorted by title, then artist (All Songs) |
-| 7 | playlists | 12 | M3U playlists, sorted by name |
+| 7 | playlists | 12 | M3U and automatic CUE playlists, sorted by name |
 | 8 | links | 2 | shared `u16` lists that groups, playlists and folders point into |
 | 9 | strings | 1 | NUL-terminated UTF-8; offset 0 is the empty string; duplicates stored once |
 
@@ -35,19 +35,22 @@ Each section directory entry is `u32 offset`, `u32 count`, `u16 record size`, `u
 
 | Record | Layout |
 |---|---|
-| **Track** | `u32 title`, `u32 path`, `u16 album`, `u16 artist`, `u16 genre`, `u16 folder`, `u32 duration_ms`, `u8 disc`, `u8 number`, `u8 chapters`, `i8 replay_gain` |
+| **Track** | `u32 title`, `u32 path`, `u16 album`, `u16 artist`, `u16 genre`, `u16 folder`, `u32 duration_ms`, `u8 disc`, `u8 number`, `u8 chapters`, `i8 replay_gain`, `u32 start_cd_frame`, `u32 end_cd_frame`, `u32 cue_path` |
 | **Album** | `u32 title`, `u16 album_artist`, `u16 genre`, `u16 year`, `u16 first_track`, `u16 track_count`, `u16 replay_gain` |
-| **Group** (artist, album artist, genre, playlist) | `u32 name`, `u32 first_link`, `u16 link_count`, `u16 reserved` |
+| **Group** (artist, album artist, genre, playlist) | `u32 name`, `u32 first_link`, `u16 link_count`, `u16 flags` |
 | **Folder** | `u32 name`, `u16 parent`, `u16 subfolder_count`, `u32 first_link`, `u16 track_count`, `u16 reserved` |
 
 Field notes:
 - `u32` string fields hold an offset into the strings section.
 - Track `path` is relative to the music root and uses `/`. A track on the player's internal storage has a path under `:internal/`, a top-level folder no FAT or exFAT card can hold (`:` isn't allowed in names): `:internal/Artist/Album/01.flac` is `Artist/Album/01.flac` on internal storage. The folder is sorted among the root's names by its bytes like any other, and its folder record is named `:internal` (the player shows it as "Internal storage"). A library built without internal storage (echo-sync with no internal drive found, or a player whose internal volume didn't mount) has no such paths. Every string is Unicode NFC (composed). FAT cards store names in NFC, but macOS lists them decomposed (NFD), so the indexer recomposes paths, playlist names, playlist entries and tags. The device then matches paths against the card's names without any Unicode tables. Track `artist` indexes the artists section, and `genre` indexes genres.
-- Track `chapters` is the number of chapters in the file's `moov.udta.chpl` atom (Nero chapters, written by m4b-tool, mp4v2 and ffmpeg): 0 when there is none, when it is unreadable or out of order, or when the atom uses a 64-bit size. It holds at most 255. A library built before this field existed has 0 there, and the format version stays 3.
-- Track `replay_gain` is the file's `REPLAYGAIN_TRACK_GAIN` in half decibels, rounded to the nearest (halves away from zero) and held within ±127 (±63.5 dB), 0 when the file has none. The value is read from the tag's leading number (an optional sign, digits, a point and digits, the rest such as ` dB` ignored; only two decimals count). It sits in what was the high byte of a 16-bit `chapters` field, which was always 0, so older libraries read as 0 dB and the version stays 3.
+- Track `chapters` is the number of chapters in the file's `moov.udta.chpl` atom. It holds at most 255. An absent, unreadable or unordered list gives 0. CUE tracks use 0.
+- Track `replay_gain` is `REPLAYGAIN_TRACK_GAIN` in half decibels. Rounding moves halves away from zero. The value stays within ±127, or ±63.5 dB. A missing gain gives 0. Parsing reads the leading signed decimal number and at most two decimal places.
+- Track `start_cd_frame` and `end_cd_frame` are at byte offsets 24 and 28. They use 75 frames per second. Start is inclusive. End is exclusive; 0 means EOF. Both are 0 for an ordinary whole-file track. Playback converts the boundaries directly to samples.
+- Track `cue_path` is at byte offset 32. It is the root-relative sheet path, or 0 for an ordinary track. All tracks from one sheet share its string offset. Track `path` remains the physical audio path. Track `duration_ms` covers only the logical track.
+- Group flag bit 0 identifies an automatic CUE playlist. Ordinary playlists and other groups use 0.
 - An album's tracks are `tracks[first_track .. first_track + track_count)`. Album `replay_gain` is `0xFFFF` when the album's first track has no `REPLAYGAIN_ALBUM_GAIN`; otherwise its low byte is that value as a signed byte in half decibels (read as for tracks) and its high byte 0. The field used to be the reserved `cover`, always `0xFFFF`, so older libraries read as no album gain. Covers live in their own file, keyed by album key (see Covers file).
 - A group's albums are `links[first_link .. first_link + link_count)`. Artists list every album containing at least one of their tracks. Artist and album-artist albums are ordered by year, then title; genre albums are ordered by title. Within each section the groups' links are consecutive and in group order (group `n + 1` starts where group `n` ends). Cover Flow relies on this for album artists to read its order straight from `links`; a file that breaks it gets Cover Flow in album order instead.
-- A playlist's links are track indices in playlist order. Its name is the file name without `.m3u` or `.m3u8`.
+- A playlist's links are track indices in playlist order. Its name is the file name without `.m3u`, `.m3u8` or `.cue`. CUE links follow track-number order.
 - A folder's items are `links[first_link ..]`: first `subfolder_count` folder indices (sorted by name), then `track_count` track indices (by file name, comparing runs of digits as numbers; a folder that holds a single album orders by disc and track number first).
 
 ## Spoken word
@@ -85,7 +88,7 @@ On the device, `track_tags_read` reads through a `ByteSource` with small bounded
 ## Building on the device
 
 `library/library_builder` builds a database that means the same as the PC indexer's, from tracks given in scan order (the PC indexer's sorted path order), with a block of RAM and a scratch file on the card (`/.echo/build.tmp`, 24 MB, reserved with the other player files). It handles up to 65,535 tracks; 20,000 are tested inside 360 KB of RAM. RAM only ever holds what one step needs: buffers, small caches and a few 16-bit columns.
-- During the scan each track becomes a 48-byte row on the card (text offsets and lengths, folder, year, disc, number, duration) and its texts go to a heap on the card (a text equal to the previous track's same field is stored once). Folders become 8-byte rows; a hash of (parent, name) in RAM finds a folder seen before.
+- During the scan, the builder stores track records and text in the scratch file. It stores equal adjacent text once. It stores folder rows separately and finds folders with a hash of their parent and name.
 - Before ranking, tracks marked as having no album-artist tag (a spare row byte) get their shared album artist: one record per such track (folder, track, artist text, album and artist sort keys) is sorted by folder, album key, artist key and track; one pass picks each group's winner, a second writes (track, artist text) pairs, which are sorted by track and merged back into the rows in one sequential rewrite. Nothing runs when no track is marked.
 - Each field is then ranked: one record per run of equal text (its sort key, its bytes and its first track) goes through a stable external merge sort on the card (sorted chunks in RAM, then up to 32-way merges), giving a dense key rank per track, a spelling rank for genres, and each group's first spelling. Folder names are ranked by key, then bytes.
 - Every view is built from integer tuples with the same sort, in the PC's order: albums (grouped by album artist and album; first sight, earliest non-zero year, most common genre spelling with ties to the first seen; members by disc, number and title), album order (title, then album artist, then first sight), the final track order, artist and album-artist links by year and title, genre links by title, preorder folders (sorted rank paths) with their links, folder tracks by file name with digit runs compared as numbers (and by disc and track number first when the folder holds a single album), and All Songs by title then artist. Playlists resolve through RAM tables of 16-bit positions keyed by path hashes, confirmed against the paths rebuilt from the card.
@@ -122,6 +125,18 @@ Entries that match nothing are left out, and the indexer reports how many each p
 
 On the device, the scanner notes each `.m3u`/`.m3u8` path during the walk (the PC's order) and reads them after the tracks, once `library_builder_prepare` has fixed the track order and built the path indexes: an exact table keyed by the casefolded path (Python's `str.casefold`, from a second generated table; the last of equal keys wins, as in a Python dict) and chains by casefolded file name for the suffix match. `library/playlist_reader` checks the whole file for strict UTF-8 (a BOM is skipped) or decodes Windows-1252 with U+FFFD for its five undefined bytes, splits lines like `str.splitlines` (U+0085, U+2028 and U+2029 only in UTF-8) and trims them; each entry is resolved at once, so entries are never stored. Candidates go through `posixpath.normpath` rules, including its two leading slashes. Playlists are sorted by sort key and then name, and their names share the string table with everything else. `scan_music/` (nested folders, a hidden folder, an AppleDouble file and three playlists in UTF-8 with a BOM, Windows-1252 and plain UTF-8) and `builder_random/with_playlists` (30 random playlists, 379 entries) check it byte for byte.
 
+## External CUE sheets
+
+Both scanners import external `.cue` files. They accept single-file and multi-file sheets, `TRACK AUDIO`, `INDEX 00` and `INDEX 01`, `TITLE`, `PERFORMER`, and `REM GENRE`, `DATE` and `DISCNUMBER`. Keywords are ASCII case-insensitive. Track numbers increase from 1 to 99. Each track needs one `INDEX 01`.
+
+`MM:SS:FF` positions use seconds below 60 and frames below 75. A track ends at the next `INDEX 01` in the same file. The last track in each file ends at EOF. `INDEX 00` does not create a separate track. `PREGAP` and `POSTGAP` do not generate silence. `FILE` types `WAVE`, `MP3` and `AIFF` identify references, not decoders. Binary data images and non-audio tracks are refused.
+
+References stay within the sheet's volume and resolve only to music admitted by folder selection and discovery. A whole sheet is validated before import. An invalid or conflicting sheet leaves its original audio entries intact. The first valid sheet in scan order owns its referenced files. Import replaces those whole-file records with logical tracks, not the physical files.
+
+CUE metadata overrides file tags. Missing track titles use their two-digit track number. Remaining fields use file tags and the usual path fallbacks. Each accepted sheet creates one flagged playlist. M3U references to a replaced image expand to its logical tracks.
+
+The player uses the existing playlist queue for CUE navigation. Recent entries keep the physical path and absolute file position. A restore selects the containing logical track and converts to relative time.
+
 ## Album keys and favorites
 
 Favorites outlive a re-index, so they don't store album indices. An album's key is the FNV-1a hash of its album artist, a `0x1F` separator and its title (`library_album_key`). `/.echo/favorites.bin` holds the magic `EMFV`, `u16` version 1, a `u16` count, the `u32` keys and an FNV-1a checksum. At most 256 albums can be favorites. An album that leaves the library just stops showing up.
@@ -140,6 +155,8 @@ Favorites outlive a re-index, so they don't store album indices. An album's key 
 | 12 + 16 × count | `u32` | FNV-1a checksum of everything before it |
 
 Each bookmark is `u32 key`, `u32 track key`, `u32 position_ms`, `u16 chapter`, `u8 flags` (bit 0: finished), `u8 reserved`. The key is the FNV-1a hash of the book's folder path relative to the music root (`Audiobooks/The Long Road`), or of the track's own path for a single-file book or a podcast episode; the track key hashes the track's path. `chapter` is the track's place among its folder's tracks, checked against the track key before it's used. A zero-filled or damaged file reads as no bookmarks.
+
+For a CUE track, `position_ms` is absolute in the source file. Playback and progress use time relative to the selected track. The bookmark format does not change.
 
 ## Update record
 

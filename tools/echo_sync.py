@@ -34,7 +34,7 @@ PATH_CAPACITY = 1024
 MAX_DEPTH = 32
 EXFAT_SIZE_LIMIT = 1 << 32
 COUNTED_SUFFIXES = tuple(sorted(suffix.encode("ascii") for suffix in
-                                library_index.AUDIO_SUFFIXES | library_index.PLAYLIST_SUFFIXES))
+                                library_index.AUDIO_SUFFIXES | library_index.PLAYLIST_SUFFIXES | {".cue"}))
 ART_NAMES = frozenset(f"{stem}{suffix}".encode("ascii")
                       for stem in cover_export.FOLDER_IMAGE_STEMS
                       for suffix in cover_export.FOLDER_IMAGE_SUFFIXES)
@@ -721,6 +721,10 @@ def sync(card, volume, options, internal=None, internal_missing=False, excluded=
     if options.covers:
         sources = album_sources(card, model, library_path, internal, excluded)
         covers_data = build_covers(card, sources, volume, options, internal)
+    if before is not None and before.complete:
+        after = take_fingerprint(card, volume, internal, excluded)
+        if not after.complete or after != before:
+            raise SyncError("the music changed while the library was built")
     forget = before is not None or (internal_missing and options.library)
     if forget and not options.dry_run:
         forget_fingerprint(echo / SCAN_FILE.name)

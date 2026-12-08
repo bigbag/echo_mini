@@ -1,4 +1,5 @@
 #include "device/audio_engine.h"
+#include "core/path.h"
 
 #include <stddef.h>
 
@@ -94,10 +95,24 @@ static void close_file(AudioEngine *engine)
     }
 }
 
-static bool open_track(AudioEngine *engine, const char *path, uint32_t start_ms)
+static bool open_track(AudioEngine *engine, const char *path, uint32_t start_ms, AudioRange range)
 {
+    uint64_t offset_ms = (uint64_t)range.start_cd_frame * 1000 / 75;
+    bool seek_to_end = false;
+    if (range.end_cd_frame != 0) {
+        uint64_t duration = (uint64_t)(range.end_cd_frame - range.start_cd_frame) * 1000 / 75;
+        if (start_ms > duration) {
+            seek_to_end = true;
+            start_ms = (uint32_t)duration;
+        }
+    }
+    uint64_t source_ms = offset_ms + start_ms;
+    if (range.start_cd_frame != 0 && start_ms != 0 && source_ms != 0) {
+        source_ms--;
+    }
     AudioTrackInfo track;
-    if (!engine->config.source.open(engine->config.source.context, path, start_ms, &track)) {
+    if (source_ms > UINT32_MAX || !engine->config.source.open(engine->config.source.context, path,
+                                                              (uint32_t)source_ms, &track)) {
         engine->refusal = (AudioRefusal){.problem = AUDIO_REFUSAL_UNREADABLE};
         return false;
     }
@@ -110,8 +125,18 @@ static bool open_track(AudioEngine *engine, const char *path, uint32_t start_ms)
             (AudioRefusal){.problem = AUDIO_REFUSAL_RATE, .sample_rate = info.sample_rate};
         return false;
     }
-    engine->skip_frames =
-        (uint32_t)((uint64_t)start_ms * info.sample_rate / MILLISECONDS_PER_SECOND);
+    uint64_t start = (uint64_t)range.start_cd_frame * info.sample_rate / 75;
+    engine->range_end =
+        range.end_cd_frame == 0 ? UINT64_MAX : (uint64_t)range.end_cd_frame * info.sample_rate / 75;
+    engine->skip_frames = start + (uint64_t)start_ms * info.sample_rate / 1000;
+    if (seek_to_end) {
+        engine->skip_frames = engine->range_end;
+    }
+    if (engine->skip_frames > engine->range_end) {
+        engine->skip_frames = engine->range_end;
+    }
+    engine->range_remaining = engine->range_end - engine->skip_frames;
+    engine->decode_range = range;
     engine->decode_rate = info.sample_rate * repeat;
     engine->source_rate = info.sample_rate;
     engine->repeat = repeat;
@@ -138,6 +163,7 @@ __attribute__((cold, noinline)) static void push_segment(AudioEngine *engine, co
     segment->base_ms = base_ms;
     segment->rate = engine->decode_rate;
     segment->track = engine->decode_track;
+    segment->range = engine->decode_range;
     copy_path(segment->path, path);
 }
 
@@ -154,15 +180,19 @@ static void reset_positions(AudioEngine *engine)
     engine->ramp_done = 0;
 }
 
-static bool start_track(AudioEngine *engine, const char *path, uint32_t start_ms, uint32_t token)
+static bool start_track(AudioEngine *engine, const char *path, uint32_t start_ms, uint32_t token,
+                        AudioRange range)
 {
+    if (range.end_cd_frame != 0 && range.end_cd_frame <= range.start_cd_frame) {
+        return false;
+    }
     close_file(engine);
     reset_positions(engine);
     engine->held[0] = 0;
     engine->held[1] = 0;
     engine->stats = (AudioEngineStats){0};
     engine->failed = false;
-    if (!open_track(engine, path, start_ms)) {
+    if (!open_track(engine, path, start_ms, range)) {
         engine->state = AUDIO_ENGINE_STOPPED;
         engine->failed = true;
         engine->segments[0] = (AudioSegment){.token = token, .rate = 0};
@@ -170,32 +200,47 @@ static bool start_track(AudioEngine *engine, const char *path, uint32_t start_ms
         return false;
     }
     use_output_rate(engine);
-    push_segment(engine, path, token, 0, start_ms);
+    uint64_t relative =
+        engine->skip_frames - (uint64_t)range.start_cd_frame * engine->source_rate / 75;
+    push_segment(engine, path, token, 0,
+                 relative == (uint64_t)start_ms * engine->source_rate / 1000
+                     ? start_ms
+                     : (uint32_t)(relative * 1000 / engine->source_rate));
     engine->state = AUDIO_ENGINE_PLAYING;
     return true;
 }
 
-bool audio_engine_play(AudioEngine *engine, const char *path, uint32_t start_ms, uint32_t token)
+bool audio_engine_play(AudioEngine *engine, const char *path, uint32_t start_ms, uint32_t token,
+                       AudioRange range)
 {
-    return start_track(engine, path, start_ms, token);
+    return start_track(engine, path, start_ms, token, range);
 }
 
 __attribute__((cold, noinline)) static void set_next(AudioEngine *engine, const char *path,
-                                                     uint32_t token)
+                                                     uint32_t token, AudioRange range)
 {
     engine->has_next = path != NULL;
     engine->next_token = token;
+    engine->next_range = range;
     if (path != NULL) {
         copy_path(engine->next_path, path);
     }
 }
 
-bool audio_engine_queue_next(AudioEngine *engine, const char *path, uint32_t token)
+bool audio_engine_queue_next(AudioEngine *engine, const char *path, uint32_t token,
+                             AudioRange range)
 {
-    if (engine->segment_count > 1 || engine->rate_pending) {
+    if (engine->segment_count > 1 || engine->rate_pending ||
+        (path != NULL && range.end_cd_frame != 0 && range.end_cd_frame <= range.start_cd_frame)) {
         return false;
     }
-    set_next(engine, path, token);
+    set_next(engine, path, token, range);
+    if (path != NULL && engine->ended && engine->decoding && engine->range_remaining == 0) {
+        engine->ended = false;
+        if (engine->state == AUDIO_ENGINE_STOPPED) {
+            engine->state = AUDIO_ENGINE_PLAYING;
+        }
+    }
     return true;
 }
 
@@ -207,11 +252,12 @@ bool audio_engine_seek(AudioEngine *engine, uint32_t position_ms)
     AudioSegment playing = engine->segments[0];
     AudioEngineState state = engine->state;
     if (engine->segment_count > 1) {
-        set_next(engine, engine->segments[1].path, engine->segments[1].token);
+        set_next(engine, engine->segments[1].path, engine->segments[1].token,
+                 engine->segments[1].range);
     } else if (engine->rate_pending) {
         engine->has_next = true;
     }
-    bool started = start_track(engine, playing.path, position_ms, playing.token);
+    bool started = start_track(engine, playing.path, position_ms, playing.token, playing.range);
     if (started && state == AUDIO_ENGINE_PAUSED) {
         engine->state = AUDIO_ENGINE_PAUSED;
     }
@@ -401,6 +447,12 @@ static void copy_pending(AudioEngine *engine)
     while (engine->pending_frames > 0 && free_space(engine) >= engine->repeat) {
         uint32_t room = free_space(engine) / engine->repeat;
         uint32_t count = smaller(smaller(engine->pending_frames, room), CHUNK_FRAMES);
+        if (engine->range_remaining < count) {
+            count = (uint32_t)engine->range_remaining;
+        }
+        if (count == 0) {
+            break;
+        }
         convert_chunk(engine, chunk, count);
         uint8_t filtered = engine->frame.filtered;
         if (equalizer_active(&engine->equalizer) && filtered != AUDIO_FILTERED_BOTH) {
@@ -415,8 +467,9 @@ static void copy_pending(AudioEngine *engine)
         write_chunk(engine, chunk, count);
         engine->pending_offset += count;
         engine->pending_frames -= count;
+        engine->range_remaining -= count;
     }
-    if (engine->pending_frames == 0) {
+    if (engine->pending_frames == 0 && engine->range_remaining != 0) {
         release_frame(engine);
     }
 }
@@ -431,7 +484,7 @@ static void finish_decoding(AudioEngine *engine)
     }
     engine->has_next = false;
     uint32_t previous_rate = engine->source_rate;
-    if (!open_track(engine, engine->next_path, 0)) {
+    if (!open_track(engine, engine->next_path, 0, engine->next_range)) {
         engine->ended = true;
         engine->end_at = engine->produced;
         engine->failed = true;
@@ -446,6 +499,46 @@ static void finish_decoding(AudioEngine *engine)
         equalizer_set_rate(&engine->equalizer, engine->source_rate);
     }
     push_segment(engine, engine->next_path, engine->next_token, engine->produced, 0);
+}
+
+static void finish_range(AudioEngine *engine)
+{
+    if (!engine->has_next) {
+        if (!engine->ended) {
+            uint32_t frames = ring_frames(engine);
+            uint32_t slot = engine->produced % frames;
+            uint32_t count = free_space(engine);
+            for (uint32_t i = 0; i < count; i++) {
+                engine->config.ring[2 * slot] = 0;
+                engine->config.ring[2 * slot + 1] = 0;
+                slot = (slot + 1) % frames;
+            }
+            engine->ended = true;
+            engine->end_at = engine->produced;
+        }
+        return;
+    }
+    if (engine->segment_count == AUDIO_ENGINE_SEGMENTS) {
+        return;
+    }
+    AudioSegment *last = &engine->segments[engine->segment_count - 1];
+    if (engine->decode_range.end_cd_frame != 0 &&
+        engine->decode_range.end_cd_frame == engine->next_range.start_cd_frame &&
+        path_equal(last->path, engine->next_path)) {
+        engine->decode_range = engine->next_range;
+        engine->range_end =
+            engine->decode_range.end_cd_frame == 0
+                ? UINT64_MAX
+                : (uint64_t)engine->decode_range.end_cd_frame * engine->source_rate / 75;
+        uint64_t start = (uint64_t)engine->decode_range.start_cd_frame * engine->source_rate / 75;
+        engine->range_remaining = engine->range_end - start;
+        engine->has_next = false;
+        engine->ended = false;
+        push_segment(engine, engine->next_path, engine->next_token, engine->produced, 0);
+        return;
+    }
+    engine->ended = false;
+    finish_decoding(engine);
 }
 
 static void decode_one(AudioEngine *engine)
@@ -468,12 +561,14 @@ static void decode_one(AudioEngine *engine)
     }
     uint32_t skip = 0;
     if (engine->skip_frames > frame.first_sample) {
-        skip = engine->skip_frames - frame.first_sample;
-        skip = skip < frame.samples ? skip : frame.samples;
+        uint64_t remaining = engine->skip_frames - frame.first_sample;
+        skip = remaining < frame.samples ? (uint32_t)remaining : frame.samples;
     }
     engine->frame = frame;
     engine->holding_frame = true;
-    engine->skip_frames = 0;
+    if (skip < frame.samples) {
+        engine->skip_frames = 0;
+    }
     engine->pending_offset = skip;
     engine->pending_frames = frame.samples - skip;
     engine->stats.frames++;
@@ -493,8 +588,11 @@ static void drop_finished_segments(AudioEngine *engine)
 static void count_a_whole_second(AudioEngine *engine)
 {
     AudioSegment *playing = &engine->segments[0];
+    uint32_t consumed = engine->ended && (int32_t)(engine->consumed - engine->end_at) > 0
+                            ? engine->end_at
+                            : engine->consumed;
     if (engine->segment_count > 0 && playing->rate > 0 &&
-        (int32_t)(engine->consumed - playing->start) >= (int32_t)playing->rate) {
+        (int32_t)(consumed - playing->start) >= (int32_t)playing->rate) {
         playing->start += playing->rate;
         playing->base_ms += MILLISECONDS_PER_SECOND;
     }
@@ -553,12 +651,21 @@ void audio_engine_pump(AudioEngine *engine, uint32_t consumed)
     if (engine->lead_frames > 0) {
         return;
     }
+    if (engine->decoding && engine->range_remaining == 0) {
+        finish_range(engine);
+        if (engine->ended || engine->range_remaining == 0 || engine->rate_pending) {
+            return;
+        }
+    }
     copy_pending(engine);
     if (engine->pending_frames == 0 && engine->decoding && free_space(engine) > 0) {
         decode_one(engine);
         if (!engine->rate_pending) {
             copy_pending(engine);
         }
+    }
+    if (engine->decoding && engine->range_remaining == 0) {
+        finish_range(engine);
     }
     if (!engine->decoding) {
         uint32_t room = free_space(engine);
@@ -606,8 +713,10 @@ AudioEngineStatus audio_engine_status(const AudioEngine *engine)
         return (AudioEngineStatus){.state = engine->state, .failed = engine->failed};
     }
     const AudioSegment *segment = &engine->segments[0];
-    uint32_t played =
-        (int32_t)(engine->consumed - segment->start) > 0 ? engine->consumed - segment->start : 0;
+    uint32_t consumed = engine->ended && (int32_t)(engine->consumed - engine->end_at) > 0
+                            ? engine->end_at
+                            : engine->consumed;
+    uint32_t played = (int32_t)(consumed - segment->start) > 0 ? consumed - segment->start : 0;
     uint32_t rate = segment->rate;
     uint32_t position = rate == 0 ? segment->base_ms
                                   : segment->base_ms + played / rate * MILLISECONDS_PER_SECOND +

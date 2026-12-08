@@ -25,13 +25,17 @@ static void save_later(Player *player)
     player->save_pending = true;
 }
 
-static bool track_path(const Player *player, uint16_t track, char *buffer, size_t capacity)
+static bool track_path(const Player *player, uint16_t track, char *buffer, size_t capacity,
+                       AudioRange *range)
 {
     LibraryTrack record;
     char relative[PLAYER_PATH_CAPACITY];
     if (!library_read_track(player->library, track, &record) ||
         !library_read_string(player->library, record.path, relative, sizeof relative)) {
         return false;
+    }
+    if (range != NULL) {
+        *range = record.range;
     }
     StringBuilder builder = string_builder_make(buffer, capacity);
     string_builder_append_char(&builder, '/');
@@ -93,9 +97,10 @@ static bool queue_upcoming(Player *player)
     PlayQueueCursor upcoming = player->queue.cursor;
     PlayerNextSource kept_source = player->next_source;
     uint16_t track = 0;
-    bool found =
-        upcoming_track(player, &upcoming, &track) && track_path(player, track, path, sizeof path);
-    if (!hal_audio_queue_next(found ? path : NULL, player->token_counter + 1)) {
+    AudioRange range = {0};
+    bool found = upcoming_track(player, &upcoming, &track) &&
+                 track_path(player, track, path, sizeof path, &range);
+    if (!hal_audio_queue_next(found ? path : NULL, player->token_counter + 1, range)) {
         player->next_source = kept_source;
         return false;
     }
@@ -115,7 +120,7 @@ static bool read_book_file(void *context, uint32_t offset, void *buffer, uint32_
 static bool open_book(const Player *player, uint16_t track, HalFile *file)
 {
     char path[PLAYER_PATH_CAPACITY];
-    return track_path(player, track, path, sizeof path) && hal_file_open(file, path);
+    return track_path(player, track, path, sizeof path, NULL) && hal_file_open(file, path);
 }
 
 static void load_chapters(Player *player, uint16_t track)
@@ -138,7 +143,7 @@ static void note_spoken(Player *player, uint16_t track)
 {
     char path[PLAYER_PATH_CAPACITY];
     player->spoken =
-        track_path(player, track, path, sizeof path) && spoken_kind_of(path) != SPOKEN_NONE;
+        track_path(player, track, path, sizeof path, NULL) && spoken_kind_of(path) != SPOKEN_NONE;
     load_chapters(player, track);
 }
 
@@ -165,7 +170,8 @@ static bool start_current(Player *player, uint32_t start_ms)
 {
     char path[PLAYER_PATH_CAPACITY];
     uint16_t track = 0;
-    if (!current_track(player, &track) || !track_path(player, track, path, sizeof path)) {
+    AudioRange range;
+    if (!current_track(player, &track) || !track_path(player, track, path, sizeof path, &range)) {
         become_idle(player);
         return false;
     }
@@ -184,7 +190,7 @@ static bool start_current(Player *player, uint32_t start_ms)
         return true;
     }
     apply_replay_gain(player);
-    player->loaded = hal_audio_play(path, start_ms, player->current_token);
+    player->loaded = hal_audio_play(path, start_ms, player->current_token, range);
     if (!player->loaded) {
         player->refusal = hal_audio_refusal();
         player->refusal_count++;
@@ -435,7 +441,7 @@ void player_set_shuffle(Player *player, ShuffleMode shuffle, uint32_t seed)
     }
     PlayQueuePlan plan = player->queue.plan;
     bool taken = player->has_next && player->next_source == PLAYER_NEXT_FROM_QUEUE &&
-                 !hal_audio_queue_next(NULL, 0);
+                 !hal_audio_queue_next(NULL, 0, (AudioRange){0});
     PlayQueueCursor anchor = taken ? player->next_cursor : player->queue.cursor;
     if (!play_queue_track_at(&player->queue, anchor, &plan.anchor_track)) {
         plan.anchor_track = player->track;
@@ -750,49 +756,80 @@ void player_refusal_text(HalAudioRefusal refusal, char *text, size_t capacity)
     string_builder_append(&builder, i18n_text(STR_PLAYER_UNREADABLE));
 }
 
-bool player_play_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed)
+ECHO_RESIDENT_CODE bool player_play_path(Player *player, const char *path, uint32_t position_ms,
+                                         uint32_t seed)
 {
     if (path[0] != '/') {
         return false;
     }
     const Library *library = player->library;
     uint32_t count = library_count(library, LIBRARY_TRACKS);
+    uint32_t selected = LIBRARY_NONE;
+    uint32_t first = LIBRARY_NONE;
+    uint32_t first_ms = UINT32_MAX;
+    LibraryTrack track;
+    char candidate[PLAYER_PATH_CAPACITY];
     for (uint32_t index = 0; index < count; index++) {
-        LibraryTrack track;
-        char candidate[PLAYER_PATH_CAPACITY];
         hal_audio_service();
         if (!library_read_track(library, index, &track) ||
             !library_read_string(library, track.path, candidate, sizeof candidate) ||
             !path_equal(candidate, path + 1)) {
             continue;
         }
-        BrowseQuery folder = browse_root_query(BROWSE_FOLDER);
-        folder.subject = track.folder;
-        uint32_t tracks = browse_count(library, folder);
-        for (uint32_t position = 0; position < tracks; position++) {
-            BrowseItem item;
-            hal_audio_service();
-            if (browse_item(library, folder, position, &item) && item.kind == BROWSE_ITEM_TRACK &&
-                item.index == index) {
-                PlayerListStart start = {
-                    .source = folder, .position = position, .seed = seed, .exact = true};
-                UpNext previous = player->up_next;
-                up_next_clear(&player->up_next);
-                if (!player_play_from(player, start)) {
-                    player->up_next = previous;
-                    return false;
-                }
-                if (previous.count > 0) {
-                    save_up_next(player);
-                }
-                if (track.duration_ms > 0 && position_ms >= track.duration_ms) {
-                    position_ms = 0;
-                }
-                player_seek(player, position_ms);
-                return true;
+        uint32_t base_ms = audio_cd_frames_ms(track.range.start_cd_frame);
+        if (position_ms < base_ms) {
+            if (base_ms < first_ms) {
+                first = index;
+                first_ms = base_ms;
             }
+            continue;
         }
-        return false;
+        if (track.range.end_cd_frame != 0 &&
+            position_ms >= audio_cd_frames_ms(track.range.end_cd_frame)) {
+            continue;
+        }
+        selected = index;
+        break;
+    }
+    if (selected == LIBRARY_NONE) {
+        selected = first;
+        if (selected == LIBRARY_NONE || !library_read_track(library, selected, &track)) {
+            return false;
+        }
+    }
+    BrowseQuery folder = browse_root_query(BROWSE_FOLDER);
+    folder.subject = track.folder;
+    if (track.cue_path != 0) {
+        if (!library_read_string(library, track.cue_path, candidate, sizeof candidate) ||
+            !browse_cue_query(library, candidate, &folder)) {
+            return false;
+        }
+        uint32_t base_ms = audio_cd_frames_ms(track.range.start_cd_frame);
+        position_ms = position_ms > base_ms ? position_ms - base_ms : 0;
+    }
+    uint32_t tracks = browse_count(library, folder);
+    for (uint32_t position = 0; position < tracks; position++) {
+        BrowseItem item;
+        hal_audio_service();
+        if (browse_item(library, folder, position, &item) && item.kind == BROWSE_ITEM_TRACK &&
+            item.index == selected) {
+            PlayerListStart start = {
+                .source = folder, .position = position, .seed = seed, .exact = true};
+            UpNext previous = player->up_next;
+            up_next_clear(&player->up_next);
+            if (!player_play_from(player, start)) {
+                player->up_next = previous;
+                return false;
+            }
+            if (previous.count > 0) {
+                save_up_next(player);
+            }
+            if (track.duration_ms > 0 && position_ms >= track.duration_ms) {
+                position_ms = 0;
+            }
+            player_seek(player, position_ms);
+            return true;
+        }
     }
     return false;
 }

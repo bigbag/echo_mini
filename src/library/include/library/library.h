@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/audio_range.h"
 #include "library/byte_source.h"
 
 typedef enum LibrarySection {
@@ -21,8 +22,9 @@ typedef enum LibrarySection {
 
 enum {
     LIBRARY_SECTION_COUNT = LIBRARY_STRINGS + 1,
-    LIBRARY_VERSION = 3,
+    LIBRARY_VERSION = 4,
     LIBRARY_HEADER_SIZE = 128,
+    LIBRARY_GROUP_CUE = 1,
     LIBRARY_NONE = 0xFFFF
 };
 
@@ -58,6 +60,8 @@ typedef struct LibraryTrack {
     uint8_t number;
     uint8_t chapters;
     int8_t replay_gain;
+    AudioRange range;
+    uint32_t cue_path;
 } LibraryTrack;
 
 typedef struct LibraryAlbum {
@@ -74,6 +78,7 @@ typedef struct LibraryGroup {
     uint32_t name;
     uint32_t first_link;
     uint16_t link_count;
+    uint16_t flags;
 } LibraryGroup;
 
 typedef struct LibraryFolder {

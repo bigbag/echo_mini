@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "codec/flac.h"
+#include "core/audio_range.h"
 #include "dsp/equalizer.h"
 
 enum {
@@ -50,7 +51,8 @@ typedef enum AudioCodec {
     AUDIO_CODEC_AAC,
     AUDIO_CODEC_OPUS,
     AUDIO_CODEC_QOA,
-    AUDIO_CODEC_VORBIS
+    AUDIO_CODEC_VORBIS,
+    AUDIO_CODEC_APE
 } AudioCodec;
 
 typedef struct AudioTrackInfo {
@@ -91,6 +93,7 @@ typedef struct AudioSegment {
     uint32_t rate;
     AudioTrackInfo track;
     char path[AUDIO_ENGINE_PATH_CAPACITY];
+    AudioRange range;
 } AudioSegment;
 
 typedef struct AudioEngineStatus {
@@ -123,8 +126,11 @@ typedef struct AudioEngine {
     AudioFrame frame;
     bool holding_frame;
     uint32_t pending_frames;
+    uint64_t skip_frames;
+    uint64_t range_end;
+    uint64_t range_remaining;
+    AudioRange decode_range;
     uint32_t pending_offset;
-    uint32_t skip_frames;
     bool ended;
     uint32_t end_at;
     bool rate_pending;
@@ -136,6 +142,7 @@ typedef struct AudioEngine {
     bool has_next;
     uint32_t next_token;
     char next_path[AUDIO_ENGINE_PATH_CAPACITY];
+    AudioRange next_range;
     uint32_t gain;
     Equalizer equalizer;
     AudioEngineStats stats;
@@ -145,9 +152,11 @@ typedef struct AudioEngine {
 void audio_engine_init(AudioEngine *engine, AudioEngineConfig config);
 void audio_engine_set_volume(AudioEngine *engine, uint8_t level);
 void audio_engine_set_equalizer(AudioEngine *engine, const EqualizerCurve *curve);
-bool audio_engine_play(AudioEngine *engine, const char *path, uint32_t start_ms, uint32_t token);
+bool audio_engine_play(AudioEngine *engine, const char *path, uint32_t start_ms, uint32_t token,
+                       AudioRange range);
 const char *audio_engine_current_path(const AudioEngine *engine);
-bool audio_engine_queue_next(AudioEngine *engine, const char *path, uint32_t token);
+bool audio_engine_queue_next(AudioEngine *engine, const char *path, uint32_t token,
+                             AudioRange range);
 bool audio_engine_seek(AudioEngine *engine, uint32_t position_ms);
 void audio_engine_lead_in(AudioEngine *engine, uint32_t silence_frames, uint32_t ramp_frames);
 void audio_engine_close_source(AudioEngine *engine);

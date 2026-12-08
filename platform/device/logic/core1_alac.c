@@ -87,5 +87,5 @@ static Core1DecodeResult decode_alac(void *context, Core1Block *block)
 Core1Decoder core1_alac_decoder(Core1Alac *alac, AlacDecoder *decoder)
 {
     *alac = (Core1Alac){.decoder = decoder};
-    return (Core1Decoder){start_alac, decode_alac, alac};
+    return (Core1Decoder){start_alac, decode_alac, alac, NULL};
 }

@@ -42,6 +42,7 @@ If "Updating" flashes for under a second and FiiO's firmware comes back, the ins
 
 - Put music on a microSD card formatted FAT32 or exFAT, in any folder layout.
 - EchoPod plays FLAC, ALAC (Apple Lossless `.m4a`), AAC (`.m4a`), Opus (`.opus`), Ogg Vorbis (`.ogg`), QOA (`.qoa`), MP3 and WAV, up to 192 kHz. HE-AAC plays without its high band, so it sounds duller than AAC-LC, and HE-AAC v2 plays in mono. It lists the other formats FiiO lists, and says when it can't play one.
+- APE (`.ape`, format version 3990) supports playback, pause, resume and seeking. See the [APE limits](known-issues.md#music-and-library).
 - Album covers come from art inside one of each album's first four tracks (Ogg and Opus pictures included), or from a `cover`, `folder`, `front` or `albumart` JPEG or PNG next to the tracks.
 - `.m3u` and `.m3u8` playlists anywhere on the card appear under Music → Playlists.
 - Libraries of many thousands of tracks work; `docs/known-issues.md` lists the sizes tested so far.
@@ -49,6 +50,23 @@ If "Updating" flashes for under a second and FiiO's firmware comes back, the ins
 - A card is needed: the library, your settings, favorites and resume points are all saved there. Without one, Home shows "No microSD card" and a changed setting isn't kept ("Insert a microSD card to save settings"). Put a card in and restart the player.
 - Music can also go on the player's internal storage (the drive called ECHO MINI, about 8 GB on the 8 GB model). The library always holds the music of both: albums, artists, genres, songs and playlists mix the two, and under Folders the internal storage is one more folder, **Internal storage**, next to the card's own folders. Firmware images (`HIFIECnn.IMG`) and other files that aren't music or playlists are ignored. An SD card is still needed, because the library and EchoPod's other files stay in `/.echo` on the card; the player never writes to internal storage. To leave internal storage's music out, untick its folders in Settings → Library → Music folders (below). Audiobooks and podcasts on internal storage play as music: the Audiobooks and Podcasts shelves only read the card's top-level `Audiobooks` and `Podcasts` folders.
 - If the same album is on the card and on internal storage, both copies are in the library, and with the same album and album artist they show as one album with every track twice. Untick one copy's folder in Settings → Library → Music folders to keep only the other.
+
+### CUE album images
+
+Keep the `.cue` file and its referenced audio files on the same volume. Use relative file names in the sheet. Single-file and multi-file sheets are supported.
+
+1. Copy the sheet and audio files to a selected music folder.
+2. Eject both USB drives. Run Settings → Library → Rescan library if a scan does not start.
+3. Open the sheet in File manager, or select its name under Music → Playlists.
+4. Select a track. Progress and seeking start at that track's beginning.
+
+The library shows the CUE tracks instead of a second entry for the whole image. File manager still shows both physical files. The player does not change or split the audio file. An M3U entry for the image expands to its CUE tracks.
+
+`TITLE` and `PERFORMER` supply track names and artists. Missing track titles use the track number. The player accepts UTF-8, UTF-16 with a byte-order mark, and Windows-1252 sheets. It uses `INDEX 01` for track starts. It ignores `PREGAP` and `POSTGAP` and does not add silence.
+
+A sheet with an invalid track, missing file, excluded source folder or reference outside its volume is not imported. The original audio files remain available. If sheets share an audio file, the first valid sheet in scan order takes it.
+
+This update uses library format v4. Rebuild the library after updating, and use the matching echo-sync version. Existing audio files and settings do not need conversion.
 
 ### Music folders
 

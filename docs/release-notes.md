@@ -1,5 +1,11 @@
 # EchoPod release notes
 
+## Unreleased fork changes
+
+- External `.cue` files provide named tracks from single-file and multi-file albums. File manager opens their track lists. Music → Playlists also lists each sheet.
+- CUE tracks use relative progress, seeking and resume. Recent and audiobook bookmarks keep the position in the source file. Timed LRC lyrics use the source file's timeline.
+- The library format changes to v4. Rebuild the library and update echo-sync. Audio files remain unchanged. Device checks confirm FLAC and APE CUE playback.
+
 ## 0.15.0
 
 A lyrics page that themes can draw, ReplayGain, Vietnamese, more say over the volume buttons, a screen that can go dark in USB DAC mode, and fixes. This is now the recommended release for both the 8 GB and the 512 MB Echo Mini. Tested on one Echo Mini 8 GB.

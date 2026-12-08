@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "core/audio_range.h"
+
 typedef struct BuilderTrack {
     const char *path;
     const char *title;
@@ -19,6 +21,8 @@ typedef struct BuilderTrack {
     int8_t track_gain;
     int8_t album_gain;
     bool album_gain_known;
+    AudioRange range;
+    const char *cue_path;
 } BuilderTrack;
 
 typedef struct ByteSink {
@@ -59,9 +63,14 @@ void library_builder_init(LibraryBuilder *builder, void *memory, uint32_t size,
                           BuilderScratch scratch);
 void library_builder_folder_order(LibraryBuilder *builder, FolderOrder order);
 BuilderResult library_builder_add_track(LibraryBuilder *builder, const BuilderTrack *track);
+BuilderResult library_builder_find_file(LibraryBuilder *builder, const char *root_relative_path,
+                                        uint16_t *track);
+BuilderResult library_builder_replace_file(LibraryBuilder *builder, uint16_t track);
 BuilderResult library_builder_prepare(LibraryBuilder *builder);
 BuilderResult library_builder_begin_playlist(LibraryBuilder *builder, const char *name,
                                              const char *folder);
+BuilderResult library_builder_begin_cue_playlist(LibraryBuilder *builder, const char *name,
+                                                 const char *folder, const char *cue_path);
 BuilderResult library_builder_playlist_entry(LibraryBuilder *builder, const char *entry);
 BuilderResult library_builder_finish(LibraryBuilder *builder, ByteSink sink, uint32_t capacity,
                                      uint32_t *length);

@@ -19,6 +19,7 @@ enum {
     WORD_BYTES = 4,
     DECODE_TIMEOUT_MS = 10000,
     REPLY_TIMEOUT_MS = 200,
+    STOP_TIMEOUT_MS = 2000,
     SECTOR_BYTES = 512,
     MP3_PROGRAM_OFFSET = 0x241000,
     FLAC_PROGRAM_OFFSET = 0x280000,
@@ -161,7 +162,8 @@ static bool equalizer_moved(void)
 
 static bool equalizing(Core1Program program, uint32_t rate)
 {
-    return program == CORE1_PROGRAM_FLAC && rate <= EQUALIZER_MAX_RATE && equalizer_moved();
+    return (program == CORE1_PROGRAM_FLAC || program == CORE1_PROGRAM_APE) &&
+           rate <= EQUALIZER_MAX_RATE && equalizer_moved();
 }
 
 static bool hi_res(Core1Program program, uint32_t rate)
@@ -172,8 +174,8 @@ static bool hi_res(Core1Program program, uint32_t rate)
 static uint32_t stream_divider(Core1Program program, uint32_t rate, uint32_t pll_mhz)
 {
     bool heavy = program == CORE1_PROGRAM_AAC || program == CORE1_PROGRAM_OPUS ||
-                 program == CORE1_PROGRAM_VORBIS || equalizing(program, rate) ||
-                 hi_res(program, rate);
+                 program == CORE1_PROGRAM_VORBIS || program == CORE1_PROGRAM_APE ||
+                 equalizing(program, rate) || hi_res(program, rate);
     return heavy && pll_mhz <= FULL_SPEED_MHZ ? 1 : core1_divider_for(pll_mhz);
 }
 
@@ -190,7 +192,8 @@ static void share_equalizer(bool enabled)
 void board_core1_set_equalizer(const EqualizerCurve *curve)
 {
     equalizer_curve = *curve;
-    if (streaming && streaming_program == CORE1_PROGRAM_FLAC) {
+    if (streaming &&
+        (streaming_program == CORE1_PROGRAM_FLAC || streaming_program == CORE1_PROGRAM_APE)) {
         share_equalizer(streaming_divider == 1);
     }
 }
@@ -235,7 +238,8 @@ bool board_core1_start_stream(Core1Program program, uint32_t rate)
     }
     if (result == CORE1_OK) {
         register_write(CORE1_SHARED_COMMAND, CORE1_COMMAND_STREAM);
-        register_write(CORE1_SHARED_ACCEL_CLASSES, accel_classes);
+        register_write(CORE1_SHARED_ACCEL_CLASSES,
+                       program == CORE1_PROGRAM_APE ? 0 : accel_classes);
         share_equalizer(equalizing(program, rate) && divider == 1);
         share_sleep();
         result = core1_run(&BUS, REPLY_TIMEOUT_MS);
@@ -251,10 +255,39 @@ bool board_core1_start_stream(Core1Program program, uint32_t rate)
     return true;
 }
 
+void board_core1_quiesce(void)
+{
+    if (!streaming || streaming_program != CORE1_PROGRAM_APE) {
+        return;
+    }
+    const uint32_t request_address = CORE1_STREAM_CONTROL + offsetof(StreamControl, stop_request);
+    const uint32_t ack_address = CORE1_STREAM_CONTROL + offsetof(StreamControl, stop_ack);
+    register_write(CORE1_INPUT_CONTROL + offsetof(Core1InputControl, generation), 0);
+    register_write(CORE1_STREAM_CONTROL + offsetof(StreamControl, generation), 0);
+    uint32_t request = register_read(request_address) + 1;
+    if (request == 0) {
+        request = 1;
+    }
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    register_write(request_address, request);
+#if defined(__arm__)
+    __asm__ volatile("dsb\nsev" ::: "memory");
+#endif
+    uint32_t started = hal_clock_milliseconds();
+    while (register_read(ack_address) != request) {
+        if (hal_clock_milliseconds() - started >= STOP_TIMEOUT_MS) {
+            board_fail_stop();
+        }
+        hal_system_keep_alive();
+    }
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+}
+
 void board_core1_stop(void)
 {
     if (streaming) {
         board_start_record_step(HAL_START_STEP_CORE1_STOP);
+        board_core1_quiesce();
         stop_core1();
         streaming = false;
         board_start_record_step_done();

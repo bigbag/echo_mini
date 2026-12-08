@@ -25,6 +25,14 @@ typedef struct SimTrack {
     SimDecoder decoder;
     uint32_t token;
     bool open;
+    bool queued;
+    bool flushed;
+    AudioRange range;
+    uint64_t start;
+    uint64_t end;
+    uint64_t played;
+    uint64_t fraction;
+    char path[HOST_PATH_CAPACITY];
 } SimTrack;
 
 typedef struct SimAudio {
@@ -36,6 +44,13 @@ typedef struct SimAudio {
     int current;
     HalAudioState state;
     bool failed;
+    bool ahead;
+    uint32_t visible_token;
+    AudioRange visible_range;
+    uint64_t visible_start;
+    uint64_t visible_end;
+    uint64_t visible_played;
+    uint64_t visible_fraction;
     float gain;
     HalAudioGain analog_gain;
     HalAudioOutput output;
@@ -78,13 +93,30 @@ static void close_track(SimTrack *track)
     }
 }
 
-static bool open_track(SimTrack *track, const char *path, uint32_t token)
+static bool open_track(SimTrack *track, const char *path, uint32_t token, AudioRange range)
 {
     char host_path[HOST_PATH_CAPACITY];
     close_track(track);
     track->token = token;
+    track->range = range;
+    SDL_strlcpy(track->path, path, sizeof track->path);
     track->open = sim_storage_host_path(path, host_path, sizeof host_path) &&
                   sim_decoder_open(&track->decoder, host_path);
+    if (track->open) {
+        uint32_t rate = track->decoder.sample_rate;
+        track->start = (uint64_t)range.start_cd_frame * rate / 75;
+        track->end = range.end_cd_frame == 0 ? track->decoder.total_frames
+                                             : (uint64_t)range.end_cd_frame * rate / 75;
+        if (track->end > track->decoder.total_frames) {
+            track->end = track->decoder.total_frames;
+        }
+        if (track->start > track->end) {
+            track->start = track->end;
+        }
+        track->played = track->start;
+        track->fraction = 0;
+        track->flushed = false;
+    }
     return track->open;
 }
 
@@ -109,14 +141,80 @@ static void clear_stream(void)
 
 static bool switch_to_next(void)
 {
-    close_track(current_track());
-    if (!next_track()->open) {
+    SimTrack *current = current_track();
+    SimTrack *next = next_track();
+    if (!next->queued) {
         audio.state = HAL_AUDIO_STOPPED;
+        return false;
+    }
+    if (current->range.end_cd_frame != 0 &&
+        current->range.end_cd_frame == next->range.start_cd_frame &&
+        SDL_strcmp(current->path, next->path) == 0) {
+        current->token = next->token;
+        current->range = next->range;
+        current->start =
+            (uint64_t)current->range.start_cd_frame * current->decoder.sample_rate / 75;
+        current->end = current->range.end_cd_frame == 0 ? current->decoder.total_frames
+                                                        : (uint64_t)current->range.end_cd_frame *
+                                                              current->decoder.sample_rate / 75;
+        if (current->end > current->decoder.total_frames) {
+            current->end = current->decoder.total_frames;
+        }
+        if (current->start > current->end) {
+            current->start = current->end;
+        }
+        current->played = current->start;
+        current->fraction = 0;
+        current->flushed = false;
+        next->queued = false;
+        return true;
+    }
+    close_track(current);
+    next->queued = false;
+    if (!next->open || !sim_decoder_seek(&next->decoder, next->start)) {
+        audio.state = HAL_AUDIO_STOPPED;
+        audio.failed = true;
         return false;
     }
     audio.current = 1 - audio.current;
     use_stream_rate(current_track()->decoder.sample_rate);
     return true;
+}
+
+static bool finish_buffered_track(void)
+{
+    SimTrack *track = current_track();
+    if (track->decoder.frame < track->end || SDL_AudioStreamAvailable(audio.stream) > 0) {
+        return true;
+    }
+    SimTrack *next = next_track();
+    if (!audio.ahead && next->queued && track->range.end_cd_frame != 0 &&
+        track->range.end_cd_frame == next->range.start_cd_frame &&
+        SDL_strcmp(track->path, next->path) == 0) {
+        if (track->played < track->end) {
+            audio.ahead = true;
+            audio.visible_token = track->token;
+            audio.visible_range = track->range;
+            audio.visible_start = track->start;
+            audio.visible_end = track->end;
+            audio.visible_played = track->played;
+            audio.visible_fraction = track->fraction;
+        }
+        uint64_t fraction = track->fraction;
+        bool switched = switch_to_next();
+        if (switched && !audio.ahead) {
+            current_track()->fraction = fraction;
+        }
+        return switched;
+    }
+    if (!track->flushed) {
+        SDL_AudioStreamFlush(audio.stream);
+        track->flushed = true;
+        if (SDL_AudioStreamAvailable(audio.stream) > 0) {
+            return true;
+        }
+    }
+    return switch_to_next();
 }
 
 static int32_t to_fixed(float sample)
@@ -148,9 +246,15 @@ static bool decode_chunk(void)
     if (!track->open) {
         return false;
     }
-    uint64_t frames = sim_decoder_read_stereo(&track->decoder, chunk, CHUNK_FRAMES);
+    uint64_t wanted = track->end - track->decoder.frame;
+    if (wanted == 0) {
+        return finish_buffered_track();
+    }
+    uint64_t frames = sim_decoder_read_stereo(&track->decoder, chunk,
+                                              wanted < CHUNK_FRAMES ? wanted : CHUNK_FRAMES);
     if (frames == 0) {
-        return switch_to_next();
+        track->end = track->decoder.frame;
+        return finish_buffered_track();
     }
     equalize_chunk(frames, track->decoder.sample_rate);
     for (uint64_t sample = 0; sample < frames * STEREO; sample++) {
@@ -178,6 +282,34 @@ static void fill_audio(void *userdata, Uint8 *output, int length)
             break;
         }
         filled += got;
+        SimTrack *track = current_track();
+        uint64_t rate = audio.virtual_output ? track->decoder.sample_rate : DEVICE_RATE;
+        uint64_t frames = (uint64_t)(got / BYTES_PER_FRAME);
+        if (audio.ahead) {
+            uint64_t remaining =
+                (audio.visible_end - audio.visible_played) * rate - audio.visible_fraction;
+            uint64_t needed =
+                (remaining + track->decoder.sample_rate - 1) / track->decoder.sample_rate;
+            uint64_t taken = frames < needed ? frames : needed;
+            audio.visible_fraction += taken * track->decoder.sample_rate;
+            audio.visible_played += audio.visible_fraction / rate;
+            audio.visible_fraction %= rate;
+            frames -= taken;
+            if (audio.visible_played >= audio.visible_end) {
+                track->played += audio.visible_played - audio.visible_end;
+                track->fraction = audio.visible_fraction;
+                audio.ahead = false;
+            }
+        }
+        track->fraction += frames * track->decoder.sample_rate;
+        track->played += track->fraction / rate;
+        track->fraction %= rate;
+        if (track->played > track->end) {
+            track->played = track->end;
+        }
+        if (track->decoder.frame >= track->end && SDL_AudioStreamAvailable(audio.stream) == 0) {
+            finish_buffered_track();
+        }
     }
     SDL_memset(output + filled, 0, (size_t)(length - filled));
 }
@@ -229,9 +361,17 @@ void sim_audio_tick(uint32_t elapsed_ms)
     if (!audio.virtual_output || audio.state != HAL_AUDIO_PLAYING || !track->open) {
         return;
     }
-    track->decoder.frame += frames_for(elapsed_ms, track->decoder.sample_rate);
-    if (track->decoder.frame >= track->decoder.total_frames) {
-        switch_to_next();
+    uint64_t frames = frames_for(elapsed_ms, track->decoder.sample_rate);
+    while (frames > 0 && audio.state == HAL_AUDIO_PLAYING) {
+        track = current_track();
+        uint64_t available = track->end > track->played ? track->end - track->played : 0;
+        uint64_t take = frames < available ? frames : available;
+        track->played += take;
+        track->decoder.frame = track->played;
+        frames -= take;
+        if (track->played == track->end && !switch_to_next()) {
+            break;
+        }
     }
 }
 
@@ -248,6 +388,7 @@ void sim_audio_stop(void)
     close_track(&audio.slots[0]);
     close_track(&audio.slots[1]);
     audio.state = HAL_AUDIO_STOPPED;
+    audio.ahead = false;
     audio.failed = false;
     audio.slots[0].token = 0;
     audio.slots[1].token = 0;
@@ -258,18 +399,29 @@ void hal_audio_shutdown(void)
     sim_audio_stop();
 }
 
-bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
+bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token, AudioRange range)
 {
+    if (range.end_cd_frame != 0 && range.end_cd_frame <= range.start_cd_frame) {
+        return false;
+    }
     if (!audio.virtual_output && audio.device == 0 && !open_device()) {
         audio.failed = true;
         return false;
     }
     lock();
+    audio.ahead = false;
     close_track(next_track());
-    bool opened = open_track(current_track(), path, token);
+    next_track()->queued = false;
+    bool opened = open_track(current_track(), path, token, range);
     if (opened) {
-        SimDecoder *decoder = &current_track()->decoder;
-        sim_decoder_seek(decoder, frames_for(start_ms, decoder->sample_rate));
+        SimTrack *track = current_track();
+        SimDecoder *decoder = &track->decoder;
+        uint64_t target = track->start + frames_for(start_ms, decoder->sample_rate);
+        if (target > track->end) {
+            target = track->end;
+        }
+        opened = sim_decoder_seek(decoder, target);
+        track->played = target;
         use_stream_rate(decoder->sample_rate);
         clear_stream();
     }
@@ -279,12 +431,36 @@ bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
     return opened;
 }
 
-bool hal_audio_queue_next(const char *path, uint32_t token)
+bool hal_audio_queue_next(const char *path, uint32_t token, AudioRange range)
 {
+    if (path != NULL && range.end_cd_frame != 0 && range.end_cd_frame <= range.start_cd_frame) {
+        return false;
+    }
     lock();
-    close_track(next_track());
+    if (audio.ahead) {
+        unlock();
+        return false;
+    }
+    SimTrack *next = next_track();
+    SimTrack *current = current_track();
+    close_track(next);
+    next->queued = false;
     if (path != NULL) {
-        open_track(next_track(), path, token);
+        bool contiguous = current->open && current->range.end_cd_frame != 0 &&
+                          current->range.end_cd_frame == range.start_cd_frame &&
+                          SDL_strcmp(current->path, path) == 0;
+        if (contiguous) {
+            SDL_strlcpy(next->path, path, sizeof next->path);
+            next->range = range;
+            next->token = token;
+            next->queued = true;
+        } else {
+            next->queued = open_track(next, path, token, range);
+        }
+        if (next->queued && audio.state == HAL_AUDIO_STOPPED && current->open &&
+            current->played >= current->end && switch_to_next()) {
+            audio.state = HAL_AUDIO_PLAYING;
+        }
     }
     unlock();
     return true;
@@ -312,8 +488,28 @@ void hal_audio_seek(uint32_t position_ms)
 {
     lock();
     SimTrack *track = current_track();
+    if (audio.ahead) {
+        SimTrack *next = next_track();
+        SDL_strlcpy(next->path, track->path, sizeof next->path);
+        next->range = track->range;
+        next->token = track->token;
+        next->queued = true;
+        track->token = audio.visible_token;
+        track->range = audio.visible_range;
+        track->start = audio.visible_start;
+        track->end = audio.visible_end;
+        audio.ahead = false;
+    }
     if (track->open) {
-        sim_decoder_seek(&track->decoder, frames_for(position_ms, track->decoder.sample_rate));
+        uint64_t target = track->start + frames_for(position_ms, track->decoder.sample_rate);
+        if (target > track->end) {
+            target = track->end;
+        }
+        if (sim_decoder_seek(&track->decoder, target)) {
+            track->played = target;
+            track->fraction = 0;
+            track->flushed = false;
+        }
         clear_stream();
     }
     unlock();
@@ -438,11 +634,14 @@ HalAudioStatus hal_audio_status(void)
     lock();
     SimTrack *track = current_track();
     uint32_t rate = track->decoder.sample_rate;
-    uint64_t position =
-        track->open && rate > 0 ? track->decoder.frame * MILLISECONDS_PER_SECOND / rate : 0;
+    uint64_t played = audio.ahead ? audio.visible_played : track->played;
+    uint64_t start = audio.ahead ? audio.visible_start : track->start;
+    uint64_t position = track->open && rate > 0 && played >= start
+                            ? (played - start) * MILLISECONDS_PER_SECOND / rate
+                            : 0;
     HalAudioStatus status = {
         .state = audio.state,
-        .token = track->token,
+        .token = audio.ahead ? audio.visible_token : track->token,
         .position_ms = (uint32_t)position,
         .failed = audio.failed,
         .idle = audio.state == HAL_AUDIO_STOPPED,

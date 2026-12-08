@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "core/audio_range.h"
 #include "dsp/equalizer.h"
 
 enum {
@@ -64,7 +65,8 @@ typedef enum HalAudioCodec {
     HAL_AUDIO_CODEC_AAC,
     HAL_AUDIO_CODEC_OPUS,
     HAL_AUDIO_CODEC_QOA,
-    HAL_AUDIO_CODEC_VORBIS
+    HAL_AUDIO_CODEC_VORBIS,
+    HAL_AUDIO_CODEC_APE
 } HalAudioCodec;
 
 typedef struct HalAudioFormat {
@@ -135,8 +137,8 @@ typedef struct HalJackPins {
 extern "C" {
 #endif
 
-bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token);
-bool hal_audio_queue_next(const char *path, uint32_t token);
+bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token, AudioRange range);
+bool hal_audio_queue_next(const char *path, uint32_t token, AudioRange range);
 void hal_audio_pause(void);
 void hal_audio_resume(void);
 void hal_audio_shutdown(void);

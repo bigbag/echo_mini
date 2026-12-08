@@ -1,3 +1,4 @@
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_library(echo_check STATIC support/check.c)
 target_include_directories(echo_check PUBLIC support)
 target_link_libraries(echo_check PRIVATE echo_options)
@@ -79,7 +80,7 @@ echo_add_unit_test(NAME test_equalizer
 echo_add_unit_test(NAME test_equalizer_file SOURCES sound/test_equalizer_file.c LIBRARIES echo_sound)
 echo_add_unit_test(NAME test_equalizer_text SOURCES sound/test_equalizer_text.c LIBRARIES echo_sound)
 
-foreach(library_test block_cache library library_browse favorites covers sort_key track_fields playlist_reader music_fingerprint music_folders mp4_chapters)
+foreach(library_test block_cache library library_browse favorites covers sort_key track_fields playlist_reader cue_reader music_fingerprint music_folders mp4_chapters)
     echo_add_unit_test(NAME test_${library_test}
         SOURCES library/test_${library_test}.c
         LIBRARIES echo_library_fixtures
@@ -271,7 +272,7 @@ echo_add_unit_test(NAME test_equalizer_screen
 )
 echo_add_unit_test(NAME test_now_playing_screen
     SOURCES app/test_now_playing_screen.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_scan
+    LIBRARIES echo_app echo_library_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_diagnostics_values
@@ -322,6 +323,20 @@ echo_add_unit_test(NAME test_test_pattern_screen
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 
+echo_add_unit_test(NAME test_ape_accel SOURCES device/test_ape_accel.c LIBRARIES echo_device_logic)
+echo_add_unit_test(NAME test_core1_input SOURCES device/test_core1_input.c LIBRARIES echo_device_logic)
+target_compile_options(test_ape_accel PRIVATE -UNDEBUG)
+target_compile_options(test_core1_input PRIVATE -UNDEBUG)
+echo_add_unit_test(NAME test_ape_decode_probe SOURCES device/test_ape_decode_probe.c
+    LIBRARIES echo_device_logic echo_app
+    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/platform/device/board)
+target_compile_options(test_ape_decode_probe PRIVATE -UNDEBUG -ffunction-sections -fdata-sections)
+if(APPLE)
+    target_link_options(test_ape_decode_probe PRIVATE -Wl,-dead_strip)
+else()
+    target_link_options(test_ape_decode_probe PRIVATE -Wl,--gc-sections)
+endif()
+
 foreach(device_test audio_math backlight image_date battery_gauge watchdog panic_text stall_watch bt_module card_write core1_control start_record stack_mark dac_sequence dma_loop flac_accel jack_sense key_ladder key_scanner msc np_faces_gate panel pcf8563 pll sd_card sleep_meter stream_drift tick_clock updater usb_audio usb_audio_sink usb_device usb_fallback usb_connection wav_source vbus_debounce wheel_decoder)
     echo_add_unit_test(NAME test_${device_test}
         SOURCES device/test_${device_test}.c
@@ -345,6 +360,29 @@ echo_add_unit_test(NAME test_flac_source
     LIBRARIES echo_device_logic
 )
 target_compile_definitions(test_flac_source PRIVATE ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+add_executable(test_ape codec/test_ape.c)
+target_link_libraries(test_ape PRIVATE echo_codec echo_options)
+target_compile_options(test_ape PRIVATE -UNDEBUG)
+echo_add_unit_test(NAME test_ape_filters SOURCES codec/test_ape_filters.c LIBRARIES echo_codec)
+target_compile_options(test_ape_filters PRIVATE -UNDEBUG)
+add_executable(test_ape_reader codec/test_ape_reader.c)
+target_link_libraries(test_ape_reader PRIVATE echo_codec echo_options)
+target_compile_options(test_ape_reader PRIVATE -UNDEBUG)
+add_test(NAME test_ape_reader_normal COMMAND test_ape_reader
+    ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ape/matrix_24bit_2ch_2000.ape 2)
+add_test(NAME test_ape_reader_interim COMMAND test_ape_reader
+    ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ape/interim_24bit_2ch_noise_2000.ape 3)
+add_test(NAME test_ape COMMAND test_ape
+    ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ape/matrix_24bit_2ch_2000.ape
+    ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ape/interim_boundary_24bit_2ch.ape)
+add_executable(ape_corpus_driver codec/ape_corpus_driver.c)
+target_link_libraries(ape_corpus_driver PRIVATE echo_codec echo_options)
+add_test(NAME test_ape_corpus
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/codec/test_ape_corpus.py
+        $<TARGET_FILE:ape_corpus_driver> ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ape)
+add_test(NAME test_ape_decode_report
+    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/tests/test_ape_decode_probe.py)
+
 echo_add_unit_test(NAME test_flac
     SOURCES codec/test_flac.c codec/flac_writer.c
     LIBRARIES echo_codec
@@ -396,6 +434,11 @@ echo_add_unit_test(NAME test_core1_stream
     PRIVATE_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/codec
 )
 target_compile_definitions(test_core1_stream PRIVATE ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+echo_add_unit_test(NAME test_core1_ape
+    SOURCES device/test_core1_ape.c
+    LIBRARIES echo_device_logic
+)
+target_compile_definitions(test_core1_ape PRIVATE ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 echo_add_unit_test(NAME test_cover_grid
     SOURCES image/test_cover_grid.c
     LIBRARIES echo_image
@@ -428,6 +471,7 @@ echo_add_unit_test(NAME test_scrobbler_card
 target_compile_definitions(test_scrobbler_card PRIVATE ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 if(ECHO_BUILD_SIM)
+    find_package(SDL2 CONFIG REQUIRED)
     echo_add_unit_test(NAME test_sim_options
         SOURCES sim/test_sim_options.c
         LIBRARIES echo_sim_options
@@ -441,6 +485,15 @@ if(ECHO_BUILD_SIM)
         LIBRARIES echo_sim_decoder
     )
     target_compile_definitions(test_sim_decoder PRIVATE
+        ECHO_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}"
+        ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+    )
+    echo_add_unit_test(NAME test_sim_audio
+        SOURCES sim/test_sim_audio.c
+        LIBRARIES echo_sim_decoder echo_sim_storage echo_dsp SDL2::SDL2
+    )
+    target_compile_definitions(test_sim_audio PRIVATE
+        SDL_MAIN_HANDLED
         ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     )
     echo_add_unit_test(NAME test_sim_storage
@@ -480,7 +533,6 @@ if(ECHO_BUILD_SIM)
     )
 endif()
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 find_program(FSCK_MSDOS fsck_msdos)
 find_program(FSCK_EXFAT fsck_exfat)
@@ -648,6 +700,7 @@ if(EXISTS ${ECHO_TOOLS_PYTHON})
         COMMAND ${ECHO_TOOLS_PYTHON} ${PROJECT_SOURCE_DIR}/tools/library_fixture.py
             --output ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/small_library.db
             --tracks-only-output ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/small_library_tracks.db
+            --cue-output ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/cue_library.db
             --check
     )
 else()

@@ -4,6 +4,7 @@
 
 #include "builder_internal.h"
 #include "core/hash.h"
+#include "library/library.h"
 #include "library/spoken_path.h"
 
 enum {
@@ -165,6 +166,8 @@ void library_builder_init(LibraryBuilder *builder, void *memory, uint32_t size,
         return;
     }
     scan->chain_depth = 0;
+    scan->free_row = 0;
+    scan->admitted_ready = false;
     scan->chain_path_length = 0;
     for (int field = 0; field < BUILDER_FIELDS; field++) {
         scan->previous_text[field] = BUILDER_UNSET;
@@ -308,7 +311,7 @@ BuilderResult library_builder_add_track(LibraryBuilder *builder, const BuilderTr
     if (state->prepare_done) {
         return BUILDER_OUT_OF_MEMORY;
     }
-    if (state->track_count >= BUILDER_MAX_INDEX) {
+    if (state->track_count >= BUILDER_MAX_INDEX && state->scan->free_row == 0) {
         return BUILDER_TOO_MANY;
     }
     TrackRow row = {.year = track->year,
@@ -320,29 +323,285 @@ BuilderResult library_builder_add_track(LibraryBuilder *builder, const BuilderTr
                     .album_gain_known = track->album_gain_known ? 1 : 0,
                     .track_gain = track->track_gain,
                     .album_gain = track->album_gain,
-                    .duration_ms = track->duration_ms};
+                    .duration_ms = track->duration_ms,
+                    .range = track->range};
     const char *texts[BUILDER_FIELDS - 1] = {track->title, track->artist, track->album_artist,
                                              track->album, track->genre};
     bool stored = place_path(state, track->path, &row);
     for (int field = 0; stored && field < BUILDER_FIELDS - 1; field++) {
         stored = store_field(state, field, texts[field], builder_text_length(texts[field]), &row);
     }
+    if (stored && track->cue_path != NULL && track->cue_path[0] != '\0') {
+        uint32_t length = builder_text_length(track->cue_path);
+        if (length >= BUILDER_TEXT_CAPACITY) {
+            state->arena.failed = true;
+            stored = false;
+        } else {
+            row.cue_length = (uint16_t)length;
+            row.cue_path = heap_put(state, track->cue_path, length);
+            stored = row.cue_path != BUILDER_UNSET;
+        }
+    }
     uint8_t bytes[BUILDER_ROW_SIZE];
     builder_row_encode(&row, bytes);
-    if (!stored || !out_put(&state->scan->rows, bytes, sizeof bytes)) {
+    if (!stored) {
         return outcome(state) != BUILDER_OK ? outcome(state) : BUILDER_OUT_OF_MEMORY;
+    }
+    if (state->scan->free_row != 0) {
+        uint32_t index = state->scan->free_row - 1;
+        uint8_t previous[BUILDER_ROW_SIZE];
+        uint32_t offset = state->rows.offset + index * BUILDER_ROW_SIZE;
+        if (!store_read(&state->store, offset, previous, sizeof previous) ||
+            !store_write(&state->store, offset, bytes, sizeof bytes)) {
+            return outcome(state);
+        }
+        state->scan->free_row = builder_get32(previous + 52);
+    } else {
+        if (!out_put(&state->scan->rows, bytes, sizeof bytes)) {
+            return outcome(state) != BUILDER_OK ? outcome(state) : BUILDER_OUT_OF_MEMORY;
+        }
+        state->track_count++;
     }
     uint32_t title = row.length[BUILDER_TITLE];
     state->text_bytes +=
         (title > 0 ? title + 1 : 0) + state->scan->chain_path_length + row.length[BUILDER_FILE] + 1;
-    state->track_count++;
     return BUILDER_OK;
+}
+
+static bool scan_row(BuilderState *state, uint32_t track, uint8_t *bytes)
+{
+    return store_read(&state->store, state->rows.offset + track * BUILDER_ROW_SIZE, bytes,
+                      BUILDER_ROW_SIZE);
+}
+
+static bool scan_path(BuilderState *state, const uint8_t *bytes, char *path)
+{
+    TrackRow row;
+    builder_row_decode(bytes, &row);
+    FolderRow folders[BUILDER_MAX_DEPTH];
+    uint32_t depth = 0;
+    uint16_t node = row.folder;
+    while (node != 0) {
+        uint8_t raw[BUILDER_FOLDER_SIZE];
+        if (depth == BUILDER_MAX_DEPTH ||
+            !store_read(&state->store, state->folders.offset + node * BUILDER_FOLDER_SIZE, raw,
+                        sizeof raw)) {
+            return false;
+        }
+        builder_folder_decode(raw, &folders[depth]);
+        node = folders[depth++].parent;
+    }
+    uint32_t used = 0;
+    while (depth > 0) {
+        FolderRow *folder = &folders[--depth];
+        if (used + folder->length + 1 >= BUILDER_TEXT_CAPACITY ||
+            !store_read(&state->store, folder->name, path + used, folder->length)) {
+            return false;
+        }
+        used += folder->length;
+        path[used++] = '/';
+    }
+    uint32_t length = row.length[BUILDER_FILE];
+    if (used + length >= BUILDER_TEXT_CAPACITY ||
+        !store_read(&state->store, row.text[BUILDER_FILE], path + used, length)) {
+        return false;
+    }
+    path[used + length] = '\0';
+    return true;
+}
+
+static bool admitted_index(BuilderState *state)
+{
+    ScanTime *scan = state->scan;
+    if (scan->admitted_ready) {
+        return true;
+    }
+    if (!out_close(&scan->rows) || !out_close(&scan->folders) || !out_close(&scan->heap)) {
+        return false;
+    }
+    uint32_t slots = 1;
+    while (slots < state->track_count * 2u) {
+        slots *= 2;
+    }
+    uint32_t bytes = slots * 16;
+    uint32_t end = state->store.io.size & ~3u;
+    if (bytes > end || end - bytes < out_position(&scan->heap)) {
+        state->store.failed = true;
+        return false;
+    }
+    scan->admitted_index = end - bytes;
+    scan->admitted_mask = slots - 1;
+    scan->admitted_count = state->track_count;
+    scan->heap.limit = scan->admitted_index - scan->heap.start;
+    uint8_t zero[256] = {0};
+    for (uint32_t offset = 0; offset < bytes;) {
+        uint32_t length = bytes - offset;
+        length = length < sizeof zero ? length : sizeof zero;
+        if (!store_write(&state->store, scan->admitted_index + offset, zero, length)) {
+            return false;
+        }
+        offset += length;
+    }
+    for (uint32_t track = 0; track < scan->admitted_count; track++) {
+        uint8_t row[BUILDER_ROW_SIZE];
+        char path[BUILDER_TEXT_CAPACITY];
+        if (!scan_row(state, track, row) || !scan_path(state, row, path)) {
+            return false;
+        }
+        uint32_t hash = hash_update(HASH_START, path, builder_text_length(path));
+        for (uint32_t slot = hash & scan->admitted_mask;; slot = (slot + 1) & scan->admitted_mask) {
+            uint8_t entry[16];
+            uint32_t address = scan->admitted_index + slot * (uint32_t)sizeof entry;
+            if (!store_read(&state->store, address, entry, sizeof entry)) {
+                return false;
+            }
+            if (builder_get32(entry + 4) == 0) {
+                builder_put32(entry, hash);
+                builder_put32(entry + 4, track + 1);
+                builder_put32(entry + 8, builder_get32(row + 4 * BUILDER_FILE));
+                builder_put16(entry + 12, builder_get16(row + 36));
+                builder_put16(entry + 14, builder_get16(row + 24 + 2 * BUILDER_FILE));
+                if (!store_write(&state->store, address, entry, sizeof entry)) {
+                    return false;
+                }
+                break;
+            }
+        }
+    }
+    scan->admitted_ready = true;
+    return true;
+}
+
+BuilderResult library_builder_find_file(LibraryBuilder *builder, const char *path, uint16_t *track)
+{
+    BuilderState *state = state_of(builder);
+    *track = BUILDER_NONE;
+    if (state == NULL || state->scan == NULL || state->prepare_done) {
+        return BUILDER_OUT_OF_MEMORY;
+    }
+    if (!admitted_index(state)) {
+        return outcome(state) == BUILDER_OK ? BUILDER_OUT_OF_MEMORY : outcome(state);
+    }
+    ScanTime *scan = state->scan;
+    uint32_t hash = hash_update(HASH_START, path, builder_text_length(path));
+    for (uint32_t slot = hash & scan->admitted_mask;; slot = (slot + 1) & scan->admitted_mask) {
+        uint8_t entry[16];
+        if (!store_read(&state->store, scan->admitted_index + slot * (uint32_t)sizeof entry, entry,
+                        sizeof entry)) {
+            return outcome(state);
+        }
+        uint32_t value = builder_get32(entry + 4);
+        if (value == 0) {
+            return BUILDER_OK;
+        }
+        if (builder_get32(entry) != hash) {
+            continue;
+        }
+        uint8_t row[BUILDER_ROW_SIZE] = {0};
+        builder_put32(row + 4 * BUILDER_FILE, builder_get32(entry + 8));
+        builder_put16(row + 36, builder_get16(entry + 12));
+        builder_put16(row + 24 + 2 * BUILDER_FILE, builder_get16(entry + 14));
+        char candidate[BUILDER_TEXT_CAPACITY];
+        if (!scan_path(state, row, candidate)) {
+            return outcome(state) == BUILDER_OK ? BUILDER_OUT_OF_MEMORY : outcome(state);
+        }
+        uint32_t length = builder_text_length(candidate);
+        if (length == builder_text_length(path) && same_text(candidate, path, length)) {
+            if ((value & UINT32_C(0x80000000)) == 0) {
+                *track = (uint16_t)(value - 1);
+            }
+            return BUILDER_OK;
+        }
+    }
+}
+
+BuilderResult library_builder_replace_file(LibraryBuilder *builder, uint16_t track)
+{
+    BuilderState *state = state_of(builder);
+    if (state == NULL || state->scan == NULL || !state->scan->admitted_ready ||
+        track >= state->scan->admitted_count) {
+        return BUILDER_OUT_OF_MEMORY;
+    }
+    uint8_t row[BUILDER_ROW_SIZE];
+    if (!scan_row(state, track, row)) {
+        return outcome(state);
+    }
+    if ((row[42] & BUILDER_ROW_SUPPRESSED_BIT) != 0) {
+        return BUILDER_OUT_OF_MEMORY;
+    }
+    char path[BUILDER_TEXT_CAPACITY];
+    if (!scan_path(state, row, path)) {
+        return outcome(state) == BUILDER_OK ? BUILDER_OUT_OF_MEMORY : outcome(state);
+    }
+    ScanTime *scan = state->scan;
+    uint32_t hash = hash_update(HASH_START, path, builder_text_length(path));
+    for (uint32_t slot = hash & scan->admitted_mask;; slot = (slot + 1) & scan->admitted_mask) {
+        uint8_t entry[16];
+        uint32_t address = scan->admitted_index + slot * (uint32_t)sizeof entry;
+        if (!store_read(&state->store, address, entry, sizeof entry)) {
+            return outcome(state);
+        }
+        if (builder_get32(entry + 4) == (uint32_t)track + 1) {
+            builder_put32(entry + 4, ((uint32_t)track + 1) | UINT32_C(0x80000000));
+            if (!store_write(&state->store, address, entry, sizeof entry)) {
+                return outcome(state);
+            }
+            break;
+        }
+        if (builder_get32(entry + 4) == 0) {
+            return BUILDER_OUT_OF_MEMORY;
+        }
+    }
+    builder_put32(row + 52, scan->free_row);
+    row[42] |= BUILDER_ROW_SUPPRESSED_BIT;
+    if (!store_write(&state->store, state->rows.offset + track * BUILDER_ROW_SIZE, row,
+                     sizeof row)) {
+        return outcome(state);
+    }
+    scan->free_row = (uint32_t)track + 1;
+    return BUILDER_OK;
+}
+
+static bool compact_tracks(BuilderState *state)
+{
+    if (!state->scan->admitted_ready) {
+        return true;
+    }
+    uint32_t kept = 0;
+    state->text_bytes = 0;
+    for (uint32_t track = 0; track < state->track_count; track++) {
+        uint8_t bytes[BUILDER_ROW_SIZE];
+        if (!scan_row(state, track, bytes)) {
+            return false;
+        }
+        if ((bytes[42] & BUILDER_ROW_SUPPRESSED_BIT) != 0) {
+            continue;
+        }
+        char path[BUILDER_TEXT_CAPACITY];
+        if (!scan_path(state, bytes, path)) {
+            return false;
+        }
+        TrackRow row;
+        builder_row_decode(bytes, &row);
+        uint32_t title = row.length[BUILDER_TITLE];
+        state->text_bytes += (title ? title + 1 : 0) + builder_text_length(path) + 1;
+        if (kept != track &&
+            !store_write(&state->store, state->rows.offset + kept * BUILDER_ROW_SIZE, bytes,
+                         sizeof bytes)) {
+            return false;
+        }
+        kept++;
+    }
+    state->track_count = kept;
+    state->scan->rows.written = kept * BUILDER_ROW_SIZE;
+    return true;
 }
 
 static bool finish_scan(BuilderState *state, uint32_t scan_mark)
 {
     ScanTime *scan = state->scan;
-    bool closed = out_close(&scan->rows) && out_close(&scan->folders) && out_close(&scan->heap);
+    bool closed = out_close(&scan->rows) && out_close(&scan->folders) && out_close(&scan->heap) &&
+                  compact_tracks(state);
     state->store.end = (out_position(&scan->heap) + 3) & ~3u;
     state->scan = NULL;
     state->arena.used = scan_mark;
@@ -379,6 +638,140 @@ static bool open_playlists(BuilderState *state, Prepared *prepared)
     return true;
 }
 
+static bool cue_row(BuilderState *state, Prepared *prepared, uint32_t position, TrackRow *row)
+{
+    return builder_read_row(&prepared->rows, state, prepared->positions[position], row);
+}
+
+static bool cue_slot(BuilderState *state, Prepared *prepared, const char *path, uint32_t length,
+                     uint32_t *address, uint32_t *head)
+{
+    uint32_t hash = hash_update(HASH_START, path, length);
+    for (uint32_t slot = hash & prepared->cue_mask;; slot = (slot + 1) & prepared->cue_mask) {
+        uint8_t entry[8];
+        *address = prepared->cue_table.offset + slot * (uint32_t)sizeof entry;
+        if (!store_read(&state->store, *address, entry, sizeof entry)) {
+            return false;
+        }
+        *head = builder_get32(entry + 4);
+        if (*head == 0) {
+            return true;
+        }
+        if (builder_get32(entry) != hash) {
+            continue;
+        }
+        TrackRow row;
+        char text[BUILDER_TEXT_CAPACITY];
+        if (!cue_row(state, prepared, *head - 1, &row) ||
+            !builder_read_text(&prepared->heap, row.cue_path, row.cue_length, text)) {
+            return false;
+        }
+        if (row.cue_length == length && same_text(path, text, length)) {
+            return true;
+        }
+    }
+}
+
+static bool cue_link_read(BuilderState *state, Prepared *prepared, uint32_t position,
+                          uint32_t *next)
+{
+    uint8_t bytes[4];
+    if (!store_read(&state->store, prepared->cue_next.offset + position * 4, bytes, sizeof bytes)) {
+        return false;
+    }
+    *next = builder_get32(bytes);
+    return true;
+}
+
+static bool cue_link_write(BuilderState *state, uint32_t address, uint32_t next)
+{
+    uint8_t bytes[4];
+    builder_put32(bytes, next);
+    return store_write(&state->store, address, bytes, sizeof bytes);
+}
+
+static bool index_cues(BuilderState *state, Prepared *prepared)
+{
+    prepared->cue_table = (Region){0};
+    uint32_t count = 0;
+    for (uint32_t position = 0; position < state->track_count; position++) {
+        TrackRow row;
+        if (!cue_row(state, prepared, position, &row)) {
+            return false;
+        }
+        count += row.cue_length != 0;
+    }
+    if (count == 0) {
+        return true;
+    }
+    uint32_t slots = 1;
+    while (slots < count * 2u) {
+        slots *= 2;
+    }
+    prepared->cue_table = store_take(&state->store, slots * 8);
+    prepared->cue_next = store_take(&state->store, state->track_count * 4);
+    prepared->cue_mask = slots - 1;
+    if (state->store.failed) {
+        return false;
+    }
+    uint8_t zero[256] = {0};
+    for (uint32_t offset = 0; offset < prepared->cue_table.size;) {
+        uint32_t length = prepared->cue_table.size - offset;
+        length = length < sizeof zero ? length : sizeof zero;
+        if (!store_write(&state->store, prepared->cue_table.offset + offset, zero, length)) {
+            return false;
+        }
+        offset += length;
+    }
+    for (uint32_t position = 0; position < state->track_count; position++) {
+        TrackRow row;
+        if (!cue_row(state, prepared, position, &row)) {
+            return false;
+        }
+        if (row.cue_length == 0) {
+            continue;
+        }
+        char path[BUILDER_TEXT_CAPACITY];
+        if (!builder_read_text(&prepared->heap, row.cue_path, row.cue_length, path)) {
+            return false;
+        }
+        uint32_t address, head;
+        if (!cue_slot(state, prepared, path, row.cue_length, &address, &head)) {
+            return false;
+        }
+        if (head == 0) {
+            uint8_t entry[8];
+            builder_put32(entry, hash_update(HASH_START, path, row.cue_length));
+            builder_put32(entry + 4, position + 1);
+            if (!store_write(&state->store, address, entry, sizeof entry) ||
+                !cue_link_write(state, prepared->cue_next.offset + position * 4, 0)) {
+                return false;
+            }
+            continue;
+        }
+        uint32_t link_address = address + 4;
+        uint32_t next = head;
+        while (next != 0) {
+            TrackRow other;
+            if (!cue_row(state, prepared, next - 1, &other)) {
+                return false;
+            }
+            if (row.number < other.number) {
+                break;
+            }
+            link_address = prepared->cue_next.offset + (next - 1) * 4;
+            if (!cue_link_read(state, prepared, next - 1, &next)) {
+                return false;
+            }
+        }
+        if (!cue_link_write(state, prepared->cue_next.offset + position * 4, next) ||
+            !cue_link_write(state, link_address, position + 1)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 BuilderResult library_builder_prepare(LibraryBuilder *builder)
 {
     BuilderState *state = state_of(builder);
@@ -400,7 +793,7 @@ BuilderResult library_builder_prepare(LibraryBuilder *builder)
     ready = ready && prepared != NULL && open_caches(state, prepared) &&
             builder_guess_album_artists(state, prepared) && builder_rank(state, prepared) &&
             builder_model(state, prepared) && open_playlists(state, prepared) &&
-            builder_index_paths(state, prepared);
+            builder_index_paths(state, prepared) && index_cues(state, prepared);
     state->prepare_result = outcome(state);
     if (!ready && state->prepare_result == BUILDER_OK) {
         state->prepare_result = BUILDER_OUT_OF_MEMORY;
@@ -441,6 +834,48 @@ BuilderResult library_builder_begin_playlist(LibraryBuilder *builder, const char
     return BUILDER_OK;
 }
 
+static BuilderResult append_playlist_track(BuilderState *state, uint32_t position)
+{
+    Prepared *prepared = state->prepared;
+    uint8_t bytes[2];
+    builder_put16(bytes, position);
+    if (!out_put(&prepared->playlist_link_out, bytes, sizeof bytes)) {
+        return outcome(state);
+    }
+    prepared->playlist_link_count++;
+    prepared->playlists[prepared->playlist_count - 1].count++;
+    return BUILDER_OK;
+}
+
+BuilderResult library_builder_begin_cue_playlist(LibraryBuilder *builder, const char *name,
+                                                 const char *folder, const char *cue_path)
+{
+    BuilderResult result = library_builder_prepare(builder);
+    if (result != BUILDER_OK) {
+        return result;
+    }
+    BuilderState *state = state_of(builder);
+    Prepared *prepared = state->prepared;
+    uint32_t address, head;
+    if (prepared->cue_table.size == 0 ||
+        !cue_slot(state, prepared, cue_path, builder_text_length(cue_path), &address, &head) ||
+        head == 0) {
+        return outcome(state) == BUILDER_OK ? BUILDER_OUT_OF_MEMORY : outcome(state);
+    }
+    result = library_builder_begin_playlist(builder, name, folder);
+    if (result != BUILDER_OK) {
+        return result;
+    }
+    prepared->playlists[prepared->playlist_count - 1].reserved = LIBRARY_GROUP_CUE;
+    while (head != 0 && result == BUILDER_OK) {
+        result = append_playlist_track(state, head - 1);
+        if (!cue_link_read(state, prepared, head - 1, &head)) {
+            return outcome(state);
+        }
+    }
+    return result;
+}
+
 BuilderResult library_builder_playlist_entry(LibraryBuilder *builder, const char *entry)
 {
     BuilderState *state = state_of(builder);
@@ -456,13 +891,46 @@ BuilderResult library_builder_playlist_entry(LibraryBuilder *builder, const char
     if (position == BUILDER_UNSET) {
         return BUILDER_OK;
     }
-    uint8_t bytes[2];
-    builder_put16(bytes, position);
-    if (!out_put(&prepared->playlist_link_out, bytes, sizeof bytes)) {
+    TrackRow row;
+    if (!cue_row(state, prepared, position, &row)) {
+        return outcome(state) == BUILDER_OK ? BUILDER_OUT_OF_MEMORY : outcome(state);
+    }
+    if (row.cue_length == 0) {
+        return append_playlist_track(state, position);
+    }
+    char path[BUILDER_TEXT_CAPACITY];
+    char filename[BUILDER_TEXT_CAPACITY];
+    if (!builder_read_text(&prepared->heap, row.cue_path, row.cue_length, path) ||
+        !builder_read_text(&prepared->heap, row.text[BUILDER_FILE], row.length[BUILDER_FILE],
+                           filename)) {
+        return outcome(state) == BUILDER_OK ? BUILDER_OUT_OF_MEMORY : outcome(state);
+    }
+    uint32_t address, head;
+    if (!cue_slot(state, prepared, path, row.cue_length, &address, &head)) {
         return outcome(state);
     }
-    prepared->playlist_link_count++;
-    prepared->playlists[prepared->playlist_count - 1].count++;
+    while (head != 0) {
+        TrackRow item;
+        if (!cue_row(state, prepared, head - 1, &item)) {
+            return outcome(state);
+        }
+        if (item.folder == row.folder && item.length[BUILDER_FILE] == row.length[BUILDER_FILE]) {
+            char candidate[BUILDER_TEXT_CAPACITY];
+            if (!builder_read_text(&prepared->heap, item.text[BUILDER_FILE],
+                                   item.length[BUILDER_FILE], candidate)) {
+                return outcome(state);
+            }
+            if (same_text(filename, candidate, row.length[BUILDER_FILE])) {
+                BuilderResult result = append_playlist_track(state, head - 1);
+                if (result != BUILDER_OK) {
+                    return result;
+                }
+            }
+        }
+        if (!cue_link_read(state, prepared, head - 1, &head)) {
+            return outcome(state);
+        }
+    }
     return BUILDER_OK;
 }
 

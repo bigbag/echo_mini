@@ -6,9 +6,9 @@
 enum {
     HEADER_SIZE = 128,
     SECTION_COUNT = 10,
-    VERSION = 3,
+    VERSION = 4,
     ALIGNMENT = 4,
-    TRACK_RECORD = 24,
+    TRACK_RECORD = 36,
     ALBUM_RECORD = 16,
     GROUP_RECORD = 12,
     FOLDER_RECORD = 16,
@@ -67,6 +67,9 @@ typedef struct Encode {
     char *folder_text;
     uint32_t folder_text_node;
     uint32_t folder_text_length;
+    Region cue_offsets;
+    uint32_t cue_bytes;
+    uint32_t strings_start;
     uint32_t strings;
 } Encode;
 
@@ -231,11 +234,131 @@ static bool order_playlists(Encode *encode)
     return true;
 }
 
+static bool cue_offset(Encode *encode, uint32_t position, uint32_t *offset)
+{
+    if (encode->cue_offsets.size == 0) {
+        *offset = 0;
+        return true;
+    }
+    uint8_t bytes[4];
+    if (!store_read(&encode->state->store, encode->cue_offsets.offset + position * 4, bytes,
+                    sizeof bytes)) {
+        return false;
+    }
+    *offset = builder_get32(bytes);
+    return true;
+}
+
+static bool plan_cue_strings(Encode *encode)
+{
+    BuilderState *state = encode->state;
+    uint32_t count = 0;
+    for (uint32_t position = 0; position < state->track_count; position++) {
+        TrackRow row;
+        if (!builder_read_row(&encode->prepared->rows, state, encode->final_tracks[position],
+                              &row)) {
+            return false;
+        }
+        count += row.cue_length != 0;
+    }
+    if (count == 0) {
+        return true;
+    }
+    uint32_t slots = 1;
+    while (slots < count * 2) {
+        slots *= 2;
+    }
+    encode->cue_offsets = store_take(&state->store, state->track_count * 4);
+    Region table = store_take(&state->store, slots * 8);
+    if (state->store.failed) {
+        return false;
+    }
+    for (uint32_t index = 0; index < STREAM_BUFFER; index++) {
+        encode->stream[index] = 0;
+    }
+    for (uint32_t offset = 0; offset < table.size;) {
+        uint32_t length = table.size - offset;
+        length = length < STREAM_BUFFER ? length : STREAM_BUFFER;
+        if (!store_write(&state->store, table.offset + offset, encode->stream, length)) {
+            return false;
+        }
+        offset += length;
+    }
+    uint32_t cursor = 1;
+    for (uint32_t position = 0; position < state->track_count; position++) {
+        TrackRow row;
+        if (!builder_read_row(&encode->prepared->rows, state, encode->final_tracks[position],
+                              &row)) {
+            return false;
+        }
+        cursor += row.length[BUILDER_TITLE] ? row.length[BUILDER_TITLE] + 1 : 0;
+        cursor += encode->folder_path[row.folder] + row.length[BUILDER_FILE] + 1u;
+        uint32_t offset = 0;
+        if (row.cue_length != 0) {
+            if (!builder_read_text(&encode->prepared->heap, row.cue_path, row.cue_length,
+                                   encode->text)) {
+                return false;
+            }
+            uint32_t hash = 2166136261u;
+            for (uint32_t index = 0; index < row.cue_length; index++) {
+                hash = (hash ^ (uint8_t)encode->text[index]) * 16777619u;
+            }
+            for (uint32_t slot = hash & (slots - 1);; slot = (slot + 1) & (slots - 1)) {
+                uint8_t entry[8];
+                uint32_t address = table.offset + slot * (uint32_t)sizeof entry;
+                if (!store_read(&state->store, address, entry, sizeof entry)) {
+                    return false;
+                }
+                uint32_t previous = builder_get32(entry);
+                if (previous == 0) {
+                    offset = cursor;
+                    cursor += row.cue_length + 1;
+                    encode->cue_bytes += row.cue_length + 1;
+                    builder_put32(entry, position + 1);
+                    builder_put32(entry + 4, offset);
+                    if (!store_write(&state->store, address, entry, sizeof entry)) {
+                        return false;
+                    }
+                    break;
+                }
+                TrackRow other;
+                if (!builder_read_row(&encode->prepared->rows, state,
+                                      encode->final_tracks[previous - 1], &other)) {
+                    return false;
+                }
+                if (other.cue_length != row.cue_length) {
+                    continue;
+                }
+                if (!builder_read_text(&encode->prepared->heap, other.cue_path, other.cue_length,
+                                       encode->folder_text)) {
+                    return false;
+                }
+                uint32_t index = 0;
+                while (index < row.cue_length &&
+                       encode->text[index] == encode->folder_text[index]) {
+                    index++;
+                }
+                if (index == row.cue_length) {
+                    offset = builder_get32(entry + 4);
+                    break;
+                }
+            }
+        }
+        uint8_t bytes[4];
+        builder_put32(bytes, offset);
+        if (!store_write(&state->store, encode->cue_offsets.offset + position * 4, bytes,
+                         sizeof bytes)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static uint32_t string_total(Encode *encode)
 {
     BuilderState *state = encode->state;
     Prepared *prepared = encode->prepared;
-    uint32_t total = 1 + state->text_bytes;
+    uint32_t total = 1 + state->text_bytes + encode->cue_bytes;
     for (uint32_t album = 0; album < prepared->album_count; album++) {
         uint8_t record[ALBUM_FINAL];
         if (!read_region(encode, prepared->albums, album * ALBUM_FINAL, record, sizeof record)) {
@@ -341,6 +464,13 @@ static bool write_tracks(Encode *encode)
         uint32_t path_length = encode->folder_path[row.folder] + row.length[BUILDER_FILE];
         uint32_t path = encode->strings;
         encode->strings += path_length + 1;
+        uint32_t cue;
+        if (!cue_offset(encode, position, &cue)) {
+            return false;
+        }
+        if (cue != 0 && cue == encode->strings) {
+            encode->strings += row.cue_length + 1;
+        }
         Writer *writer = encode->writer;
         put_u32(writer, title);
         put_u32(writer, path);
@@ -352,6 +482,9 @@ static bool write_tracks(Encode *encode)
         put_byte(writer, row.disc);
         put_byte(writer, row.number);
         put_u16(writer, (uint16_t)(row.chapters | (uint8_t)row.track_gain << 8));
+        put_u32(writer, row.range.start_cd_frame);
+        put_u32(writer, row.range.end_cd_frame);
+        put_u32(writer, cue);
     }
     return true;
 }
@@ -444,7 +577,7 @@ static void write_playlists(Encode *encode, uint32_t first_link)
         put_u32(writer, take_string(encode, playlist->length));
         put_u32(writer, first_link);
         put_u16(writer, playlist->count);
-        put_u16(writer, 0);
+        put_u16(writer, playlist->reserved);
         first_link += playlist->count;
     }
 }
@@ -573,6 +706,14 @@ static bool emit_track_strings(Encode *encode)
         put_bytes(encode->writer, encode->folder_text, encode->folder_text_length);
         put_bytes(encode->writer, encode->text, row.length[BUILDER_FILE]);
         put_byte(encode->writer, 0);
+        uint32_t cue;
+        if (!cue_offset(encode, position, &cue)) {
+            return false;
+        }
+        if (cue != 0 && cue == encode->writer->offset - encode->strings_start &&
+            !emit_text(encode, &prepared->heap, row.cue_path, row.cue_length)) {
+            return false;
+        }
     }
     return true;
 }
@@ -655,6 +796,9 @@ BuilderResult builder_encode(BuilderState *state, Prepared *prepared, ByteSink s
         !load_columns(&encode)) {
         return BUILDER_OUT_OF_MEMORY;
     }
+    if (!plan_cue_strings(&encode)) {
+        return state->store.failed ? BUILDER_NO_ROOM : BUILDER_WRITE_FAILED;
+    }
     uint32_t strings = string_total(&encode);
     if (strings == 0) {
         return BUILDER_WRITE_FAILED;
@@ -668,6 +812,7 @@ BuilderResult builder_encode(BuilderState *state, Prepared *prepared, ByteSink s
     if (!write_records(&encode, &layout)) {
         return BUILDER_WRITE_FAILED;
     }
+    encode.strings_start = writer->offset;
     put_byte(writer, 0);
     if (!emit_track_strings(&encode) || !emit_names(&encode)) {
         return BUILDER_WRITE_FAILED;

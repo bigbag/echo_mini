@@ -98,6 +98,10 @@ static void compare_tracks(Pair *pair)
         same_number(pair, "track", index, "chapters", left.chapters, right.chapters);
         same_number(pair, "track", index, "replay gain", (uint32_t)(uint8_t)left.replay_gain,
                     (uint32_t)(uint8_t)right.replay_gain);
+        same_number(pair, "track", index, "start", left.range.start_cd_frame,
+                    right.range.start_cd_frame);
+        same_number(pair, "track", index, "end", left.range.end_cd_frame, right.range.end_cd_frame);
+        same_text(pair, "track", index, "cue path", left.cue_path, right.cue_path);
     }
 }
 
@@ -133,6 +137,7 @@ static void compare_groups(Pair *pair, LibrarySection section, const char *what)
         }
         same_text(pair, what, index, "name", left.name, right.name);
         same_number(pair, what, index, "link count", left.link_count, right.link_count);
+        same_number(pair, what, index, "flags", left.flags, right.flags);
         same_links(pair, what, index, left.first_link, right.first_link, left.link_count);
     }
 }

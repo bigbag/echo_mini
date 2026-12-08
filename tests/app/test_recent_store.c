@@ -212,9 +212,36 @@ static void missing_recent_file_keeps_the_current_playback(void)
     CHECK_EQUAL(1000, fake_hal_audio_last_seek());
 }
 
+static void cue_recent_positions_survive_a_reload_as_absolute_media_time(void)
+{
+    fake_hal_reset();
+    fake_hal_add_file(RECENT_STORE_PATH, NULL, RECENT_FILE_BYTES);
+    player_init(&player, fixture_cue_library_open(&fixture));
+    recent_store_load(&store, player.library);
+    CHECK(player_play_path(&player, "/CUE/album.wav", 1247, 42));
+    CHECK_EQUAL(234, player_status(&player).position_ms);
+    recent_store_follow(&store, player_status(&player), 100);
+    CHECK_EQUAL(1247, store.entries[0].position_ms);
+    fake_hal_audio_set_position(567);
+    player_toggle_pause(&player);
+    recent_store_follow(&store, player_status(&player), 200);
+    CHECK_EQUAL(1580, store.entries[0].position_ms);
+    capture();
+    reload_disk(sizeof disk);
+    CHECK_EQUAL(1580, store.entries[0].position_ms);
+    CHECK(player_play_path(&player, store.entries[0].path, store.entries[0].position_ms, 42));
+    CHECK_EQUAL(76, fake_hal_audio_playing_range().start_cd_frame);
+    CHECK_EQUAL(567, player_status(&player).position_ms);
+    fake_hal_audio_finish_track();
+    player_update(&player, 300);
+    recent_store_follow(&store, player_status(&player), 300);
+    CHECK_EQUAL(2013, store.entries[0].position_ms);
+}
+
 int main(void)
 {
     const TestCase cases[] = {
+        TEST_CASE(cue_recent_positions_survive_a_reload_as_absolute_media_time),
         TEST_CASE(recent_keeps_five_folders_and_moves_the_selected_folder_first),
         TEST_CASE(roots_prefixes_unicode_and_internal_storage_are_distinct),
         TEST_CASE(invalid_and_overlong_paths_do_not_replace_a_valid_entry),

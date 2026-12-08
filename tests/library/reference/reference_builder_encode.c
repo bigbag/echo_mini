@@ -7,9 +7,9 @@
 enum {
     HEADER_SIZE = 128,
     SECTION_COUNT = 10,
-    VERSION = 3,
+    VERSION = 4,
     ALIGNMENT = 4,
-    TRACK_RECORD = 24,
+    TRACK_RECORD = 36,
     ALBUM_RECORD = 16,
     GROUP_RECORD = 12,
     FOLDER_RECORD = 16,
@@ -228,6 +228,7 @@ static void run_string_pass(StringPass *pass)
     for (uint32_t position = 0; position < model->track_count; position++) {
         add_string(pass, reference_track(pass->builder, model->final_tracks[position])->title);
         add_path(pass, position);
+        add_string(pass, reference_track(pass->builder, model->final_tracks[position])->cue_path);
     }
     for (uint32_t album = 0; album < model->album_count; album++) {
         add_string(pass, model->albums[album].title);
@@ -302,6 +303,9 @@ static void write_tracks(Writer *writer, const ReferenceBuilder *builder, const 
         put_byte(writer, track->disc);
         put_byte(writer, track->number);
         put_u16(writer, track->chapters);
+        put_u32(writer, track->range.start_cd_frame);
+        put_u32(writer, track->range.end_cd_frame);
+        put_u32(writer, *reference_output_offset(builder, track->cue_path));
     }
 }
 

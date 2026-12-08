@@ -7,9 +7,11 @@
 
 _Static_assert(CORE1_STREAM_SAMPLES + sizeof(int32_t[STREAM_SAMPLE_WORDS]) <= CORE1_STREAM_RING,
                "the core 1 output slots must end below the input ring");
-_Static_assert(CORE1_STREAM_CONTROL + sizeof(StreamControl) <=
+_Static_assert(CORE1_STREAM_CONTROL + sizeof(StreamControl) <= CORE1_INPUT_CONTROL,
+               "the stream control block must end below the input control block");
+_Static_assert(CORE1_INPUT_CONTROL + sizeof(Core1InputControl) <=
                    CORE1_SHARED_BASE + CORE1_SHARED_BYTES,
-               "the stream control block must fit in the shared block");
+               "the input control block must fit in the shared block");
 _Static_assert(CORE1_SHARED_EQUALIZER + sizeof(Core1EqualizerShare) <= CORE1_STREAM_CONTROL,
                "the equalizer curve must fit below the stream control block");
 _Static_assert(CORE1_FLAC_SLOTS_START +

@@ -32,6 +32,8 @@ The hardware knowledge it relies on comes largely from the [ReChord](https://git
 ## What it does
 
 - **Plays** FLAC, ALAC, MP3, AAC, Opus, Ogg Vorbis, QOA and WAV, from 8 to 192 kHz with 24-bit output, gapless.
+- **APE** (format version 3990), with pause, resume and seeking. See the [APE limits](docs/known-issues.md#music-and-library).
+- **External CUE sheets** split album images into named tracks, with track-relative progress, seeking and resume. Open a sheet in File manager or its list under Music → Playlists.
 - **File manager and Recent**, with direct directory browsing, five recent folders and position restore. **Now Playing** keeps the cover, progress and seeking.
 - **A library built on the player:** Artists, Album Artists, Albums, Genres, Folders, All Songs, Playlists (M3U and M3U8) and Favorites, with fast scroll and letter jumps. Or build it on a computer with **echo-sync**.
 - **Queue and modes:** shuffle songs or albums, repeat, and Up Next (Play Next, Add to Up Next). The queue and position come back after power-off.

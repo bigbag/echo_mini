@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "core/audio_range.h"
+
 typedef struct ReferenceTrack {
     const char *path;
     const char *title;
@@ -16,6 +18,8 @@ typedef struct ReferenceTrack {
     uint32_t duration_ms;
     bool album_artist_guessed;
     uint8_t chapters;
+    AudioRange range;
+    const char *cue_path;
 } ReferenceTrack;
 
 typedef struct ReferenceSink {

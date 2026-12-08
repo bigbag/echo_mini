@@ -10,7 +10,7 @@
 enum {
     REFERENCE_NONE = 0xFFFF,
     REFERENCE_STRING_HEADER = 8,
-    REFERENCE_TRACK_SIZE = 36,
+    REFERENCE_TRACK_SIZE = 48,
     REFERENCE_FOLDER_SIZE = 8
 };
 
@@ -28,6 +28,8 @@ typedef struct TrackRecord {
     uint8_t guessed;
     uint8_t chapters;
     uint32_t duration_ms;
+    AudioRange range;
+    uint32_t cue_path;
 } TrackRecord;
 
 typedef struct FolderNode {

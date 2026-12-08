@@ -1,6 +1,9 @@
 #include <string.h>
 
 #include "check.h"
+#include "default_theme.h"
+#include "fake_hal.h"
+#include "fixture_library.h"
 #include "screens/now_playing_screen.h"
 #include "settings/settings.h"
 
@@ -315,9 +318,49 @@ static void player_layout_keeps_track_details_and_progress_separate(void)
     }
 }
 
+static void cue_lyrics_follow_the_album_time_while_progress_stays_relative(void)
+{
+    static FixtureLibrary fixture;
+    static const uint8_t text[] =
+        "[00:00.00]First\n[00:01.00]Second\n[00:01.50]Middle\n[00:02.00]Last\n";
+    fake_hal_reset();
+    Library *library = fixture_cue_library_open(&fixture);
+    Player player;
+    player_init(&player, library);
+    BrowseQuery query;
+    CHECK(browse_cue_query(library, "CUE/album.cue", &query));
+    CHECK(player_play_list(&player, query, 1, 42));
+    fake_hal_add_file("/CUE/album.lrc", text, sizeof text - 1);
+    uint8_t options[SETTINGS_OPTION_COUNT] = {0};
+    options[OPTION_LYRICS] = LYRICS_ON;
+    NowPlayingScreen screen;
+    Screen *view = now_playing_screen_init(&screen, (NowPlayingConfig){.player = &player,
+                                                                       .library = library,
+                                                                       .theme = &DEFAULT_THEME,
+                                                                       .options = options});
+    view->enter(view->context, 0);
+    view->update(view->context, 0);
+    const char *line = now_playing_lyric(&screen);
+    CHECK(line != NULL && strcmp(line, "Second") == 0);
+    CHECK_EQUAL(0, screen.status.position_ms);
+    CHECK_EQUAL(1000, screen.status.duration_ms);
+    fake_hal_audio_set_position(600);
+    view->update(view->context, 10);
+    line = now_playing_lyric(&screen);
+    CHECK(line != NULL && strcmp(line, "Middle") == 0);
+    fake_hal_audio_finish_track();
+    player_update(&player, 20);
+    view->update(view->context, 20);
+    line = now_playing_lyric(&screen);
+    CHECK(line != NULL && strcmp(line, "Last") == 0);
+    CHECK(strcmp(screen.title, "Last") == 0);
+    CHECK_EQUAL(0, screen.status.position_ms);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(cue_lyrics_follow_the_album_time_while_progress_stays_relative),
         TEST_CASE(player_layout_keeps_track_details_and_progress_separate),
         TEST_CASE(the_detail_line_shows_the_chapter_of_a_book_with_chapters),
         TEST_CASE(tap_skip_hold_volume_swaps_the_rocker_gestures),

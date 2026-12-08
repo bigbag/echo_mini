@@ -43,6 +43,8 @@ typedef struct FakeAudio {
     bool owns_memory;
     char playing_path[PATH_CAPACITY];
     uint32_t play_start_ms;
+    AudioRange playing_range;
+    AudioRange queued_range;
     int play_count;
     char queued_path[PATH_CAPACITY];
     bool has_queued;
@@ -536,6 +538,16 @@ uint32_t fake_hal_audio_play_start(void)
     return fake.audio.play_start_ms;
 }
 
+AudioRange fake_hal_audio_playing_range(void)
+{
+    return fake.audio.playing_range;
+}
+
+AudioRange fake_hal_audio_queued_range(void)
+{
+    return fake.audio.queued_range;
+}
+
 int fake_hal_audio_play_count(void)
 {
     return fake.audio.play_count;
@@ -561,6 +573,7 @@ void fake_hal_audio_finish_track(void)
     fake.audio.status.token = fake.audio.queued_token;
     fake.audio.status.position_ms = 0;
     copy_path(fake.audio.playing_path, fake.audio.queued_path);
+    fake.audio.playing_range = fake.audio.queued_range;
     fake.audio.has_queued = false;
 }
 
@@ -620,7 +633,7 @@ int fake_hal_write_count(void)
     return fake.write_count;
 }
 
-bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
+bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token, AudioRange range)
 {
     fake.audio.play_count++;
     fake.audio.next_taken = false;
@@ -635,6 +648,7 @@ bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
     copy_path(fake.audio.playing_path, path);
     fake.audio.owns_memory = true;
     fake.audio.play_start_ms = start_ms;
+    fake.audio.playing_range = range;
     fake.audio.status = (HalAudioStatus){.state = HAL_AUDIO_PLAYING,
                                          .token = token,
                                          .position_ms = start_ms,
@@ -643,7 +657,7 @@ bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
     return true;
 }
 
-bool hal_audio_queue_next(const char *path, uint32_t token)
+bool hal_audio_queue_next(const char *path, uint32_t token, AudioRange range)
 {
     if (fake.audio.next_taken) {
         return false;
@@ -653,6 +667,7 @@ bool hal_audio_queue_next(const char *path, uint32_t token)
         copy_path(fake.audio.queued_path, path);
         fake.audio.owns_memory = true;
         fake.audio.queued_token = token;
+        fake.audio.queued_range = range;
     }
     return true;
 }

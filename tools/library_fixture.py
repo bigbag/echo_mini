@@ -59,10 +59,28 @@ def tracks_only_bytes():
     return encode_library(build_library(FIXTURE_TRACKS))
 
 
+def cue_fixture_bytes():
+    tracks = [
+        TrackInfo(path="CUE/album.wav", title=title, artist="Artist", album_artist="Artist",
+                  album="CUE album", genre="Test", year=0, disc=1, number=number,
+                  duration_ms=1000, start_cd_frame=start, end_cd_frame=end,
+                  cue_path="CUE/album.cue")
+        for title, number, start, end in (("First", 1, 1, 76), ("Second", 2, 76, 151),
+                                          ("Last", 3, 151, 0))
+    ]
+    tracks.append(TrackInfo(path="Other/song.wav", title="Ordinary", artist="Artist",
+                            album_artist="Artist", album="Other album", genre="Test", year=0,
+                            disc=1, number=1, duration_ms=5000))
+    playlists = [RawPlaylist("A manual mix", "", ["CUE/album.wav"]),
+                 RawPlaylist("album", "", [], "CUE/album.cue")]
+    return encode_library(build_library(tracks, playlists))
+
+
 def parse_arguments():
     parser = argparse.ArgumentParser(description="Write the small library used by the C tests")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--tracks-only-output", type=Path, required=True)
+    parser.add_argument("--cue-output", type=Path)
     parser.add_argument("--check", action="store_true",
                         help="fail if the committed fixture differs from a fresh build")
     return parser.parse_args()
@@ -72,6 +90,8 @@ def main():
     arguments = parse_arguments()
     outputs = {arguments.output: fixture_bytes(),
                arguments.tracks_only_output: tracks_only_bytes()}
+    if arguments.cue_output is not None:
+        outputs[arguments.cue_output] = cue_fixture_bytes()
     if arguments.check:
         stale = [path for path, data in outputs.items()
                  if not path.exists() or path.read_bytes() != data]

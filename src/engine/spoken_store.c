@@ -70,7 +70,7 @@ static void put(SpokenStore *store, Bookmark bookmark, uint32_t now_ms)
 static void leave(SpokenStore *store, uint32_t now_ms)
 {
     Bookmark bookmark = store->follow.bookmark;
-    if (spoken_near_end(bookmark.position_ms, store->follow.duration_ms)) {
+    if (spoken_near_end(bookmark.position_ms - store->follow.base_ms, store->follow.duration_ms)) {
         bookmark.flags = BOOKMARK_FINISHED;
         bookmark.position_ms = 0;
     }
@@ -100,13 +100,14 @@ static void begin(SpokenStore *store, uint16_t track)
     store->follow.embedded = record.chapters > 0 && single_file_book(store, &record, path);
     store->follow.active = true;
     store->follow.duration_ms = record.duration_ms;
+    store->follow.base_ms = audio_cd_frames_ms(record.range.start_cd_frame);
     store->follow.bookmark = (Bookmark){
         .key = spoken_bookmark_key(path), .track_key = spoken_track_key(path), .chapter = chapter};
 }
 
 static void record(SpokenStore *store, PlayerStatus status, uint32_t now_ms)
 {
-    store->follow.bookmark.position_ms = status.position_ms;
+    store->follow.bookmark.position_ms = store->follow.base_ms + status.position_ms;
     store->follow.bookmark.flags = 0;
     if (store->follow.embedded) {
         store->follow.bookmark.chapter = status.chapter;
@@ -163,13 +164,31 @@ void spoken_store_flush(SpokenStore *store, PlayerStatus status, uint32_t now_ms
     }
 }
 
-bool spoken_store_track(const SpokenStore *store, uint16_t track, Bookmark *bookmark)
+ECHO_RESIDENT_CODE bool spoken_store_track(const SpokenStore *store, uint16_t track,
+                                           Bookmark *bookmark)
 {
     LibraryTrack record;
     char path[PLAYER_PATH_CAPACITY];
-    return track_path(store->library, track, &record, path) &&
-           bookmarks_find(&store->bookmarks, spoken_bookmark_key(path), bookmark) &&
-           bookmark->track_key == spoken_track_key(path);
+    if (!track_path(store->library, track, &record, path) ||
+        !bookmarks_find(&store->bookmarks, spoken_bookmark_key(path), bookmark) ||
+        bookmark->track_key != spoken_track_key(path)) {
+        return false;
+    }
+    if (record.cue_path != 0) {
+        if (bookmark_finished(*bookmark)) {
+            uint16_t chapter;
+            return spoken_chapter_of(store->library, track, &chapter) &&
+                   bookmark->chapter == chapter;
+        }
+        uint32_t base_ms = audio_cd_frames_ms(record.range.start_cd_frame);
+        if (bookmark->position_ms < base_ms ||
+            (record.range.end_cd_frame != 0 &&
+             bookmark->position_ms >= audio_cd_frames_ms(record.range.end_cd_frame))) {
+            return false;
+        }
+        bookmark->position_ms -= base_ms;
+    }
+    return true;
 }
 
 static uint32_t resume_position(void *context, uint16_t track)
@@ -193,17 +212,15 @@ bool spoken_store_book(const SpokenStore *store, uint16_t folder, Bookmark *book
            bookmarks_find(&store->bookmarks, key, bookmark);
 }
 
-static bool chapter_matches(const SpokenStore *store, uint16_t folder, uint16_t chapter,
-                            uint32_t track_key)
+static bool chapter_matches(const SpokenStore *store, uint16_t folder, uint16_t chapter)
 {
     uint16_t track = 0;
-    LibraryTrack record;
-    char path[PLAYER_PATH_CAPACITY];
+    Bookmark bookmark;
     return spoken_chapter_track(store->library, folder, chapter, &track) &&
-           track_path(store->library, track, &record, path) && spoken_track_key(path) == track_key;
+           spoken_store_track(store, track, &bookmark);
 }
 
-uint16_t spoken_store_resume_chapter(const SpokenStore *store, uint16_t folder)
+ECHO_RESIDENT_CODE uint16_t spoken_store_resume_chapter(const SpokenStore *store, uint16_t folder)
 {
     Bookmark bookmark;
     LibraryFolder record;
@@ -211,11 +228,11 @@ uint16_t spoken_store_resume_chapter(const SpokenStore *store, uint16_t folder)
         !library_read_folder(store->library, folder, &record)) {
         return 0;
     }
-    if (chapter_matches(store, folder, bookmark.chapter, bookmark.track_key)) {
+    if (chapter_matches(store, folder, bookmark.chapter)) {
         return bookmark.chapter;
     }
     for (uint16_t chapter = 0; chapter < record.track_count; chapter++) {
-        if (chapter_matches(store, folder, chapter, bookmark.track_key)) {
+        if (chapter_matches(store, folder, chapter)) {
             return chapter;
         }
     }

@@ -1,0 +1,9 @@
+{
+  "sdk": "Monkey's Audio SDK 13.51",
+  "sdk_archive_sha256": "0b00d993181bf75be0c279e9532c038680ad70b737f8ca19c5825762ef1b1705",
+  "interim_encoder_patch_sha256": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5",
+  "flags_encoder_patch_sha256": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+  "fixtures": 55,
+  "sdk_decoded_pcm_matches_source": 55,
+  "large_packet_bytes": 247964
+}

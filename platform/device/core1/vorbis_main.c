@@ -129,7 +129,7 @@ void core1_main(void)
     if (register_read(CORE1_SHARED_COMMAND) != CORE1_COMMAND_STREAM) {
         return;
     }
-    Core1Decoder decoder = {start_vorbis, decode_vorbis, &vorbis};
+    Core1Decoder decoder = {start_vorbis, decode_vorbis, &vorbis, NULL};
     core1_stream_init(&stream, core1_region(), decoder);
     core1_ticks_start();
     core1_ticks_measure(&stream);

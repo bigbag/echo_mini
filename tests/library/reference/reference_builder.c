@@ -205,9 +205,10 @@ static ReferenceResult intern_fields(ReferenceBuilder *builder, const ReferenceT
     record->album_artist = intern_text(builder, track->album_artist);
     record->album = intern_text(builder, track->album);
     record->genre = intern_text(builder, track->genre);
+    record->cue_path = intern_text(builder, track->cue_path != NULL ? track->cue_path : "");
     bool missing = record->title == REFERENCE_UNSET || record->artist == REFERENCE_UNSET ||
                    record->album_artist == REFERENCE_UNSET || record->album == REFERENCE_UNSET ||
-                   record->genre == REFERENCE_UNSET;
+                   record->genre == REFERENCE_UNSET || record->cue_path == REFERENCE_UNSET;
     return missing ? REFERENCE_OUT_OF_MEMORY : REFERENCE_OK;
 }
 
@@ -224,7 +225,8 @@ ReferenceResult reference_builder_add_track(ReferenceBuilder *builder, const Ref
                           .number = track->number,
                           .guessed = track->album_artist_guessed ? 1 : 0,
                           .chapters = track->chapters,
-                          .duration_ms = track->duration_ms};
+                          .duration_ms = track->duration_ms,
+                          .range = track->range};
     ReferenceResult result = place_path(builder, track->path, &record);
     if (result == REFERENCE_OK) {
         result = intern_fields(builder, track, &record);

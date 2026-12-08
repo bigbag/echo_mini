@@ -61,7 +61,7 @@ static void a_wrong_magic_is_rejected(void)
 
 static void a_newer_version_is_rejected(void)
 {
-    CHECK_EQUAL(LIBRARY_BAD_VERSION, open_modified(VERSION_OFFSET, 4, fixture_size()));
+    CHECK_EQUAL(LIBRARY_BAD_VERSION, open_modified(VERSION_OFFSET, 5, fixture_size()));
     CHECK_EQUAL(LIBRARY_BAD_VERSION, open_modified(VERSION_OFFSET, 2, fixture_size()));
 }
 
@@ -98,6 +98,9 @@ static void tracks_decode_every_field(void)
     CHECK_EQUAL(60000, track.duration_ms);
     CHECK_EQUAL(1, track.disc);
     CHECK_EQUAL(1, track.number);
+    CHECK_EQUAL(0u, track.range.start_cd_frame);
+    CHECK_EQUAL(0u, track.range.end_cd_frame);
+    CHECK_EQUAL(0u, track.cue_path);
 }
 
 static void albums_decode_every_field(void)
@@ -234,6 +237,16 @@ static void playlists_link_to_their_tracks_in_order(void)
     CHECK_EQUAL(6, tracks[2]);
 }
 
+static void playlist_flags_decode_from_the_group_record(void)
+{
+    Library *library = fixture_library_open(&fixture);
+    uint32_t offset = library->sections[LIBRARY_PLAYLISTS].offset;
+    fixture.bytes[offset + 10] = LIBRARY_GROUP_CUE;
+    LibraryGroup group;
+    CHECK(library_read_group(library, LIBRARY_PLAYLISTS, 0, &group));
+    CHECK_EQUAL(LIBRARY_GROUP_CUE, group.flags);
+}
+
 static void album_keys_are_stable_and_distinct(void)
 {
     Library *library = fixture_library_open(&fixture);
@@ -263,6 +276,7 @@ int main(void)
         TEST_CASE(short_buffers_cut_strings_at_a_character_boundary),
         TEST_CASE(indices_out_of_range_are_refused),
         TEST_CASE(playlists_link_to_their_tracks_in_order),
+        TEST_CASE(playlist_flags_decode_from_the_group_record),
         TEST_CASE(album_keys_are_stable_and_distinct),
         TEST_CASE(the_fingerprint_is_stable_for_the_same_library),
         TEST_CASE(the_fingerprint_changes_when_the_library_changes),

@@ -51,3 +51,12 @@ Library *fixture_library_open(FixtureLibrary *fixture)
     library_open(&fixture->library, memory_source(&fixture->memory), size);
     return &fixture->library;
 }
+
+Library *fixture_cue_library_open(FixtureLibrary *fixture)
+{
+    fixture->size =
+        load_fixture(ECHO_FIXTURE_DIR "/cue_library.db", fixture->bytes, sizeof fixture->bytes);
+    fixture->memory = (MemorySource){.bytes = fixture->bytes, .size = fixture->size};
+    library_open(&fixture->library, memory_source(&fixture->memory), fixture->size);
+    return &fixture->library;
+}

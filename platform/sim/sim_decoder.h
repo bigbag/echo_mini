@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "codec/ape_file.h"
 #include "codec/qoa.h"
 #include "dr_flac.h"
 #include "dr_mp3.h"
@@ -21,7 +22,8 @@ typedef enum SimCodec {
     SIM_CODEC_MP4,
     SIM_CODEC_OPUS,
     SIM_CODEC_QOA,
-    SIM_CODEC_VORBIS
+    SIM_CODEC_VORBIS,
+    SIM_CODEC_APE
 } SimCodec;
 
 typedef struct SimDecoder {
@@ -38,6 +40,15 @@ typedef struct SimDecoder {
     const int16_t *qoa_right;
     uint32_t qoa_stride;
     uint32_t qoa_pending;
+    FILE *ape_stream;
+    ApeFile ape_file;
+    ApeDecoder ape;
+    const int32_t *ape_left;
+    const int32_t *ape_right;
+    uint32_t ape_index;
+    uint32_t ape_pending;
+    uint32_t ape_skip;
+    bool ape_active;
     uint32_t sample_rate;
     uint32_t channels;
     uint32_t bits_per_sample;

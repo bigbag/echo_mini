@@ -75,6 +75,7 @@ typedef struct NowPlayingLyrics {
     bool ready;
     int current;
     uint32_t current_ms;
+    uint32_t base_ms;
 } NowPlayingLyrics;
 
 enum {

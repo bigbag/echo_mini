@@ -173,11 +173,13 @@ static void record(RecentStore *store, PlayerStatus status)
             store->following = false;
             return;
         }
-        recent_store_put(store, path, status.position_ms);
+        store->base_ms = audio_cd_frames_ms(track.range.start_cd_frame);
+        recent_store_put(store, path, store->base_ms + status.position_ms);
         store->following = true;
         store->track = status.track;
-    } else if (store->count > 0 && store->entries[0].position_ms != status.position_ms) {
-        store->entries[0].position_ms = status.position_ms;
+    } else if (store->count > 0 &&
+               store->entries[0].position_ms != store->base_ms + status.position_ms) {
+        store->entries[0].position_ms = store->base_ms + status.position_ms;
         store->dirty = true;
     }
 }

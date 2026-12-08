@@ -362,6 +362,28 @@ static void consider(Best *best, uint32_t score, uint32_t position)
     }
 }
 
+static bool same_physical_path(BuilderState *state, Prepared *prepared, uint32_t left,
+                               uint32_t right)
+{
+    TrackRow a, b;
+    ResolveScratch *scratch = scratch_of(prepared);
+    if (!builder_read_row(&prepared->rows, state, prepared->positions[left], &a) ||
+        !builder_read_row(&prepared->rows, state, prepared->positions[right], &b) ||
+        a.folder != b.folder || a.length[BUILDER_FILE] != b.length[BUILDER_FILE] ||
+        !builder_read_text(&prepared->heap, a.text[BUILDER_FILE], a.length[BUILDER_FILE],
+                           scratch->name) ||
+        !builder_read_text(&prepared->heap, b.text[BUILDER_FILE], b.length[BUILDER_FILE],
+                           scratch->folded)) {
+        return false;
+    }
+    for (uint32_t index = 0; index < a.length[BUILDER_FILE]; index++) {
+        if (scratch->name[index] != scratch->folded[index]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static uint32_t find_by_suffix(BuilderState *state, Prepared *prepared)
 {
     ResolveScratch *scratch = scratch_of(prepared);
@@ -377,7 +399,11 @@ static uint32_t find_by_suffix(BuilderState *state, Prepared *prepared)
         Parts *candidate = &scratch->candidate;
         if (candidate->count > 0 &&
             same_span(wanted, last, candidate, candidate->spans[candidate->count - 1])) {
-            consider(&best, common_suffix(wanted, candidate), position);
+            uint32_t score = common_suffix(wanted, candidate);
+            if (best.at_score == 0 || score != best.score ||
+                !same_physical_path(state, prepared, best.position, position)) {
+                consider(&best, score, position);
+            }
         }
     }
     return best.at_score == 1 ? best.position : BUILDER_UNSET;

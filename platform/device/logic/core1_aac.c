@@ -126,5 +126,5 @@ static Core1DecodeResult decode_aac(void *context, Core1Block *block)
 Core1Decoder core1_aac_decoder(Core1Aac *aac, void (*reset_heap)(void))
 {
     *aac = (Core1Aac){.reset_heap = reset_heap};
-    return (Core1Decoder){start_aac, decode_aac, aac};
+    return (Core1Decoder){start_aac, decode_aac, aac, NULL};
 }

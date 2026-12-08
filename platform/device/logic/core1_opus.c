@@ -59,5 +59,5 @@ static Core1DecodeResult decode_opus(void *context, Core1Block *block)
 Core1Decoder core1_opus_decoder(Core1Opus *opus, Core1OpusMemory memory)
 {
     *opus = (Core1Opus){.memory = memory};
-    return (Core1Decoder){start_opus, decode_opus, opus};
+    return (Core1Decoder){start_opus, decode_opus, opus, NULL};
 }

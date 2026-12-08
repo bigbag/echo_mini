@@ -295,6 +295,11 @@ void builder_row_encode(const TrackRow *row, uint8_t *bytes)
     bytes[49] = (uint8_t)row->album_gain;
     bytes[50] = 0;
     bytes[51] = 0;
+    builder_put32(bytes + 52, row->range.start_cd_frame);
+    builder_put32(bytes + 56, row->range.end_cd_frame);
+    builder_put32(bytes + 60, row->cue_path);
+    builder_put16(bytes + 64, row->cue_length);
+    builder_put16(bytes + 66, 0);
 }
 
 void builder_row_decode(const uint8_t *bytes, TrackRow *row)
@@ -314,6 +319,10 @@ void builder_row_decode(const uint8_t *bytes, TrackRow *row)
     row->duration_ms = builder_get32(bytes + 44);
     row->track_gain = (int8_t)bytes[48];
     row->album_gain = (int8_t)bytes[49];
+    row->range.start_cd_frame = builder_get32(bytes + 52);
+    row->range.end_cd_frame = builder_get32(bytes + 56);
+    row->cue_path = builder_get32(bytes + 60);
+    row->cue_length = builder_get16(bytes + 64);
 }
 
 void builder_folder_encode(const FolderRow *row, uint8_t *bytes)

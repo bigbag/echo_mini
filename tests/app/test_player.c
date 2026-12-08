@@ -787,9 +787,102 @@ static void play_next_after_an_added_song_was_taken_goes_behind_it(void)
     CHECK_EQUAL(1, started->up_next.count);
 }
 
+static BrowseQuery cue_player(void)
+{
+    fake_hal_reset();
+    player_init(&player, fixture_cue_library_open(&fixture));
+    BrowseQuery query;
+    CHECK(browse_cue_query(player.library, "CUE/album.cue", &query));
+    return query;
+}
+
+static void cue_tracks_keep_their_bounds_through_seek_repeat_and_skip(void)
+{
+    BrowseQuery query = cue_player();
+    CHECK(player_play_list(&player, query, 0, SEED));
+    CHECK(path_is(fake_hal_audio_playing_path(), "/CUE/album.wav"));
+    CHECK_EQUAL(1000, player_status(&player).duration_ms);
+    CHECK_EQUAL(1, fake_hal_audio_playing_range().start_cd_frame);
+    CHECK_EQUAL(76, fake_hal_audio_playing_range().end_cd_frame);
+    CHECK_EQUAL(76, fake_hal_audio_queued_range().start_cd_frame);
+    CHECK_EQUAL(151, fake_hal_audio_queued_range().end_cd_frame);
+    player_seek(&player, 250);
+    CHECK_EQUAL(250, player_status(&player).position_ms);
+    player_toggle_pause(&player);
+    player_skip(&player, 1);
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&player).state);
+    CHECK_EQUAL(0, player_status(&player).position_ms);
+    player_toggle_pause(&player);
+    CHECK_EQUAL(76, fake_hal_audio_playing_range().start_cd_frame);
+    CHECK_EQUAL(151, fake_hal_audio_playing_range().end_cd_frame);
+    player_set_repeat(&player, REPEAT_ONE);
+    CHECK_EQUAL(76, fake_hal_audio_queued_range().start_cd_frame);
+    CHECK_EQUAL(151, fake_hal_audio_queued_range().end_cd_frame);
+    player_set_repeat(&player, REPEAT_OFF);
+    fake_hal_audio_finish_track();
+    player_update(&player, 100);
+    CHECK_EQUAL(151, fake_hal_audio_playing_range().start_cd_frame);
+    CHECK_EQUAL(0, fake_hal_audio_playing_range().end_cd_frame);
+    CHECK_EQUAL(3, player_status(&player).place.number);
+    CHECK_EQUAL(0, player_status(&player).position_ms);
+}
+
+static void cue_session_restores_the_logical_track_and_relative_position(void)
+{
+    BrowseQuery query = cue_player();
+    CHECK(player_play_list(&player, query, 1, SEED));
+    player_seek(&player, 234);
+    uint16_t track = player_status(&player).track;
+    CHECK(player_save(&player));
+    Player resumed;
+    player_init(&resumed, player.library);
+    CHECK(player_restore(&resumed));
+    CHECK_EQUAL(track, player_status(&resumed).track);
+    CHECK_EQUAL(234, player_status(&resumed).position_ms);
+    CHECK_EQUAL(1000, player_status(&resumed).duration_ms);
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&resumed).state);
+    player_toggle_pause(&resumed);
+    CHECK_EQUAL(234, fake_hal_audio_play_start());
+    CHECK_EQUAL(76, fake_hal_audio_playing_range().start_cd_frame);
+    CHECK_EQUAL(151, fake_hal_audio_playing_range().end_cd_frame);
+}
+
+static void absolute_image_positions_select_the_containing_cue_track(void)
+{
+    static const struct {
+        uint32_t absolute_ms;
+        uint32_t start_cd_frame;
+        uint32_t relative_ms;
+    } cases[] = {{0, 1, 0},       {13, 1, 0},     {1012, 1, 999}, {1013, 76, 0},
+                 {1247, 76, 234}, {2013, 151, 0}, {3013, 151, 0}};
+    for (unsigned order = 0; order < 2; order++) {
+        for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+            cue_player();
+            if (order != 0) {
+                LibrarySectionInfo table = player.library->sections[LIBRARY_TRACKS];
+                uint8_t *first = fixture.bytes + table.offset;
+                uint8_t *second = first + table.record_size;
+                for (uint16_t byte = 0; byte < table.record_size; byte++) {
+                    uint8_t saved = first[byte];
+                    first[byte] = second[byte];
+                    second[byte] = saved;
+                }
+            }
+            CHECK(player_play_path(&player, "/CUE/album.wav", cases[index].absolute_ms, SEED));
+            CHECK_EQUAL(BROWSE_PLAYLIST_TRACKS, player.queue.plan.source.kind);
+            CHECK_EQUAL(3, player_status(&player).place.total);
+            CHECK_EQUAL(cases[index].start_cd_frame, fake_hal_audio_playing_range().start_cd_frame);
+            CHECK_EQUAL(cases[index].relative_ms, player_status(&player).position_ms);
+        }
+    }
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(cue_tracks_keep_their_bounds_through_seek_repeat_and_skip),
+        TEST_CASE(cue_session_restores_the_logical_track_and_relative_position),
+        TEST_CASE(absolute_image_positions_select_the_containing_cue_track),
         TEST_CASE(playing_a_list_starts_the_selected_track),
         TEST_CASE(the_status_carries_the_playing_tracks_format),
         TEST_CASE(the_format_waits_for_the_audio_to_reach_the_track),

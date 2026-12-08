@@ -58,25 +58,159 @@ static void fail(const char *what)
 }
 
 static const BuilderTrack TRACKS[] = {
-    {SPOKEN_CHAPTER_ONE_PATH, "Arrival", "Reader", "Author", "Book One", "Audiobook", 2020, 1, 1,
-     SPOKEN_CHAPTER_MS, false, 0, 0, 0, false},
-    {SPOKEN_CHAPTER_TWO_PATH, "The Road", "Reader", "Author", "Book One", "Audiobook", 2020, 1, 2,
-     SPOKEN_CHAPTER_MS, false, 0, 0, 0, false},
-    {SPOKEN_CHAPTER_THREE_PATH, "Home", "Reader", "Author", "Book One", "Audiobook", 2020, 1, 3,
-     SPOKEN_CHAPTER_MS, false, 0, 0, 0, false},
-    {SPOKEN_SINGLE_BOOK_PATH, "Single Book", "Reader", "Writer", "Single Book", "Audiobook", 2019,
-     1, 0, SPOKEN_CHAPTER_MS, false, 0, 0, 0, false},
-    {SPOKEN_CHAPTERED_BOOK_PATH, "Chaptered Book", "Novelist", "Novelist", "Chaptered Book",
-     "Audiobook", 1965, 1, 1, SPOKEN_CHAPTERED_BOOK_MS, false, SPOKEN_CHAPTERED_BOOK_CHAPTERS, 0, 0,
-     false},
-    {SPOKEN_LOOSE_BOOK_PATH, "Loose Book", "Reader", "Writer", "Loose Book", "Audiobook", 2018, 1,
-     0, SPOKEN_CHAPTERED_BOOK_MS, false, SPOKEN_LOOSE_BOOK_CHAPTERS, 0, 0, false},
-    {SPOKEN_SONG_PATH, "Song", "Band", "Band", "Record", "Rock", 2001, 1, 1, SPOKEN_SONG_MS, false,
-     0, 0, 0, false},
-    {SPOKEN_EPISODE_A_PATH, "Episode A", "Host", "Host", "Show", "Podcast", 2024, 1, 0,
-     SPOKEN_EPISODE_MS, false, 0, 0, 0, false},
-    {SPOKEN_EPISODE_B_PATH, "Episode B", "Host", "Host", "Show", "Podcast", 2024, 1, 0,
-     SPOKEN_EPISODE_MS, false, 0, 0, 0, false},
+    {SPOKEN_CHAPTER_ONE_PATH,
+     "Arrival",
+     "Reader",
+     "Author",
+     "Book One",
+     "Audiobook",
+     2020,
+     1,
+     1,
+     SPOKEN_CHAPTER_MS,
+     false,
+     0,
+     0,
+     0,
+     false,
+     {0},
+     NULL},
+    {SPOKEN_CHAPTER_TWO_PATH,
+     "The Road",
+     "Reader",
+     "Author",
+     "Book One",
+     "Audiobook",
+     2020,
+     1,
+     2,
+     SPOKEN_CHAPTER_MS,
+     false,
+     0,
+     0,
+     0,
+     false,
+     {0},
+     NULL},
+    {SPOKEN_CHAPTER_THREE_PATH,
+     "Home",
+     "Reader",
+     "Author",
+     "Book One",
+     "Audiobook",
+     2020,
+     1,
+     3,
+     SPOKEN_CHAPTER_MS,
+     false,
+     0,
+     0,
+     0,
+     false,
+     {0},
+     NULL},
+    {SPOKEN_SINGLE_BOOK_PATH,
+     "Single Book",
+     "Reader",
+     "Writer",
+     "Single Book",
+     "Audiobook",
+     2019,
+     1,
+     0,
+     SPOKEN_CHAPTER_MS,
+     false,
+     0,
+     0,
+     0,
+     false,
+     {0},
+     NULL},
+    {SPOKEN_CHAPTERED_BOOK_PATH,
+     "Chaptered Book",
+     "Novelist",
+     "Novelist",
+     "Chaptered Book",
+     "Audiobook",
+     1965,
+     1,
+     1,
+     SPOKEN_CHAPTERED_BOOK_MS,
+     false,
+     SPOKEN_CHAPTERED_BOOK_CHAPTERS,
+     0,
+     0,
+     false,
+     {0},
+     NULL},
+    {SPOKEN_LOOSE_BOOK_PATH,
+     "Loose Book",
+     "Reader",
+     "Writer",
+     "Loose Book",
+     "Audiobook",
+     2018,
+     1,
+     0,
+     SPOKEN_CHAPTERED_BOOK_MS,
+     false,
+     SPOKEN_LOOSE_BOOK_CHAPTERS,
+     0,
+     0,
+     false,
+     {0},
+     NULL},
+    {SPOKEN_SONG_PATH,
+     "Song",
+     "Band",
+     "Band",
+     "Record",
+     "Rock",
+     2001,
+     1,
+     1,
+     SPOKEN_SONG_MS,
+     false,
+     0,
+     0,
+     0,
+     false,
+     {0},
+     NULL},
+    {SPOKEN_EPISODE_A_PATH,
+     "Episode A",
+     "Host",
+     "Host",
+     "Show",
+     "Podcast",
+     2024,
+     1,
+     0,
+     SPOKEN_EPISODE_MS,
+     false,
+     0,
+     0,
+     0,
+     false,
+     {0},
+     NULL},
+    {SPOKEN_EPISODE_B_PATH,
+     "Episode B",
+     "Host",
+     "Host",
+     "Show",
+     "Podcast",
+     2024,
+     1,
+     0,
+     SPOKEN_EPISODE_MS,
+     false,
+     0,
+     0,
+     0,
+     false,
+     {0},
+     NULL},
 };
 
 static void check_step(BuilderResult result, const char *step)
@@ -87,14 +221,7 @@ static void check_step(BuilderResult result, const char *step)
     }
 }
 
-static void add_tracks(LibraryBuilder *builder)
-{
-    for (size_t index = 0; index < sizeof TRACKS / sizeof TRACKS[0]; index++) {
-        check_step(library_builder_add_track(builder, &TRACKS[index]), TRACKS[index].path);
-    }
-}
-
-Library *spoken_library_open(SpokenLibrary *spoken)
+static Library *open_tracks(SpokenLibrary *spoken, const BuilderTrack *tracks, size_t count)
 {
     uint8_t *memory = malloc(BUILDER_MEMORY);
     Buffer scratch = {.bytes = malloc(SCRATCH_SIZE), .size = SCRATCH_SIZE, .length = 0};
@@ -105,7 +232,9 @@ Library *spoken_library_open(SpokenLibrary *spoken)
     LibraryBuilder builder;
     library_builder_init(&builder, memory, BUILDER_MEMORY,
                          (BuilderScratch){buffer_read, buffer_write, &scratch, SCRATCH_SIZE});
-    add_tracks(&builder);
+    for (size_t index = 0; index < count; index++) {
+        check_step(library_builder_add_track(&builder, &tracks[index]), tracks[index].path);
+    }
     uint32_t length = 0;
     check_step(library_builder_prepare(&builder), "prepare");
     check_step(library_builder_finish(&builder, (ByteSink){buffer_write, &output}, 0, &length),
@@ -120,6 +249,38 @@ Library *spoken_library_open(SpokenLibrary *spoken)
         fail("open");
     }
     return &spoken->library;
+}
+
+Library *spoken_library_open(SpokenLibrary *spoken)
+{
+    return open_tracks(spoken, TRACKS, sizeof TRACKS / sizeof TRACKS[0]);
+}
+
+Library *spoken_cue_library_open(SpokenLibrary *spoken)
+{
+    BuilderTrack tracks[2] = {{.path = "Audiobooks/Cue Book/album.wav",
+                               .title = "First",
+                               .artist = "Reader",
+                               .album_artist = "Author",
+                               .album = "Cue Book",
+                               .genre = "Audiobook",
+                               .disc = 1,
+                               .number = 1,
+                               .duration_ms = SPOKEN_CHAPTER_MS,
+                               .range = {0, 45000},
+                               .cue_path = "Audiobooks/Cue Book/album.cue"},
+                              {.path = "Audiobooks/Cue Book/album.wav",
+                               .title = "Second",
+                               .artist = "Reader",
+                               .album_artist = "Author",
+                               .album = "Cue Book",
+                               .genre = "Audiobook",
+                               .disc = 1,
+                               .number = 2,
+                               .duration_ms = SPOKEN_CHAPTER_MS,
+                               .range = {45000, 0},
+                               .cue_path = "Audiobooks/Cue Book/album.cue"}};
+    return open_tracks(spoken, tracks, sizeof tracks / sizeof tracks[0]);
 }
 
 void spoken_library_close(SpokenLibrary *spoken)

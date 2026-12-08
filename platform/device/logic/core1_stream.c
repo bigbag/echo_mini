@@ -2,8 +2,10 @@
 
 #include <stddef.h>
 
+#include "codec/ape_file.h"
 #include "codec/ogg.h"
 #include "codec/qoa.h"
+#include "core/resident.h"
 #include "device/core1_control.h"
 #include "device/core1_vorbis.h"
 #include "device/mp3_probe.h"
@@ -80,7 +82,7 @@ static Core1DecodeResult decode_flac(void *context, Core1Block *block)
 Core1Decoder core1_flac_decoder(Core1Flac *flac, FlacDecoder *decoder, Core1FlacBanks banks)
 {
     *flac = (Core1Flac){.decoder = decoder, .banks = banks, .starved = NULL};
-    return (Core1Decoder){start_flac, decode_flac, flac};
+    return (Core1Decoder){start_flac, decode_flac, flac, NULL};
 }
 
 void core1_stream_init(Core1Stream *stream, StreamRegion region, Core1Decoder decoder)
@@ -229,6 +231,19 @@ static bool read_ring(void *context, uint32_t offset, void *buffer, uint32_t len
     return true;
 }
 
+static bool stop_decoder(Core1Stream *stream)
+{
+    if (stream->stop_failed) {
+        return false;
+    }
+    if (stream->decoder.stop != NULL && !stream->decoder.stop(stream->decoder.context)) {
+        stream->stop_failed = true;
+        return false;
+    }
+    stream->decoder = (Core1Decoder){0};
+    return true;
+}
+
 static void adopt(Core1Stream *stream, uint32_t generation)
 {
     volatile StreamControl *control = stream->region.control;
@@ -315,6 +330,9 @@ static void emit_piece(Core1Stream *stream)
 
 static void end_stream(Core1Stream *stream, Core1DecodeResult result)
 {
+    if (!stop_decoder(stream)) {
+        result = CORE1_FAILED;
+    }
     volatile StreamSlot *slot = &stream->region.control->slots[stream->slot];
     slot->first_sample = 0;
     slot->samples = 0;
@@ -361,8 +379,28 @@ bool core1_stream_step(Core1Stream *stream)
 {
     count_wall(stream);
     volatile StreamControl *control = stream->region.control;
+    if (stream->stop_failed) {
+        return false;
+    }
+    uint32_t request = control->stop_request;
+    observe();
+    if (request != control->stop_ack) {
+        if (!stop_decoder(stream)) {
+            return false;
+        }
+        stream->generation = 0;
+        stream->handing = false;
+        stream->holding = false;
+        stream->pending = (Core1Block){0};
+        publish();
+        control->stop_ack = request;
+        return true;
+    }
     uint32_t generation = control->generation;
     if (generation != stream->generation) {
+        if (!stop_decoder(stream)) {
+            return false;
+        }
         if (generation == 0) {
             stream->generation = 0;
             return false;
@@ -431,6 +469,19 @@ static void wake_core1(const Core1Source *source)
     }
 }
 
+static void wake_reader(void *context)
+{
+    wake_core1(context);
+}
+
+void core1_source_set_read_at(Core1Source *source, Core1InputControl *control,
+                              void (*quiesce)(void))
+{
+    core1_input_writer_init(&source->read_at, control, (uint8_t *)(uintptr_t)source->region.ring,
+                            source->ring_capacity, wake_reader, source);
+    source->quiesce = quiesce;
+}
+
 static void use_ring(Core1Source *source, uint32_t bytes)
 {
     source->region.ring_bytes = bytes;
@@ -440,9 +491,16 @@ static void use_ring(Core1Source *source, uint32_t bytes)
 static void stop_streaming(Core1Source *source)
 {
     if (source->streaming) {
+        bool ape = source->region.control->codec == STREAM_CODEC_APE;
+        if (ape) {
+            core1_input_writer_close(&source->read_at);
+        }
         source->region.control->generation = 0;
         source->streaming = false;
         wake_core1(source);
+        if (ape) {
+            source->quiesce();
+        }
     }
     flac_source_close(&source->flac);
     if (source->file_open) {
@@ -506,6 +564,11 @@ void core1_source_fill(Core1Source *source)
         return;
     }
     volatile StreamControl *control = source->region.control;
+    if (control->codec == STREAM_CODEC_APE) {
+        core1_input_writer_service(&source->read_at, source->fill_budget);
+        source->read_failed = source->read_at.control->error != 0;
+        return;
+    }
     uint32_t released =
         control->acked_generation == source->generation ? control->released : source->start_offset;
     observe();
@@ -950,4 +1013,72 @@ static bool open_qoa(void *context, const char *path, uint32_t start_ms, AudioTr
 AudioSource core1_source_qoa_interface(Core1Source *source)
 {
     return (AudioSource){open_qoa, next_frame, release_frame, close_stream, source};
+}
+
+static size_t read_ape_source(void *context, uint32_t offset, uint8_t *out, size_t bytes)
+{
+    Core1Source *source = context;
+    return bytes <= UINT32_MAX &&
+                   source->input.read(source->input.context, offset, out, (uint32_t)bytes)
+               ? bytes
+               : 0;
+}
+
+static ECHO_RESIDENT_CODE bool open_ape(void *context, const char *path, uint32_t start_ms,
+                                        AudioTrackInfo *track)
+{
+    Core1Source *source = context;
+    if (source->read_at.control == NULL || source->quiesce == NULL || !open_file(source, path)) {
+        return false;
+    }
+    ApeFile file;
+    if (!ape_file_open(&file, (ApeInput){read_ape_source, NULL, source}, source->input.size) ||
+        file.samples > UINT32_MAX) {
+        stop_streaming(source);
+        return false;
+    }
+    uint32_t playable = (uint32_t)file.samples;
+    uint32_t target = target_sample(start_ms, file.rate, playable - 1);
+    source->start_offset = 0;
+    source->end_offset = source->input.size;
+    source->written = 0;
+    source->lead_trim = 0;
+    source->play_from = target;
+    source->play_end = playable;
+    source->slot = 0;
+    source->read_failed = false;
+    source->bits_per_sample = (uint8_t)file.config.bits;
+    source->channels = (uint8_t)file.config.channels;
+    *track = (AudioTrackInfo){.stream = {.sample_rate = file.rate,
+                                         .channels = (uint8_t)file.config.channels,
+                                         .bits_per_sample = (uint8_t)file.config.bits,
+                                         .min_block = 1,
+                                         .max_block = APE_CHUNK,
+                                         .total_samples = playable},
+                              .audio_bytes = file.audio_end - file.audio_start,
+                              .codec = AUDIO_CODEC_APE};
+    volatile StreamControl *control = source->region.control;
+    control->sample_rate = file.rate;
+    control->channels = file.config.channels;
+    control->bits_per_sample = file.config.bits;
+    control->min_block = 1;
+    control->max_block = APE_CHUNK;
+    control->total_samples = playable;
+    control->first_sample = target;
+    control->start_offset = 0;
+    control->end_offset = source->end_offset;
+    control->written = 0;
+    control->codec = STREAM_CODEC_APE;
+    use_ring(source, source->ring_capacity);
+    core1_input_writer_open(&source->read_at, source->input);
+    publish();
+    control->generation = next_generation(source);
+    source->streaming = true;
+    wake_core1(source);
+    return true;
+}
+
+AudioSource core1_source_ape_interface(Core1Source *source)
+{
+    return (AudioSource){open_ape, next_frame, release_frame, close_stream, source};
 }

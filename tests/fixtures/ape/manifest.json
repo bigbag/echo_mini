@@ -1,0 +1,669 @@
+[
+  {
+    "name": "matrix_8bit_1ch_1000",
+    "ape": "fixtures/matrix_8bit_1ch_1000.ape",
+    "pcm_s32le": "fixtures/matrix_8bit_1ch_1000.s32le",
+    "wav": "fixtures/matrix_8bit_1ch_1000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 8,
+    "compression": 1000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_8bit_1ch_2000",
+    "ape": "fixtures/matrix_8bit_1ch_2000.ape",
+    "pcm_s32le": "fixtures/matrix_8bit_1ch_2000.s32le",
+    "wav": "fixtures/matrix_8bit_1ch_2000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 8,
+    "compression": 2000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_8bit_1ch_3000",
+    "ape": "fixtures/matrix_8bit_1ch_3000.ape",
+    "pcm_s32le": "fixtures/matrix_8bit_1ch_3000.s32le",
+    "wav": "fixtures/matrix_8bit_1ch_3000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 8,
+    "compression": 3000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_8bit_1ch_4000",
+    "ape": "fixtures/matrix_8bit_1ch_4000.ape",
+    "pcm_s32le": "fixtures/matrix_8bit_1ch_4000.s32le",
+    "wav": "fixtures/matrix_8bit_1ch_4000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 8,
+    "compression": 4000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_8bit_1ch_5000",
+    "ape": "fixtures/matrix_8bit_1ch_5000.ape",
+    "pcm_s32le": "fixtures/matrix_8bit_1ch_5000.s32le",
+    "wav": "fixtures/matrix_8bit_1ch_5000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 8,
+    "compression": 5000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_8bit_2ch_1000",
+    "ape": "fixtures/matrix_8bit_2ch_1000.ape",
+    "pcm_s32le": "fixtures/matrix_8bit_2ch_1000.s32le",
+    "wav": "fixtures/matrix_8bit_2ch_1000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 8,
+    "compression": 1000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_8bit_2ch_2000",
+    "ape": "fixtures/matrix_8bit_2ch_2000.ape",
+    "pcm_s32le": "fixtures/matrix_8bit_2ch_2000.s32le",
+    "wav": "fixtures/matrix_8bit_2ch_2000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 8,
+    "compression": 2000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_8bit_2ch_3000",
+    "ape": "fixtures/matrix_8bit_2ch_3000.ape",
+    "pcm_s32le": "fixtures/matrix_8bit_2ch_3000.s32le",
+    "wav": "fixtures/matrix_8bit_2ch_3000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 8,
+    "compression": 3000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_8bit_2ch_4000",
+    "ape": "fixtures/matrix_8bit_2ch_4000.ape",
+    "pcm_s32le": "fixtures/matrix_8bit_2ch_4000.s32le",
+    "wav": "fixtures/matrix_8bit_2ch_4000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 8,
+    "compression": 4000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_8bit_2ch_5000",
+    "ape": "fixtures/matrix_8bit_2ch_5000.ape",
+    "pcm_s32le": "fixtures/matrix_8bit_2ch_5000.s32le",
+    "wav": "fixtures/matrix_8bit_2ch_5000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 8,
+    "compression": 5000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_16bit_1ch_1000",
+    "ape": "fixtures/matrix_16bit_1ch_1000.ape",
+    "pcm_s32le": "fixtures/matrix_16bit_1ch_1000.s32le",
+    "wav": "fixtures/matrix_16bit_1ch_1000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 16,
+    "compression": 1000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_16bit_1ch_2000",
+    "ape": "fixtures/matrix_16bit_1ch_2000.ape",
+    "pcm_s32le": "fixtures/matrix_16bit_1ch_2000.s32le",
+    "wav": "fixtures/matrix_16bit_1ch_2000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 16,
+    "compression": 2000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_16bit_1ch_3000",
+    "ape": "fixtures/matrix_16bit_1ch_3000.ape",
+    "pcm_s32le": "fixtures/matrix_16bit_1ch_3000.s32le",
+    "wav": "fixtures/matrix_16bit_1ch_3000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 16,
+    "compression": 3000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_16bit_1ch_4000",
+    "ape": "fixtures/matrix_16bit_1ch_4000.ape",
+    "pcm_s32le": "fixtures/matrix_16bit_1ch_4000.s32le",
+    "wav": "fixtures/matrix_16bit_1ch_4000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 16,
+    "compression": 4000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_16bit_1ch_5000",
+    "ape": "fixtures/matrix_16bit_1ch_5000.ape",
+    "pcm_s32le": "fixtures/matrix_16bit_1ch_5000.s32le",
+    "wav": "fixtures/matrix_16bit_1ch_5000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 16,
+    "compression": 5000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_16bit_2ch_1000",
+    "ape": "fixtures/matrix_16bit_2ch_1000.ape",
+    "pcm_s32le": "fixtures/matrix_16bit_2ch_1000.s32le",
+    "wav": "fixtures/matrix_16bit_2ch_1000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 16,
+    "compression": 1000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_16bit_2ch_2000",
+    "ape": "fixtures/matrix_16bit_2ch_2000.ape",
+    "pcm_s32le": "fixtures/matrix_16bit_2ch_2000.s32le",
+    "wav": "fixtures/matrix_16bit_2ch_2000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 16,
+    "compression": 2000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_16bit_2ch_3000",
+    "ape": "fixtures/matrix_16bit_2ch_3000.ape",
+    "pcm_s32le": "fixtures/matrix_16bit_2ch_3000.s32le",
+    "wav": "fixtures/matrix_16bit_2ch_3000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 16,
+    "compression": 3000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_16bit_2ch_4000",
+    "ape": "fixtures/matrix_16bit_2ch_4000.ape",
+    "pcm_s32le": "fixtures/matrix_16bit_2ch_4000.s32le",
+    "wav": "fixtures/matrix_16bit_2ch_4000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 16,
+    "compression": 4000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_16bit_2ch_5000",
+    "ape": "fixtures/matrix_16bit_2ch_5000.ape",
+    "pcm_s32le": "fixtures/matrix_16bit_2ch_5000.s32le",
+    "wav": "fixtures/matrix_16bit_2ch_5000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 16,
+    "compression": 5000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_24bit_1ch_1000",
+    "ape": "fixtures/matrix_24bit_1ch_1000.ape",
+    "pcm_s32le": "fixtures/matrix_24bit_1ch_1000.s32le",
+    "wav": "fixtures/matrix_24bit_1ch_1000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 1000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_24bit_1ch_2000",
+    "ape": "fixtures/matrix_24bit_1ch_2000.ape",
+    "pcm_s32le": "fixtures/matrix_24bit_1ch_2000.s32le",
+    "wav": "fixtures/matrix_24bit_1ch_2000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_24bit_1ch_3000",
+    "ape": "fixtures/matrix_24bit_1ch_3000.ape",
+    "pcm_s32le": "fixtures/matrix_24bit_1ch_3000.s32le",
+    "wav": "fixtures/matrix_24bit_1ch_3000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 3000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_24bit_1ch_4000",
+    "ape": "fixtures/matrix_24bit_1ch_4000.ape",
+    "pcm_s32le": "fixtures/matrix_24bit_1ch_4000.s32le",
+    "wav": "fixtures/matrix_24bit_1ch_4000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 4000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_24bit_1ch_5000",
+    "ape": "fixtures/matrix_24bit_1ch_5000.ape",
+    "pcm_s32le": "fixtures/matrix_24bit_1ch_5000.s32le",
+    "wav": "fixtures/matrix_24bit_1ch_5000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 5000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_24bit_2ch_1000",
+    "ape": "fixtures/matrix_24bit_2ch_1000.ape",
+    "pcm_s32le": "fixtures/matrix_24bit_2ch_1000.s32le",
+    "wav": "fixtures/matrix_24bit_2ch_1000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 1000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_24bit_2ch_2000",
+    "ape": "fixtures/matrix_24bit_2ch_2000.ape",
+    "pcm_s32le": "fixtures/matrix_24bit_2ch_2000.s32le",
+    "wav": "fixtures/matrix_24bit_2ch_2000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_24bit_2ch_3000",
+    "ape": "fixtures/matrix_24bit_2ch_3000.ape",
+    "pcm_s32le": "fixtures/matrix_24bit_2ch_3000.s32le",
+    "wav": "fixtures/matrix_24bit_2ch_3000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 3000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_24bit_2ch_4000",
+    "ape": "fixtures/matrix_24bit_2ch_4000.ape",
+    "pcm_s32le": "fixtures/matrix_24bit_2ch_4000.s32le",
+    "wav": "fixtures/matrix_24bit_2ch_4000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 4000,
+    "frames": 4096
+  },
+  {
+    "name": "matrix_24bit_2ch_5000",
+    "ape": "fixtures/matrix_24bit_2ch_5000.ape",
+    "pcm_s32le": "fixtures/matrix_24bit_2ch_5000.s32le",
+    "wav": "fixtures/matrix_24bit_2ch_5000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 5000,
+    "frames": 4096
+  },
+  {
+    "name": "silence",
+    "ape": "fixtures/silence.ape",
+    "pcm_s32le": "fixtures/silence.s32le",
+    "wav": "fixtures/silence.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 16,
+    "compression": 2000,
+    "frames": 4096
+  },
+  {
+    "name": "one_sided_silence",
+    "ape": "fixtures/one_sided_silence.ape",
+    "pcm_s32le": "fixtures/one_sided_silence.s32le",
+    "wav": "fixtures/one_sided_silence.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 16,
+    "compression": 2000,
+    "frames": 4096
+  },
+  {
+    "name": "pseudo_stereo",
+    "ape": "fixtures/pseudo_stereo.ape",
+    "pcm_s32le": "fixtures/pseudo_stereo.s32le",
+    "wav": "fixtures/pseudo_stereo.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 16,
+    "compression": 2000,
+    "frames": 4096
+  },
+  {
+    "name": "large_packet",
+    "ape": "fixtures/large_packet.ape",
+    "pcm_s32le": "fixtures/large_packet.s32le",
+    "wav": "fixtures/large_packet.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 40000
+  },
+  {
+    "name": "frame_boundary",
+    "ape": "fixtures/frame_boundary.ape",
+    "pcm_s32le": "fixtures/frame_boundary.s32le",
+    "wav": "fixtures/frame_boundary.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 16,
+    "compression": 2000,
+    "frames": 74000
+  },
+  {
+    "name": "high_rate",
+    "ape": "fixtures/high_rate.ape",
+    "pcm_s32le": "fixtures/high_rate.s32le",
+    "wav": "fixtures/high_rate.wav",
+    "rate": 192000,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 4096
+  },
+  {
+    "name": "wrap_24bit_1ch",
+    "ape": "fixtures/wrap_24bit_1ch.ape",
+    "pcm_s32le": "fixtures/wrap_24bit_1ch.s32le",
+    "wav": "fixtures/wrap_24bit_1ch.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 8192
+  },
+  {
+    "name": "boundary_24bit_1ch",
+    "ape": "fixtures/boundary_24bit_1ch.ape",
+    "pcm_s32le": "fixtures/boundary_24bit_1ch.s32le",
+    "wav": "fixtures/boundary_24bit_1ch.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 74000,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642"
+    }
+  },
+  {
+    "name": "silence_24bit_1ch",
+    "ape": "fixtures/silence_24bit_1ch.ape",
+    "pcm_s32le": "fixtures/silence_24bit_1ch.s32le",
+    "wav": "fixtures/silence_24bit_1ch.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 4096,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642"
+    }
+  },
+  {
+    "name": "wrap_24bit_2ch",
+    "ape": "fixtures/wrap_24bit_2ch.ape",
+    "pcm_s32le": "fixtures/wrap_24bit_2ch.s32le",
+    "wav": "fixtures/wrap_24bit_2ch.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 8192
+  },
+  {
+    "name": "boundary_24bit_2ch",
+    "ape": "fixtures/boundary_24bit_2ch.ape",
+    "pcm_s32le": "fixtures/boundary_24bit_2ch.s32le",
+    "wav": "fixtures/boundary_24bit_2ch.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 74000,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642"
+    }
+  },
+  {
+    "name": "silence_24bit_2ch",
+    "ape": "fixtures/silence_24bit_2ch.ape",
+    "pcm_s32le": "fixtures/silence_24bit_2ch.s32le",
+    "wav": "fixtures/silence_24bit_2ch.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 4096,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642"
+    }
+  },
+  {
+    "name": "pseudo_24bit",
+    "ape": "fixtures/pseudo_24bit.ape",
+    "pcm_s32le": "fixtures/pseudo_24bit.s32le",
+    "wav": "fixtures/pseudo_24bit.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 8192,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642"
+    }
+  },
+  {
+    "name": "one_sided_24bit",
+    "ape": "fixtures/one_sided_24bit.ape",
+    "pcm_s32le": "fixtures/one_sided_24bit.s32le",
+    "wav": "fixtures/one_sided_24bit.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 4096,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642"
+    }
+  },
+  {
+    "name": "interim_24bit_1ch_noise_2000",
+    "ape": "fixtures/interim_24bit_1ch_noise_2000.ape",
+    "pcm_s32le": "fixtures/interim_24bit_1ch_noise_2000.s32le",
+    "wav": "fixtures/interim_24bit_1ch_noise_2000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 8192,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  },
+  {
+    "name": "interim_24bit_2ch_noise_2000",
+    "ape": "fixtures/interim_24bit_2ch_noise_2000.ape",
+    "pcm_s32le": "fixtures/interim_24bit_2ch_noise_2000.s32le",
+    "wav": "fixtures/interim_24bit_2ch_noise_2000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 8192,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  },
+  {
+    "name": "interim_24bit_2ch_pseudo_2000",
+    "ape": "fixtures/interim_24bit_2ch_pseudo_2000.ape",
+    "pcm_s32le": "fixtures/interim_24bit_2ch_pseudo_2000.s32le",
+    "wav": "fixtures/interim_24bit_2ch_pseudo_2000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 8192,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  },
+  {
+    "name": "interim_24bit_1ch_noise_4000",
+    "ape": "fixtures/interim_24bit_1ch_noise_4000.ape",
+    "pcm_s32le": "fixtures/interim_24bit_1ch_noise_4000.s32le",
+    "wav": "fixtures/interim_24bit_1ch_noise_4000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 4000,
+    "frames": 8192,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  },
+  {
+    "name": "interim_24bit_2ch_noise_4000",
+    "ape": "fixtures/interim_24bit_2ch_noise_4000.ape",
+    "pcm_s32le": "fixtures/interim_24bit_2ch_noise_4000.s32le",
+    "wav": "fixtures/interim_24bit_2ch_noise_4000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 4000,
+    "frames": 8192,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  },
+  {
+    "name": "interim_24bit_2ch_pseudo_4000",
+    "ape": "fixtures/interim_24bit_2ch_pseudo_4000.ape",
+    "pcm_s32le": "fixtures/interim_24bit_2ch_pseudo_4000.s32le",
+    "wav": "fixtures/interim_24bit_2ch_pseudo_4000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 4000,
+    "frames": 8192,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  },
+  {
+    "name": "interim_24bit_1ch_noise_5000",
+    "ape": "fixtures/interim_24bit_1ch_noise_5000.ape",
+    "pcm_s32le": "fixtures/interim_24bit_1ch_noise_5000.s32le",
+    "wav": "fixtures/interim_24bit_1ch_noise_5000.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 5000,
+    "frames": 8192,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  },
+  {
+    "name": "interim_24bit_2ch_noise_5000",
+    "ape": "fixtures/interim_24bit_2ch_noise_5000.ape",
+    "pcm_s32le": "fixtures/interim_24bit_2ch_noise_5000.s32le",
+    "wav": "fixtures/interim_24bit_2ch_noise_5000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 5000,
+    "frames": 8192,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  },
+  {
+    "name": "interim_24bit_2ch_pseudo_5000",
+    "ape": "fixtures/interim_24bit_2ch_pseudo_5000.ape",
+    "pcm_s32le": "fixtures/interim_24bit_2ch_pseudo_5000.s32le",
+    "wav": "fixtures/interim_24bit_2ch_pseudo_5000.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 5000,
+    "frames": 8192,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  },
+  {
+    "name": "interim_boundary_24bit_1ch",
+    "ape": "fixtures/interim_boundary_24bit_1ch.ape",
+    "pcm_s32le": "fixtures/interim_boundary_24bit_1ch.s32le",
+    "wav": "fixtures/interim_boundary_24bit_1ch.wav",
+    "rate": 44100,
+    "channels": 1,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 74000,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  },
+  {
+    "name": "interim_boundary_24bit_2ch",
+    "ape": "fixtures/interim_boundary_24bit_2ch.ape",
+    "pcm_s32le": "fixtures/interim_boundary_24bit_2ch.s32le",
+    "wav": "fixtures/interim_boundary_24bit_2ch.wav",
+    "rate": 44100,
+    "channels": 2,
+    "bits": 24,
+    "compression": 2000,
+    "frames": 74000,
+    "encoder_patches": {
+      "flags-encoder.patch": "6e53548c654b2748e0fe278b44e5ee481236793d66ab433f4ecff1b2df9eb642",
+      "interim-encoder.patch": "3a362294cd3ba7748f2259cb163fc707f3a9fd8297ca73b440923947623a30c5"
+    }
+  }
+]

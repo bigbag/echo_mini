@@ -255,4 +255,6 @@ void track_fields_from_tags(const char *path, const TrackTags *tags, TrackFields
     track->album_gain = 0;
     (void)track_fields_gain(tags->text[TAG_TRACK_GAIN], &track->track_gain);
     track->album_gain_known = track_fields_gain(tags->text[TAG_ALBUM_GAIN], &track->album_gain);
+    track->range = (AudioRange){0};
+    track->cue_path = NULL;
 }

@@ -58,6 +58,7 @@ bool browse_item(const Library *library, BrowseQuery query, uint32_t position, B
 bool browse_child(BrowseQuery parent, BrowseItem item, BrowseQuery *child);
 BrowseQuery browse_group_tracks(BrowseQuery albums);
 BrowseQuery browse_folder_tracks(BrowseQuery folder);
+bool browse_cue_query(const Library *library, const char *relative_path, BrowseQuery *query);
 bool browse_item_text(const Library *library, BrowseQuery query, BrowseItem item, BrowseText text);
 bool browse_title(const Library *library, BrowseQuery query, char *buffer, size_t capacity);
 bool browse_folder_name(const Library *library, const LibraryFolder *folder, char *buffer,

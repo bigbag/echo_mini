@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <string.h>
+
+#include "library/cue_reader.h"
+#include "library/library.h"
 #include "library/playlist_reader.h"
 #include "library/track_fields.h"
 #include "library/track_tags.h"
@@ -46,6 +50,9 @@ typedef struct ScanState {
     char entry_text[PLAYLIST_ENTRY_CAPACITY];
     char playlist_name[SCAN_NAME_CAPACITY];
     char cutoff[SCAN_NAME_CAPACITY];
+    CueReader cue;
+    CueTrack cue_track;
+    char cue_file[SCAN_PATH_CAPACITY + 2];
 } ScanState;
 
 typedef struct Listing {
@@ -407,6 +414,17 @@ static bool is_playlist_name(const char *name)
     return (m3u || m3u8) && dot[count + 1] == '\0';
 }
 
+static bool is_cue_name(const char *name)
+{
+    uint32_t length = text_length(name);
+    if (length < 5 || name[length - 4] != '.') {
+        return false;
+    }
+    const char *s = name + length - 3;
+    return (s[0] == 'c' || s[0] == 'C') && (s[1] == 'u' || s[1] == 'U') &&
+           (s[2] == 'e' || s[2] == 'E');
+}
+
 static ScanResult note_playlist(ScanState *state, const char *name)
 {
     uint32_t parent = state->path_length;
@@ -437,7 +455,7 @@ static ScanResult visit_entry(ScanState *state, const ScanJob *job, ScanStats *s
 {
     const char *name = entry_name(state, offset);
     bool directory = entry_is_directory(state, offset);
-    if (!directory && is_playlist_name(name)) {
+    if (!directory && (is_playlist_name(name) || is_cue_name(name))) {
         return note_playlist(state, name);
     }
     if (!directory && track_tags_format_for_name(name) == TAG_FORMAT_UNKNOWN) {
@@ -520,7 +538,7 @@ static bool split_memory(ScanState **state, const ScanJob *job)
 static void name_and_folder(ScanState *state, const uint8_t *record, char *folder)
 {
     uint32_t length = (uint32_t)record[0] | (uint32_t)record[1] << 8;
-    uint32_t parent = (uint32_t)record[2] | (uint32_t)record[3] << 8;
+    uint32_t parent = ((uint32_t)record[2] | (uint32_t)record[3] << 8) & 0x7FFFu;
     const char *path = (const char *)record + 4;
     uint32_t folder_length = parent > 1 ? parent - 2 : 0;
     for (uint32_t index = 0; index < folder_length; index++) {
@@ -573,11 +591,286 @@ static uint32_t noted_playlist(const ScanState *state, uint32_t index)
     return offset;
 }
 
+static bool cue_internal_path(const char *path)
+{
+    const char *prefix = "/:internal/";
+    while (*prefix && *path == *prefix) {
+        path++;
+        prefix++;
+    }
+    return *prefix == 0;
+}
+
+static bool cue_media_path(ScanState *state, const uint8_t *record, const char *reference)
+{
+    const char *sheet = (const char *)record + 4;
+    uint32_t parent = ((uint32_t)record[2] | (uint32_t)record[3] << 8) & 0x7FFFu;
+    bool internal = cue_internal_path(sheet);
+    uint32_t floor = internal ? 11 : 1;
+    if (*reference == '/' || *reference == '\\') {
+        return false;
+    }
+    memcpy(state->cue_file, sheet, parent);
+    uint32_t length = parent;
+    const char *part = reference;
+    while (*part) {
+        while (*part == '/' || *part == '\\') {
+            part++;
+        }
+        const char *end = part;
+        while (*end && *end != '/' && *end != '\\') {
+            if (*end == ':') {
+                return false;
+            }
+            end++;
+        }
+        uint32_t n = (uint32_t)(end - part);
+        if (n == 0) {
+            break;
+        }
+        if (n == 1 && part[0] == '.') {
+            part = end;
+            continue;
+        }
+        if (n == 2 && part[0] == '.' && part[1] == '.') {
+            if (length <= floor) {
+                return false;
+            }
+            length--;
+            while (length > floor && state->cue_file[length - 1] != '/') {
+                length--;
+            }
+        } else {
+            if (length + n >= PLAYER_PATH_CAPACITY) {
+                return false;
+            }
+            memcpy(state->cue_file + length, part, n);
+            length += n;
+            state->cue_file[length++] = '/';
+        }
+        part = end;
+    }
+    if (length <= floor) {
+        return false;
+    }
+    state->cue_file[--length] = 0;
+    return internal || !cue_internal_path(state->cue_file);
+}
+
+static ScanResult cue_failure(bool importing, bool *accepted)
+{
+    *accepted = false;
+    return importing ? SCAN_CARD_UNREADABLE : SCAN_OK;
+}
+static uint32_t cue_tags_checksum(uint32_t hash, const TrackTags *tags)
+{
+    for (uint32_t field = 0; field < TAG_FIELD_COUNT; field++) {
+        const unsigned char *text = (const unsigned char *)tags->text[field];
+        do {
+            hash = (hash ^ *text) * 16777619u;
+        } while (*text++ != 0);
+    }
+    return (hash ^ tags->duration_ms) * 16777619u;
+}
+
+static ScanResult cue_pass(ScanState *state, const ScanJob *job, const uint8_t *record,
+                           bool importing, uint32_t *checksum, uint32_t *tag_checksum,
+                           uint16_t *rows, uint32_t *row_count, bool *accepted, ScanStats *stats)
+{
+    const char *sheet = (const char *)record + 4;
+    ByteSource source;
+    uint32_t size;
+    *accepted = false;
+    if (!job->files.open_file(job->files.context, sheet, &source, &size)) {
+        return cue_failure(importing, accepted);
+    }
+    CueResult parsed = cue_reader_open(&state->cue, source, size);
+    job->files.close_file(job->files.context);
+    if (parsed != CUE_TRACK || (importing && *checksum != state->cue.checksum)) {
+        return cue_failure(importing, accepted);
+    }
+    *checksum = state->cue.checksum;
+    uint32_t tag_hash = 2166136261u;
+    uint32_t last_serial = 0;
+    uint32_t starts[99];
+    bool started[99] = {false};
+    uint32_t current_file = 0;
+    uint32_t seen_count = 0;
+    for (;;) {
+        uint32_t reopened_size;
+        if (!job->files.open_file(job->files.context, sheet, &source, &reopened_size)) {
+            return cue_failure(importing, accepted);
+        }
+        state->cue.source = source;
+        parsed =
+            reopened_size == size ? cue_reader_next(&state->cue, &state->cue_track) : CUE_IO_ERROR;
+        job->files.close_file(job->files.context);
+        if (parsed == CUE_END) {
+            break;
+        }
+        if (parsed != CUE_TRACK || !cue_media_path(state, record, state->cue_track.file)) {
+            return cue_failure(importing, accepted);
+        }
+        if (state->cue_track.file_serial != last_serial) {
+            if (!importing) {
+                uint16_t row = LIBRARY_NONE;
+                BuilderResult found =
+                    library_builder_find_file(&state->builder, state->cue_file + 1, &row);
+                if (found != BUILDER_OK) {
+                    return builder_result(found);
+                }
+                if (row == LIBRARY_NONE) {
+                    return cue_failure(false, accepted);
+                }
+                current_file = 0;
+                while (current_file < seen_count && rows[current_file] != row) {
+                    current_file++;
+                }
+                if (current_file == seen_count) {
+                    rows[seen_count++] = row;
+                }
+            }
+            last_serial = state->cue_track.file_serial;
+            if (!job->files.open_file(job->files.context, state->cue_file, &source,
+                                      &reopened_size)) {
+                return cue_failure(importing, accepted);
+            }
+            bool read = track_tags_read(source, reopened_size,
+                                        track_tags_format_for_name(state->cue_file), &state->tags);
+            job->files.close_file(job->files.context);
+            if (!read) {
+                return cue_failure(importing, accepted);
+            }
+            tag_hash = (cue_tags_checksum(tag_hash, &state->tags) ^ reopened_size) * 16777619u;
+        }
+        CueTrack *cue = &state->cue_track;
+        if (!importing) {
+            if (started[current_file] && cue->start <= starts[current_file]) {
+                return cue_failure(false, accepted);
+            }
+            started[current_file] = true;
+            starts[current_file] = cue->start;
+        }
+        if ((uint64_t)cue->start * 1000 >= (uint64_t)state->tags.duration_ms * 75) {
+            return cue_failure(importing, accepted);
+        }
+        if (importing) {
+            track_fields_from_tags(state->cue_file + 1, &state->tags, &state->fields);
+            BuilderTrack *track = &state->fields.track;
+            state->fields.title[0] = (char)('0' + cue->number / 10);
+            state->fields.title[1] = (char)('0' + cue->number % 10);
+            state->fields.title[2] = 0;
+            track->title = cue->title[0] ? cue->title : state->fields.title;
+            if (cue->performer[0]) {
+                track->artist = cue->performer;
+            }
+            if (cue->album_performer[0]) {
+                track->album_artist = cue->album_performer;
+                track->album_artist_guessed = false;
+            }
+            if (cue->album[0]) {
+                track->album = cue->album;
+            }
+            if (cue->genre[0]) {
+                track->genre = cue->genre;
+            }
+            uint32_t year = track_fields_year(cue->date);
+            uint32_t disc = track_fields_number(cue->disc);
+            if (year) {
+                track->year = (uint16_t)year;
+            }
+            if (disc) {
+                track->disc = disc > UINT8_MAX ? UINT8_MAX : (uint8_t)disc;
+            }
+            track->number = cue->number;
+            track->chapters = 0;
+            track->range = (AudioRange){cue->start, cue->end};
+            track->duration_ms =
+                cue->end ? (uint32_t)((uint64_t)(cue->end - cue->start) * 1000 / 75)
+                         : state->tags.duration_ms - (uint32_t)((uint64_t)cue->start * 1000 / 75);
+            track->cue_path = sheet + 1;
+            ScanResult result = builder_result(library_builder_add_track(&state->builder, track));
+            if (result != SCAN_OK) {
+                return result;
+            }
+            stats->tracks++;
+        }
+    }
+    if (importing && tag_hash != *tag_checksum) {
+        return cue_failure(true, accepted);
+    }
+    *tag_checksum = tag_hash;
+    if (importing) {
+        uint32_t final_size;
+        if (!job->files.open_file(job->files.context, sheet, &source, &final_size)) {
+            return cue_failure(true, accepted);
+        }
+        parsed = cue_reader_open(&state->cue, source, final_size);
+        job->files.close_file(job->files.context);
+        if (parsed != CUE_TRACK || final_size != size || state->cue.checksum != *checksum) {
+            return cue_failure(true, accepted);
+        }
+    } else {
+        *row_count = seen_count;
+    }
+    *accepted = true;
+    return SCAN_OK;
+}
+
+static ScanResult read_cues(ScanState *state, const ScanJob *job, ScanStats *stats)
+{
+    for (uint32_t index = 0; index < state->playlist_count; index++) {
+        uint8_t *record = state->listing + noted_playlist(state, index);
+        if (!is_cue_name((const char *)record + 4)) {
+            continue;
+        }
+        if (text_length((const char *)record + 4) >= PLAYER_PATH_CAPACITY) {
+            continue;
+        }
+        uint32_t checksum = 0, tag_checksum = 0;
+        uint16_t rows[99];
+        uint32_t row_count = 0;
+        bool accepted;
+        ScanResult result = cue_pass(state, job, record, false, &checksum, &tag_checksum, rows,
+                                     &row_count, &accepted, stats);
+        if (result != SCAN_OK) {
+            return result;
+        }
+        if (!accepted) {
+            continue;
+        }
+        for (uint32_t row = 0; row < row_count; row++) {
+            result = builder_result(library_builder_replace_file(&state->builder, rows[row]));
+            if (result != SCAN_OK) {
+                return result;
+            }
+            stats->tracks--;
+        }
+        result = cue_pass(state, job, record, true, &checksum, &tag_checksum, rows, &row_count,
+                          &accepted, stats);
+        if (result != SCAN_OK) {
+            return result;
+        }
+        record[3] |= 0x80u;
+    }
+    return SCAN_OK;
+}
+
 static ScanResult read_playlists(ScanState *state, const ScanJob *job)
 {
     ScanResult result = builder_result(library_builder_prepare(&state->builder));
     for (uint32_t index = 0; result == SCAN_OK && index < state->playlist_count; index++) {
-        result = read_playlist(state, job, state->listing + noted_playlist(state, index));
+        const uint8_t *record = state->listing + noted_playlist(state, index);
+        const char *path = (const char *)record + 4;
+        if (is_cue_name(path)) {
+            if ((record[3] & 0x80u) != 0) {
+                name_and_folder(state, record, state->path);
+                result = builder_result(library_builder_begin_cue_playlist(
+                    &state->builder, state->playlist_name, state->path, path + 1));
+            }
+        } else {
+            result = read_playlist(state, job, record);
+        }
     }
     return result;
 }
@@ -592,6 +885,9 @@ ScanResult library_scan(const ScanJob *job, ScanStats *stats)
     state->path[0] = '/';
     truncate_path(state, 1);
     ScanResult result = walk(state, job, stats);
+    if (result == SCAN_OK) {
+        result = read_cues(state, job, stats);
+    }
     if (result == SCAN_OK && job->progress.report != NULL) {
         job->progress.report(job->progress.context, 0, stats->tracks);
     }

@@ -72,6 +72,7 @@ if(ECHO_BUILD_DEVICE)
 endif()
 
 set(ECHO_DEVICE_LOGIC_SOURCES
+    ${PROJECT_SOURCE_DIR}/third_party/gilb/ape_accel.c
     audio_engine.c
     audio_math.c
     backlight.c
@@ -82,6 +83,8 @@ set(ECHO_DEVICE_LOGIC_SOURCES
     core1_aac.c
     core1_alac.c
     core1_control.c
+    core1_input.c
+    core1_ape.c
     core1_mp3.c
     core1_opus.c
     core1_qoa.c

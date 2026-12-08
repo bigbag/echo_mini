@@ -6,6 +6,7 @@
 #include "codec/flac.h"
 #include "codec/mp4.h"
 #include "device/audio_engine.h"
+#include "device/core1_input.h"
 #include "device/flac_source.h"
 
 enum {
@@ -29,7 +30,8 @@ enum {
     STREAM_CODEC_OPUS = 3,
     STREAM_CODEC_QOA = 4,
     STREAM_CODEC_VORBIS = 5,
-    STREAM_CODECS = 6
+    STREAM_CODEC_APE = 6,
+    STREAM_CODECS = 7
 };
 
 typedef struct StreamSlot {
@@ -62,6 +64,8 @@ typedef struct StreamControl {
     uint32_t slot_offset;
     uint32_t slot_samples;
     StreamSlot slots[STREAM_SLOTS];
+    uint32_t stop_request;
+    uint32_t stop_ack;
 } StreamControl;
 
 typedef struct Core1EqualizerShare {
@@ -98,6 +102,7 @@ typedef struct Core1Decoder {
                   const bool *starved);
     Core1DecodeResult (*decode)(void *context, Core1Block *block);
     void *context;
+    bool (*stop)(void *context);
 } Core1Decoder;
 
 typedef struct Core1FlacBanks {
@@ -142,6 +147,7 @@ typedef struct Core1Stream {
     void (*wait)(void);
     bool finished;
     bool starved;
+    bool stop_failed;
 } Core1Stream;
 
 void core1_stream_init(Core1Stream *stream, StreamRegion region, Core1Decoder decoder);
@@ -161,6 +167,7 @@ typedef struct Core1Source {
     FlacSource flac;
     Mp4Stream mp4;
     FlacInput input;
+    Core1InputWriter read_at;
     uint32_t generation;
     uint32_t slot;
     uint32_t start_offset;
@@ -171,6 +178,7 @@ typedef struct Core1Source {
     uint32_t play_end;
     uint32_t fill_budget;
     void (*wake)(void);
+    void (*quiesce)(void);
     uint8_t bits_per_sample;
     uint8_t channels;
     bool streaming;
@@ -182,8 +190,11 @@ void core1_source_init(Core1Source *source, StreamRegion region, FlacFileOpener 
                        FlacDecoder *decoder, uint32_t fill_budget);
 void core1_source_fill(Core1Source *source);
 void core1_source_set_wake(Core1Source *source, void (*wake)(void));
+void core1_source_set_read_at(Core1Source *source, Core1InputControl *control,
+                              void (*quiesce)(void));
 AudioSource core1_source_interface(Core1Source *source);
 AudioSource core1_source_mp3_interface(Core1Source *source);
 AudioSource core1_source_mp4_interface(Core1Source *source);
 AudioSource core1_source_ogg_interface(Core1Source *source);
 AudioSource core1_source_qoa_interface(Core1Source *source);
+AudioSource core1_source_ape_interface(Core1Source *source);

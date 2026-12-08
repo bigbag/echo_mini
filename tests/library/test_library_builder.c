@@ -308,7 +308,9 @@ static ReferenceTrack reference_track(const BuilderTrack *track)
                             .number = track->number,
                             .duration_ms = track->duration_ms,
                             .album_artist_guessed = track->album_artist_guessed,
-                            .chapters = track->chapters};
+                            .chapters = track->chapters,
+                            .range = track->range,
+                            .cue_path = track->cue_path};
 }
 
 static void build_reference(const RandomLibrary *library, Built *built)
@@ -790,9 +792,251 @@ static void folder_order_can_choose_names_or_tags_for_the_same_book(void)
     }
 }
 
+static void a_claimed_file_slot_is_reused_at_the_track_limit(void)
+{
+    LibraryBuilder builder;
+    start(&builder);
+    char path[64];
+    BuilderTrack added = track(path, "Image", "Artist", "Artist", "Album", "Rock", 2000, 1);
+    for (uint32_t index = 0; index < 65535; index++) {
+        snprintf(path, sizeof path, "Album/%05u.flac", index);
+        CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &added));
+    }
+    uint16_t found;
+    CHECK_EQUAL(BUILDER_OK, library_builder_find_file(&builder, "Album/00000.flac", &found));
+    CHECK_EQUAL(0u, found);
+    CHECK_EQUAL(BUILDER_OK, library_builder_replace_file(&builder, found));
+    added.cue_path = "Album/sheet.cue";
+    added.path = "Album/00000.flac";
+    added.title = "Cue";
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &added));
+    CHECK_EQUAL(BUILDER_OK, library_builder_find_file(&builder, "Album/00000.flac", &found));
+    CHECK_EQUAL(LIBRARY_NONE, found);
+    CHECK_EQUAL(BUILDER_TOO_MANY, library_builder_add_track(&builder, &added));
+}
+
+static void several_claimed_slots_remain_unavailable_after_reuse(void)
+{
+    LibraryBuilder builder;
+    start(&builder);
+    BuilderTrack added = track("Album/a.flac", "A", "Artist", "Artist", "Album", "Rock", 2000, 1);
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &added));
+    added.path = "Album/b.flac";
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &added));
+    uint16_t first, second;
+    CHECK_EQUAL(BUILDER_OK, library_builder_find_file(&builder, "Album/a.flac", &first));
+    CHECK_EQUAL(BUILDER_OK, library_builder_find_file(&builder, "Album/b.flac", &second));
+    CHECK_EQUAL(BUILDER_OK, library_builder_replace_file(&builder, first));
+    CHECK_EQUAL(BUILDER_OK, library_builder_replace_file(&builder, second));
+    added.cue_path = "Album/sheet.cue";
+    added.path = "Album/a.flac";
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &added));
+    added.path = "Album/b.flac";
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &added));
+    CHECK_EQUAL(BUILDER_OK, library_builder_find_file(&builder, "Album/a.flac", &first));
+    CHECK_EQUAL(LIBRARY_NONE, first);
+    CHECK_EQUAL(BUILDER_OK, library_builder_find_file(&builder, "Album/b.flac", &second));
+    CHECK_EQUAL(LIBRARY_NONE, second);
+}
+
+static void claiming_an_admitted_file_replaces_only_its_whole_file_record(void)
+{
+    LibraryBuilder builder;
+    start(&builder);
+    BuilderTrack image =
+        track("Album/image.flac", "Image", "Artist", "Artist", "Album", "Rock", 2000, 1);
+    BuilderTrack other =
+        track("Album/other.flac", "Other", "Artist", "Artist", "Album", "Rock", 2000, 2);
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &image));
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &other));
+    uint16_t found;
+    CHECK_EQUAL(BUILDER_OK, library_builder_find_file(&builder, "Hidden/missing.flac", &found));
+    CHECK_EQUAL(LIBRARY_NONE, found);
+    CHECK_EQUAL(BUILDER_OK, library_builder_find_file(&builder, "Album/image.flac", &found));
+    CHECK(found != LIBRARY_NONE);
+    CHECK_EQUAL(BUILDER_OK, library_builder_replace_file(&builder, found));
+    CHECK_EQUAL(BUILDER_OK, library_builder_find_file(&builder, "Album/image.flac", &found));
+    CHECK_EQUAL(LIBRARY_NONE, found);
+    image.title = "One";
+    image.cue_path = "Album/album.cue";
+    image.range = (AudioRange){0, 750};
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &image));
+    Built built;
+    finish(&builder, &built);
+    CHECK_EQUAL(BUILDER_OK, built.result);
+    MemorySource source = {.bytes = built.output.bytes, .size = built.length};
+    Library library;
+    CHECK_EQUAL(LIBRARY_OK, library_open(&library, memory_source(&source), built.length));
+    CHECK_EQUAL(2u, library_count(&library, LIBRARY_TRACKS));
+    LibraryTrack first, second;
+    CHECK(library_read_track(&library, 0, &first));
+    CHECK(library_read_track(&library, 1, &second));
+    CHECK(first.cue_path != 0 || second.cue_path != 0);
+    CHECK(first.cue_path == 0 || second.cue_path == 0);
+    free(built.output.bytes);
+}
+
+static void cue_playlists_and_m3u_images_expand_in_track_order(void)
+{
+    LibraryBuilder builder;
+    start(&builder);
+    BuilderTrack cue =
+        track("Album/image.flac", "Two", "Artist", "Artist", "Album", "Rock", 2000, 2);
+    cue.cue_path = "Album/sheet.cue";
+    cue.range = (AudioRange){750, 0};
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &cue));
+    cue.title = "One";
+    cue.number = 1;
+    cue.range = (AudioRange){0, 750};
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &cue));
+    cue.path = "Album/second.flac";
+    cue.title = "Three";
+    cue.number = 3;
+    cue.range = (AudioRange){0, 0};
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &cue));
+    CHECK_EQUAL(BUILDER_OK,
+                library_builder_begin_cue_playlist(&builder, "Album", "Album", "Album/sheet.cue"));
+    CHECK_EQUAL(BUILDER_OK, library_builder_begin_playlist(&builder, "Road", "Album"));
+    CHECK_EQUAL(BUILDER_OK,
+                library_builder_playlist_entry(&builder, "C:\\Music\\Album\\image.flac"));
+    Built built;
+    finish(&builder, &built);
+    CHECK_EQUAL(BUILDER_OK, built.result);
+    MemorySource source = {.bytes = built.output.bytes, .size = built.length};
+    Library library;
+    CHECK_EQUAL(LIBRARY_OK, library_open(&library, memory_source(&source), built.length));
+    CHECK_EQUAL(2u, library_count(&library, LIBRARY_PLAYLISTS));
+    for (uint32_t index = 0; index < 2; index++) {
+        LibraryGroup group;
+        CHECK(library_read_group(&library, LIBRARY_PLAYLISTS, index, &group));
+        CHECK_EQUAL(index == 0 ? LIBRARY_GROUP_CUE : 0, group.flags);
+        CHECK_EQUAL(index == 0 ? 3u : 2u, group.link_count);
+        for (uint32_t item = 0; item < group.link_count; item++) {
+            uint16_t id;
+            LibraryTrack found;
+            char title[16];
+            CHECK(library_read_index(&library, LIBRARY_LINKS, group.first_link + item, &id));
+            CHECK(library_read_track(&library, id, &found));
+            CHECK(library_read_string(&library, found.title, title, sizeof title));
+            const char *expected = item == 0 ? "One" : item == 1 ? "Two" : "Three";
+            CHECK_EQUAL(0, strcmp(expected, title));
+        }
+    }
+    free(built.output.bytes);
+}
+
+static void ambiguous_m3u_image_paths_remain_unresolved(void)
+{
+    LibraryBuilder builder;
+    start(&builder);
+    BuilderTrack cue =
+        track("First/Album/image.flac", "One", "Artist", "Artist", "Album", "Rock", 2000, 1);
+    cue.cue_path = "First/Album/sheet.cue";
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &cue));
+    cue.title = "Two";
+    cue.number = 2;
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &cue));
+    cue.path = "Second/Album/image.flac";
+    cue.cue_path = "Second/Album/sheet.cue";
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &cue));
+    cue.path = "Other/unique.flac";
+    cue.cue_path = NULL;
+    CHECK_EQUAL(BUILDER_OK, library_builder_add_track(&builder, &cue));
+    CHECK_EQUAL(BUILDER_OK, library_builder_begin_playlist(&builder, "Road", ""));
+    CHECK_EQUAL(BUILDER_OK,
+                library_builder_playlist_entry(&builder, "C:\\Music\\Album\\image.flac"));
+    CHECK_EQUAL(BUILDER_OK, library_builder_playlist_entry(&builder, "Other/unique.flac"));
+    Built built;
+    finish(&builder, &built);
+    CHECK_EQUAL(BUILDER_OK, built.result);
+    MemorySource source = {.bytes = built.output.bytes, .size = built.length};
+    Library library;
+    CHECK_EQUAL(LIBRARY_OK, library_open(&library, memory_source(&source), built.length));
+    LibraryGroup group;
+    CHECK(library_read_group(&library, LIBRARY_PLAYLISTS, 0, &group));
+    CHECK_EQUAL(1u, group.link_count);
+    uint16_t id;
+    LibraryTrack found;
+    char path[64];
+    CHECK(library_read_index(&library, LIBRARY_LINKS, group.first_link, &id));
+    CHECK(library_read_track(&library, id, &found));
+    CHECK(library_read_string(&library, found.path, path, sizeof path));
+    CHECK_EQUAL(0, strcmp("Other/unique.flac", path));
+    free(built.output.bytes);
+}
+
+static void separated_tracks_from_one_sheet_share_its_string_offset(void)
+{
+    BuilderTrack tracks[] = {
+        track("Album/a.flac", "One", "Artist", "Artist", "Album", "Rock", 2000, 1),
+        track("Album/b.flac", "Two", "Artist", "Artist", "Album", "Rock", 2000, 2),
+        track("Album/a.flac", "Three", "Artist", "Artist", "Album", "Rock", 2000, 3),
+    };
+    tracks[0].cue_path = tracks[2].cue_path = "Album/a.cue";
+    tracks[1].cue_path = "Album/b.cue";
+    Opened opened;
+    build_tracks(tracks, 3, &opened);
+    LibraryTrack first, middle, last;
+    CHECK(library_read_track(&opened.library, 0, &first));
+    CHECK(library_read_track(&opened.library, 1, &middle));
+    CHECK(library_read_track(&opened.library, 2, &last));
+    CHECK(first.cue_path != 0);
+    CHECK_EQUAL(first.cue_path, last.cue_path);
+    CHECK(first.cue_path != middle.cue_path);
+    free(opened.built.output.bytes);
+}
+
+static void cue_ranges_and_sheet_paths_survive_serialization(void)
+{
+    BuilderTrack tracks[] = {
+        track("Album/image.flac", "One", "Artist", "Artist", "Album", "Rock", 2000, 1),
+        track("Album/image.flac", "Two", "Artist", "Artist", "Album", "Rock", 2000, 2),
+    };
+    tracks[0].range = (AudioRange){0, 751};
+    tracks[1].range = (AudioRange){751, 0};
+    tracks[0].cue_path = tracks[1].cue_path = "Album/album.cue";
+    Opened opened;
+    build_tracks(tracks, 2, &opened);
+    LibraryTrack first, second;
+    CHECK(library_read_track(&opened.library, 0, &first));
+    CHECK(library_read_track(&opened.library, 1, &second));
+    CHECK_EQUAL(0u, first.range.start_cd_frame);
+    CHECK_EQUAL(751u, first.range.end_cd_frame);
+    CHECK_EQUAL(751u, second.range.start_cd_frame);
+    CHECK_EQUAL(0u, second.range.end_cd_frame);
+    CHECK(first.cue_path != 0);
+    CHECK_EQUAL(first.cue_path, second.cue_path);
+    char path[64];
+    CHECK(library_read_string(&opened.library, first.cue_path, path, sizeof path));
+    CHECK_EQUAL(0, strcmp("Album/album.cue", path));
+    uint8_t *memory = malloc(REFERENCE_MEMORY);
+    ReferenceBuilder reference;
+    reference_builder_init(&reference, memory, REFERENCE_MEMORY);
+    for (uint32_t index = 0; index < 2; index++) {
+        ReferenceTrack added = reference_track(&tracks[index]);
+        CHECK_EQUAL(REFERENCE_OK, reference_builder_add_track(&reference, &added));
+    }
+    Output expected = fresh_output();
+    uint32_t length = 0;
+    CHECK_EQUAL(REFERENCE_OK,
+                reference_builder_finish(&reference, (ReferenceSink){write_reference, &expected}, 0,
+                                         &length));
+    CHECK(library_compare(expected.bytes, length, opened.built.output.bytes, opened.built.length));
+    free(expected.bytes);
+    free(memory);
+    free(opened.built.output.bytes);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(cue_ranges_and_sheet_paths_survive_serialization),
+        TEST_CASE(separated_tracks_from_one_sheet_share_its_string_offset),
+        TEST_CASE(claiming_an_admitted_file_replaces_only_its_whole_file_record),
+        TEST_CASE(a_claimed_file_slot_is_reused_at_the_track_limit),
+        TEST_CASE(several_claimed_slots_remain_unavailable_after_reuse),
+        TEST_CASE(cue_playlists_and_m3u_images_expand_in_track_order),
+        TEST_CASE(ambiguous_m3u_image_paths_remain_unresolved),
         TEST_CASE(the_fixture_tracks_mean_the_same_as_the_pc_indexer),
         TEST_CASE(random_tracks_mean_the_same_as_the_pc_indexer),
         TEST_CASE(the_fixture_playlist_resolves_like_the_pc_indexer),

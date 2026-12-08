@@ -307,6 +307,11 @@ typedef struct Tree {
     uint32_t opens;
     const char *refused;
     uint8_t blob[FRAMES * FRAME_BYTES];
+    const char *cue;
+    const uint8_t *active;
+    uint32_t active_size;
+    uint32_t audio_opens;
+    uint32_t fail_audio_at;
 } Tree;
 
 static Tree tree;
@@ -368,19 +373,24 @@ static void tree_close_dir(void *context)
 static bool tree_read(void *context, uint32_t offset, void *buffer, uint32_t length)
 {
     (void)context;
-    if (offset > sizeof tree.blob || length > sizeof tree.blob - offset) {
+    if (offset > tree.active_size || length > tree.active_size - offset) {
         return false;
     }
-    memcpy(buffer, tree.blob + offset, length);
+    memcpy(buffer, tree.active + offset, length);
     return true;
 }
 
 static bool tree_open_file(void *context, const char *path, ByteSource *source, uint32_t *size)
 {
     (void)context;
-    (void)path;
+    bool is_cue = tree.cue != NULL && strstr(path, ".cue") != NULL;
+    if (!is_cue && ++tree.audio_opens == tree.fail_audio_at) {
+        return false;
+    }
+    tree.active = is_cue ? (const uint8_t *)tree.cue : tree.blob;
+    tree.active_size = is_cue ? (uint32_t)strlen(tree.cue) : sizeof tree.blob;
     *source = (ByteSource){.read = tree_read, .context = NULL};
-    *size = sizeof tree.blob;
+    *size = tree.active_size;
     return true;
 }
 
@@ -394,6 +404,9 @@ static void start_tree(void)
     tree.count = 0;
     tree.opens = 0;
     tree.refused = NULL;
+    tree.cue = NULL;
+    tree.audio_opens = 0;
+    tree.fail_audio_at = 0;
     memset(tree.blob, 0, sizeof tree.blob);
     for (uint32_t frame = 0; frame < FRAMES; frame++) {
         uint8_t *header = tree.blob + frame * FRAME_BYTES;
@@ -606,6 +619,111 @@ static void paths_must_fit_playback_on_both_volumes(void)
     }
 }
 
+static void a_valid_cue_replaces_the_image_and_an_invalid_one_does_not(void)
+{
+    static Output output;
+    ScanStats stats;
+    Library library;
+    LibraryTrack first, second;
+    start_tree();
+    tree_add("/image.mp3");
+    tree_add("/album.cue");
+    tree.cue = "FILE \"image.mp3\" MP3\nTRACK 01 AUDIO\nTITLE \"First\"\n"
+               "PREGAP 00:00:02\nINDEX 01 00:00:00\n"
+               "TRACK 02 AUDIO\nTITLE \"Second\"\nINDEX 01 00:00:01\nPOSTGAP 00:00:02\n";
+    CHECK_EQUAL(SCAN_OK, scan_tree(16 * 1024, &output, &stats));
+    CHECK_EQUAL(LIBRARY_OK,
+                library_open(&library, (ByteSource){output_read, &output}, output.length));
+    LibraryGroup group;
+    CHECK_EQUAL(1u, library_count(&library, LIBRARY_PLAYLISTS));
+    CHECK(library_read_group(&library, LIBRARY_PLAYLISTS, 0, &group));
+    CHECK_EQUAL(LIBRARY_GROUP_CUE, group.flags);
+    CHECK_EQUAL(2u, group.link_count);
+    CHECK_EQUAL(2u, library_count(&library, LIBRARY_TRACKS));
+    CHECK(library_read_track(&library, 0, &first));
+    CHECK(library_read_track(&library, 1, &second));
+    CHECK_EQUAL(0u, first.range.start_cd_frame);
+    CHECK_EQUAL(1u, first.range.end_cd_frame);
+    CHECK_EQUAL(1u, second.range.start_cd_frame);
+    CHECK(first.cue_path != 0 && second.cue_path == first.cue_path);
+    tree.cue = "FILE \"image.mp3\" MP3\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n"
+               "TRACK 02 AUDIO\nINDEX 01 00:60:00\n";
+    CHECK_EQUAL(SCAN_OK, scan_tree(16 * 1024, &output, &stats));
+    CHECK_EQUAL(LIBRARY_OK,
+                library_open(&library, (ByteSource){output_read, &output}, output.length));
+    CHECK_EQUAL(1u, library_count(&library, LIBRARY_TRACKS));
+    CHECK(library_read_track(&library, 0, &first));
+    CHECK_EQUAL(0u, first.cue_path);
+}
+
+static void overlapping_sheets_do_not_duplicate_tracks(void)
+{
+    static Output output;
+    ScanStats stats;
+    Library library;
+    LibraryTrack track;
+    char path[64];
+    start_tree();
+    tree_add("/image.mp3");
+    tree_add("/a.cue");
+    tree_add("/b.cue");
+    tree.cue = "FILE \"image.mp3\" MP3\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n";
+    CHECK_EQUAL(SCAN_OK, scan_tree(16 * 1024, &output, &stats));
+    CHECK_EQUAL(LIBRARY_OK,
+                library_open(&library, (ByteSource){output_read, &output}, output.length));
+    CHECK_EQUAL(1u, library_count(&library, LIBRARY_TRACKS));
+    CHECK_EQUAL(1u, library_count(&library, LIBRARY_PLAYLISTS));
+    CHECK(library_read_track(&library, 0, &track));
+    CHECK(library_read_string(&library, track.cue_path, path, sizeof path));
+    CHECK(strcmp(path, "a.cue") == 0);
+}
+
+static void unadmitted_and_cross_volume_references_keep_the_original(void)
+{
+    static const char *const SHEETS[] = {
+        "FILE \"../image.mp3\" MP3\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n",
+        "FILE \".hidden/image.mp3\" MP3\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n",
+        "FILE \":internal/image.mp3\" MP3\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n",
+        "FILE \"C:\\\\image.mp3\" MP3\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n",
+        "FILE \"missing.mp3\" MP3\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n",
+        "FILE \"image.mp3\" BINARY\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n",
+        "FILE \"image.mp3\" MP3\nTRACK 01 AUDIO\nINDEX 01 00:01:00\n",
+    };
+    static Output output;
+    for (uint32_t index = 0; index < sizeof SHEETS / sizeof SHEETS[0]; index++) {
+        ScanStats stats;
+        Library library;
+        LibraryTrack track;
+        start_tree();
+        tree_add("/image.mp3");
+        tree_add("/.hidden/image.mp3");
+        tree_add("/album.cue");
+        tree.cue = SHEETS[index];
+        CHECK_EQUAL(SCAN_OK, scan_tree(16 * 1024, &output, &stats));
+        CHECK_EQUAL(LIBRARY_OK,
+                    library_open(&library, (ByteSource){output_read, &output}, output.length));
+        CHECK_EQUAL(1u, library_count(&library, LIBRARY_TRACKS));
+        CHECK_EQUAL(0u, library_count(&library, LIBRARY_PLAYLISTS));
+        CHECK(library_read_track(&library, 0, &track));
+        CHECK_EQUAL(0u, track.cue_path);
+    }
+}
+
+static void source_failure_after_claim_does_not_publish_a_partial_library(void)
+{
+    static Output output;
+    ScanStats stats;
+    start_tree();
+    tree_add("/image.mp3");
+    tree_add("/album.cue");
+    tree.cue = "FILE \"image.mp3\" MP3\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n";
+    tree.fail_audio_at = 3;
+    output.bytes[0] = 0xa5;
+    CHECK_EQUAL(SCAN_CARD_UNREADABLE, scan_tree(16 * 1024, &output, &stats));
+    CHECK_EQUAL(0u, output.length);
+    CHECK_EQUAL(0xa5, output.bytes[0]);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -621,6 +739,10 @@ int main(void)
         TEST_CASE(a_big_folder_nested_in_big_folders_is_read_in_batches),
         TEST_CASE(batches_build_the_same_library_as_one_whole_read),
         TEST_CASE(a_listing_at_an_odd_address_builds_the_same_library),
+        TEST_CASE(a_valid_cue_replaces_the_image_and_an_invalid_one_does_not),
+        TEST_CASE(overlapping_sheets_do_not_duplicate_tracks),
+        TEST_CASE(unadmitted_and_cross_volume_references_keep_the_original),
+        TEST_CASE(source_failure_after_claim_does_not_publish_a_partial_library),
         TEST_CASE(paths_must_fit_playback_on_both_volumes),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

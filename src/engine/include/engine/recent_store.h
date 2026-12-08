@@ -21,6 +21,7 @@ typedef struct RecentStore {
     uint32_t sequence;
     uint32_t last_save_ms;
     uint32_t last_attempt_ms;
+    uint32_t base_ms;
     uint16_t track;
     uint8_t count;
     uint8_t bank;

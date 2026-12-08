@@ -100,6 +100,8 @@ const char *now_playing_codec_name(HalAudioCodec codec)
         return "QOA";
     case HAL_AUDIO_CODEC_VORBIS:
         return "Vorbis";
+    case HAL_AUDIO_CODEC_APE:
+        return "APE";
     case HAL_AUDIO_CODEC_UNKNOWN:
         return "";
     }
@@ -445,6 +447,7 @@ static void load_lyrics(NowPlayingScreen *now_playing, const LibraryTrack *track
     NowPlayingLyrics *lyrics = &now_playing->lyrics;
     lyrics->ready = false;
     lyrics->current = LYRICS_NONE;
+    lyrics->base_ms = audio_cd_frames_ms(track->range.start_cd_frame);
     lyrics_start(&lyrics->lyrics);
     char path[PLAYER_PATH_CAPACITY] = "/";
     if (!lyrics_wanted(now_playing) ||
@@ -539,8 +542,11 @@ static bool showing(const NowPlayingScreen *now_playing, NowPlayingFeedback feed
 static void follow_lyrics(NowPlayingScreen *now_playing, uint32_t now_ms)
 {
     NowPlayingLyrics *lyrics = &now_playing->lyrics;
-    int current = lyrics_current(&lyrics->lyrics, now_playing->status.position_ms,
-                                 now_playing->status.duration_ms);
+    uint32_t position_ms = now_playing->status.position_ms;
+    if (lyrics->lyrics.synced) {
+        position_ms += lyrics->base_ms;
+    }
+    int current = lyrics_current(&lyrics->lyrics, position_ms, now_playing->status.duration_ms);
     if (current != lyrics->current) {
         lyrics->current = current;
         lyrics->current_ms = now_ms;

@@ -289,8 +289,9 @@ def section(data, index):
 
 
 def album_sources_from_library(data):
-    if data[:4] != b"EMDB":
-        raise ValueError("not an Echo Mini library")
+    if len(data) < library_index.HEADER_SIZE or library_index.HEADER_PREFIX.unpack_from(data)[:2] != (
+            library_index.MAGIC, library_index.VERSION):
+        raise ValueError("not a supported Echo Mini library")
     tracks_offset, track_count = section(data, 0)
     albums_offset, album_count = section(data, 1)
     album_artists_offset, _ = section(data, 3)

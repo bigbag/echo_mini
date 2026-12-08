@@ -28,6 +28,7 @@ typedef struct SpokenFollow {
     bool embedded;
     uint16_t track;
     uint32_t duration_ms;
+    uint32_t base_ms;
     Bookmark bookmark;
 } SpokenFollow;
 

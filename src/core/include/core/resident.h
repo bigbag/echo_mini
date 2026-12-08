@@ -2,8 +2,10 @@
 
 #ifdef ECHO_RESIDENT_TABLES
 #define ECHO_RESIDENT __attribute__((section(".resident")))
+#define ECHO_RESIDENT_CODE __attribute__((section(".resident.text"), noinline))
 #else
 #define ECHO_RESIDENT
+#define ECHO_RESIDENT_CODE
 #endif
 
 #ifdef ECHO_STARTUP_SECTIONS

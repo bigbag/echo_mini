@@ -23,6 +23,7 @@ static FlacSource source;
 static uint32_t ring[RING_WORDS];
 static AudioEngine engine;
 static Fixture opened;
+static unsigned file_opens;
 
 static Fixture load(const char *name, const char *extension)
 {
@@ -57,6 +58,7 @@ static bool read_fixture(void *context, uint32_t offset, void *destination, uint
 static bool open_file(void *context, const char *path, FlacInput *input)
 {
     (void)context;
+    file_opens++;
     free(opened.bytes);
     opened = load(path, "flac");
     *input = (FlacInput){.read = read_fixture, .context = &opened, .size = opened.size};
@@ -91,6 +93,27 @@ typedef struct ScriptedSource {
     bool equalized;
     uint8_t filtered;
 } ScriptedSource;
+
+static uint32_t tiny_first;
+static int32_t tiny_samples[16];
+
+static AudioFrameResult tiny_next(void *context, AudioFrame *frame)
+{
+    (void)context;
+    if (tiny_first >= 1200) {
+        return AUDIO_FRAME_END;
+    }
+    for (uint32_t i = 0; i < 16; i++) {
+        tiny_samples[i] = (int32_t)(tiny_first + i);
+    }
+    *frame = (AudioFrame){.left = tiny_samples,
+                          .right = tiny_samples,
+                          .first_sample = tiny_first,
+                          .samples = 16,
+                          .bits = 16};
+    tiny_first += 16;
+    return AUDIO_FRAME_READY;
+}
 
 static ScriptedSource scripted;
 
@@ -197,7 +220,7 @@ static void pump_until_full(uint32_t consumed)
 static void playing_fills_the_ring_with_the_track(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7, ((AudioRange){0})));
     CHECK_EQUAL(44100u, audio_engine_rate(&engine));
     pump_until_full(0);
     CHECK(ring_holds("lpc_16_44k_stereo", 0, 0, 6000, 16));
@@ -218,7 +241,7 @@ static void the_equalizer_shapes_what_the_main_core_decodes(void)
 {
     start_scripted_engine(0, 1);
     use_a_cut_at_one_kilohertz();
-    CHECK(audio_engine_play(&engine, "scripted", 0, 1));
+    CHECK(audio_engine_play(&engine, "scripted", 0, 1, ((AudioRange){0})));
     pump_until_full(0);
     bool changed = false;
     for (uint32_t frame = 0; frame < 16; frame++) {
@@ -233,7 +256,7 @@ static void frames_core_1_already_equalized_pass_straight_through(void)
     scripted.equalized = true;
     scripted.filtered = AUDIO_FILTERED_BOTH;
     use_a_cut_at_one_kilohertz();
-    CHECK(audio_engine_play(&engine, "scripted", 0, 1));
+    CHECK(audio_engine_play(&engine, "scripted", 0, 1, ((AudioRange){0})));
     pump_until_full(0);
     for (uint32_t frame = 0; frame < 16; frame++) {
         CHECK(frame_is(frame, scripted.left[frame], scripted.right[frame], 16));
@@ -246,7 +269,7 @@ static void the_main_core_equalizes_the_right_channel_core_1_left(void)
     scripted.equalized = true;
     scripted.filtered = AUDIO_FILTERED_LEFT;
     use_a_cut_at_one_kilohertz();
-    CHECK(audio_engine_play(&engine, "scripted", 0, 1));
+    CHECK(audio_engine_play(&engine, "scripted", 0, 1, ((AudioRange){0})));
     pump_until_full(0);
     bool right_changed = false;
     for (uint32_t frame = 0; frame < 16; frame++) {
@@ -262,7 +285,7 @@ static void scaled_frames_core_1_did_not_equalize_are_equalized_here(void)
     start_scripted_engine(0, 1);
     scripted.equalized = true;
     use_a_cut_at_one_kilohertz();
-    CHECK(audio_engine_play(&engine, "scripted", 0, 1));
+    CHECK(audio_engine_play(&engine, "scripted", 0, 1, ((AudioRange){0})));
     pump_until_full(0);
     bool changed = false;
     for (uint32_t frame = 0; frame < 16; frame++) {
@@ -274,7 +297,7 @@ static void scaled_frames_core_1_did_not_equalize_are_equalized_here(void)
 static void the_position_follows_what_the_dma_consumed(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7, ((AudioRange){0})));
     pump_until_full(0);
     audio_engine_pump(&engine, 4410);
     CHECK_EQUAL(100u, audio_engine_status(&engine).position_ms);
@@ -283,7 +306,7 @@ static void the_position_follows_what_the_dma_consumed(void)
 static void twenty_four_bit_audio_reaches_the_ring_exactly(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_24_96k_stereo", 0, 1));
+    CHECK(audio_engine_play(&engine, "lpc_24_96k_stereo", 0, 1, ((AudioRange){0})));
     CHECK_EQUAL(96000u, audio_engine_rate(&engine));
     pump_until_full(0);
     CHECK(ring_holds("lpc_24_96k_stereo", 0, 0, 5000, 24));
@@ -292,7 +315,7 @@ static void twenty_four_bit_audio_reaches_the_ring_exactly(void)
 static void the_end_of_a_track_without_a_next_one_stops_and_goes_silent(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
+    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
     pump_until_full(0);
     CHECK(frame_is(3001 + 10, 0, 0, 16));
     audio_engine_pump(&engine, 3000);
@@ -307,8 +330,8 @@ static void the_end_of_a_track_without_a_next_one_stops_and_goes_silent(void)
 static void a_queued_track_follows_without_a_gap(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
-    audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 4);
+    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
+    audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 4, ((AudioRange){0}));
     pump_until_full(0);
     CHECK(ring_holds("odd_blocks_16", 0, 0, 3001, 16));
     CHECK(ring_holds("lpc_16_44k_stereo", 0, 3001, 4000, 16));
@@ -323,7 +346,7 @@ static void a_queued_track_follows_without_a_gap(void)
 static void the_status_describes_the_playing_tracks_stream(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_24_96k_stereo", 0, 1));
+    CHECK(audio_engine_play(&engine, "lpc_24_96k_stereo", 0, 1, ((AudioRange){0})));
     AudioTrackInfo track = audio_engine_status(&engine).track;
     CHECK_EQUAL(96000u, track.stream.sample_rate);
     CHECK_EQUAL(24, track.stream.bits_per_sample);
@@ -335,8 +358,8 @@ static void the_status_describes_the_playing_tracks_stream(void)
 static void the_stream_description_follows_the_audio_into_the_next_track(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
-    audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 4);
+    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
+    audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 4, ((AudioRange){0}));
     pump_until_full(0);
     CHECK_EQUAL(9451u, audio_engine_status(&engine).track.audio_bytes);
     audio_engine_pump(&engine, 3001 + 441);
@@ -346,8 +369,8 @@ static void the_stream_description_follows_the_audio_into_the_next_track(void)
 static void a_next_track_at_another_rate_waits_for_the_ring_to_drain(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
-    audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 4);
+    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
+    audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 4, ((AudioRange){0}));
     pump_until_full(0);
     uint32_t rate = 0;
     CHECK(!audio_engine_wants_rate(&engine, &rate));
@@ -365,8 +388,8 @@ static void waiting_for_a_new_rate_plays_silence_not_old_audio(void)
 {
     start_engine();
     memset(ring, 0x55, sizeof ring);
-    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
-    audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 4);
+    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
+    audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 4, ((AudioRange){0}));
     pump_until_full(0);
     for (uint32_t frame = 3001; frame < RING_FRAMES; frame++) {
         CHECK(frame_is(frame, 0, 0, 16));
@@ -384,7 +407,7 @@ static void a_lead_in_plays_silence_before_the_track(void)
 {
     start_engine();
     memset(ring, 0x55, sizeof ring);
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7, ((AudioRange){0})));
     audio_engine_lead_in(&engine, 100, 0);
     pump_until_full(0);
     for (uint32_t frame = 0; frame < 100; frame++) {
@@ -405,7 +428,7 @@ static void a_lead_in_ramps_the_first_frames_up(void)
         scripted.left[index] = 2000;
         scripted.right[index] = -2000;
     }
-    CHECK(audio_engine_play(&engine, "scripted", 0, 1));
+    CHECK(audio_engine_play(&engine, "scripted", 0, 1, ((AudioRange){0})));
     audio_engine_lead_in(&engine, 10, 8);
     pump_until_full(0);
     for (uint32_t step = 0; step < 8; step++) {
@@ -419,7 +442,7 @@ static void a_lead_in_ramps_the_first_frames_up(void)
 static void a_lead_in_only_applies_before_anything_was_written(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7, ((AudioRange){0})));
     pump_until_full(0);
     audio_engine_lead_in(&engine, 100, 0);
     CHECK(ring_holds("lpc_16_44k_stereo", 0, 0, 1000, 16));
@@ -430,7 +453,7 @@ static void a_lead_in_only_applies_before_anything_was_written(void)
 static void starting_part_way_skips_to_that_sample(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 100, 5));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 100, 5, ((AudioRange){0})));
     pump_until_full(0);
     CHECK(ring_holds("lpc_16_44k_stereo", 4410, 0, 1000, 16));
     CHECK_EQUAL(100u, audio_engine_status(&engine).position_ms);
@@ -439,7 +462,7 @@ static void starting_part_way_skips_to_that_sample(void)
 static void seeking_restarts_the_ring_at_the_new_place(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 5));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 5, ((AudioRange){0})));
     pump_until_full(0);
     audio_engine_pump(&engine, 1000);
     CHECK(audio_engine_seek(&engine, 50));
@@ -452,8 +475,8 @@ static void seeking_restarts_the_ring_at_the_new_place(void)
 static void seeking_after_the_next_track_opened_queues_it_again(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
-    audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 4);
+    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
+    audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 4, ((AudioRange){0}));
     pump_until_full(0);
     CHECK(audio_engine_seek(&engine, 20));
     pump_until_full(0);
@@ -466,8 +489,8 @@ static void seeking_after_the_next_track_opened_queues_it_again(void)
 static void a_seek_while_a_new_rate_waits_keeps_the_next_track(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
-    audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 4);
+    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
+    audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 4, ((AudioRange){0}));
     pump_until_full(0);
     CHECK(audio_engine_seek(&engine, 0));
     pump_until_full(0);
@@ -480,7 +503,7 @@ static void a_seek_while_a_new_rate_waits_keeps_the_next_track(void)
 static void closing_the_source_keeps_the_pause_and_the_position(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 5));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 5, ((AudioRange){0})));
     pump_until_full(0);
     audio_engine_pump(&engine, 2205);
     audio_engine_pause(&engine);
@@ -499,12 +522,12 @@ static void volume_scales_the_samples(void)
 {
     start_engine();
     audio_engine_set_volume(&engine, 0);
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1, ((AudioRange){0})));
     pump_until_full(0);
     CHECK(frame_is(1000, 0, 0, 16));
     start_engine();
     audio_engine_set_volume(&engine, FULL_VOLUME - 6);
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1, ((AudioRange){0})));
     pump_until_full(0);
     Fixture pcm = load("lpc_16_44k_stereo", "pcm");
     int32_t full = expected_at(&pcm, 2 * 1000);
@@ -518,7 +541,7 @@ static void volume_scales_the_samples(void)
 static void mono_plays_on_both_channels(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "fixed_16_mono", 0, 1));
+    CHECK(audio_engine_play(&engine, "fixed_16_mono", 0, 1, ((AudioRange){0})));
     pump_until_full(0);
     Fixture pcm = load("fixed_16_mono", "pcm");
     int32_t sample = expected_at(&pcm, 500);
@@ -530,7 +553,7 @@ static bool scripted_rate_plays(uint32_t rate)
 {
     start_scripted_engine(0, 1);
     scripted.rate = rate;
-    return audio_engine_play(&engine, "scripted", 0, 1);
+    return audio_engine_play(&engine, "scripted", 0, 1, ((AudioRange){0}));
 }
 
 static void an_unsupported_rate_is_refused(void)
@@ -545,10 +568,10 @@ static void an_unsupported_rate_is_refused(void)
 static void a_queued_track_at_an_unsupported_rate_is_refused_with_its_rate(void)
 {
     start_scripted_engine(0, 1);
-    CHECK(audio_engine_play(&engine, "scripted", 0, 3));
+    CHECK(audio_engine_play(&engine, "scripted", 0, 3, ((AudioRange){0})));
     scripted.rate = 7000;
     scripted.frames_left = 1;
-    audio_engine_queue_next(&engine, "scripted", 4);
+    audio_engine_queue_next(&engine, "scripted", 4, ((AudioRange){0}));
     pump_until_full(0);
     CHECK(audio_engine_status(&engine).failed);
     CHECK_EQUAL(AUDIO_REFUSAL_RATE, audio_engine_refusal(&engine).problem);
@@ -574,7 +597,7 @@ static int32_t sample_24(const Fixture *pcm, uint32_t index)
 static void a_22_khz_track_fills_in_every_other_sample(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "independent_16", 0, 1));
+    CHECK(audio_engine_play(&engine, "independent_16", 0, 1, ((AudioRange){0})));
     CHECK_EQUAL(44100u, audio_engine_rate(&engine));
     pump_until_full(0);
     Fixture pcm = load("independent_16", "pcm");
@@ -590,9 +613,13 @@ static void a_22_khz_track_fills_in_every_other_sample(void)
         }
     }
     CHECK(ok);
+    uint32_t end_ms = pcm.size / 8u * 1000u / 22050u;
     free(pcm.bytes);
+    audio_engine_observe(&engine, 4410);
+    CHECK_EQUAL(100u, audio_engine_status(&engine).position_ms);
     audio_engine_observe(&engine, 44100);
-    CHECK_EQUAL(1000u, audio_engine_status(&engine).position_ms);
+    CHECK_EQUAL(end_ms, audio_engine_status(&engine).position_ms);
+    CHECK_EQUAL(AUDIO_ENGINE_STOPPED, audio_engine_status(&engine).state);
     CHECK_EQUAL(22050u, audio_engine_status(&engine).track.stream.sample_rate);
 }
 
@@ -611,14 +638,14 @@ static void rates_up_to_192_khz_play_and_higher_ones_are_refused(void)
 static void a_missing_file_is_refused(void)
 {
     start_engine();
-    CHECK(!audio_engine_play(&engine, "no_such_file", 0, 1));
+    CHECK(!audio_engine_play(&engine, "no_such_file", 0, 1, ((AudioRange){0})));
     CHECK_EQUAL(AUDIO_REFUSAL_UNREADABLE, audio_engine_refusal(&engine).problem);
 }
 
 static void the_ring_never_runs_ahead_of_the_dma_by_more_than_its_size(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "constant_and_noise", 0, 1));
+    CHECK(audio_engine_play(&engine, "constant_and_noise", 0, 1, ((AudioRange){0})));
     pump_until_full(0);
     CHECK(audio_engine_buffered(&engine, 0) <= RING_FRAMES);
     CHECK(audio_engine_buffered(&engine, 0) >= RING_FRAMES - 4608);
@@ -627,7 +654,7 @@ static void the_ring_never_runs_ahead_of_the_dma_by_more_than_its_size(void)
 static void observing_the_dma_position_never_decodes(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7, ((AudioRange){0})));
     pump_until_full(0);
     uint32_t produced = audio_engine_buffered(&engine, 0);
     audio_engine_observe(&engine, 4410);
@@ -640,7 +667,7 @@ static void observing_the_dma_position_never_decodes(void)
 static void the_dma_overtaking_the_decoder_counts_an_underrun(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "constant_and_noise", 0, 7));
+    CHECK(audio_engine_play(&engine, "constant_and_noise", 0, 7, ((AudioRange){0})));
     pump_until_full(0);
     CHECK_EQUAL(0u, audio_engine_stats(&engine).underruns);
     audio_engine_pump(&engine, RING_FRAMES + 100);
@@ -653,7 +680,7 @@ static void the_dma_overtaking_the_decoder_counts_an_underrun(void)
 static void what_the_dma_played_is_silenced_so_a_late_lap_plays_nothing_old(void)
 {
     start_scripted_engine(0, 1);
-    CHECK(audio_engine_play(&engine, "scripted", 0, 1));
+    CHECK(audio_engine_play(&engine, "scripted", 0, 1, ((AudioRange){0})));
     audio_engine_pump(&engine, 0);
     CHECK(frame_is(0, 1, -1, 16));
     audio_engine_observe(&engine, 8);
@@ -668,7 +695,7 @@ static void what_the_dma_played_is_silenced_so_a_late_lap_plays_nothing_old(void
 static void every_decoded_frame_is_counted(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 7, ((AudioRange){0})));
     CHECK_EQUAL(0u, audio_engine_stats(&engine).frames);
     audio_engine_pump(&engine, 0);
     CHECK_EQUAL(1u, audio_engine_stats(&engine).frames);
@@ -682,14 +709,14 @@ static void the_current_path_is_the_track_being_played(void)
 {
     start_engine();
     CHECK(audio_engine_current_path(&engine) == NULL);
-    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1));
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1, ((AudioRange){0})));
     CHECK(strcmp("lpc_16_44k_stereo", audio_engine_current_path(&engine)) == 0);
 }
 
 static void a_source_that_is_not_ready_leaves_the_ring_alone(void)
 {
     start_scripted_engine(2, 1);
-    CHECK(audio_engine_play(&engine, "scripted", 0, 1));
+    CHECK(audio_engine_play(&engine, "scripted", 0, 1, ((AudioRange){0})));
     audio_engine_pump(&engine, 0);
     CHECK_EQUAL(0u, audio_engine_buffered(&engine, 0));
     audio_engine_pump(&engine, 0);
@@ -703,7 +730,7 @@ static void a_source_that_is_not_ready_leaves_the_ring_alone(void)
 static void a_frame_is_released_once_its_samples_are_in_the_ring(void)
 {
     start_scripted_engine(0, 2);
-    CHECK(audio_engine_play(&engine, "scripted", 0, 1));
+    CHECK(audio_engine_play(&engine, "scripted", 0, 1, ((AudioRange){0})));
     audio_engine_pump(&engine, 0);
     CHECK_EQUAL(1, scripted.releases);
     audio_engine_pump(&engine, 0);
@@ -715,8 +742,8 @@ static void a_frame_is_released_once_its_samples_are_in_the_ring(void)
 static void shutdown_releases_the_source_once_and_cancels_the_next_track(void)
 {
     start_scripted_engine(0, 2);
-    CHECK(audio_engine_play(&engine, "current", 0, 1));
-    CHECK(audio_engine_queue_next(&engine, "next", 2));
+    CHECK(audio_engine_play(&engine, "current", 0, 1, ((AudioRange){0})));
+    CHECK(audio_engine_queue_next(&engine, "next", 2, ((AudioRange){0})));
     audio_engine_pump(&engine, 0);
     audio_engine_shutdown(&engine);
     audio_engine_shutdown(&engine);
@@ -733,14 +760,14 @@ static void shutdown_discards_pending_buffered_and_rate_changing_successors(void
 {
     for (int stage = 0; stage < 3; stage++) {
         start_engine();
-        CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
+        CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
         const char *next = stage == 2 ? "lpc_24_96k_stereo" : "lpc_16_44k_stereo";
-        CHECK(audio_engine_queue_next(&engine, next, 4));
+        CHECK(audio_engine_queue_next(&engine, next, 4, ((AudioRange){0})));
         if (stage == 0) {
             CHECK(audio_engine_next_pending(&engine));
         } else {
             pump_until_full(0);
-            CHECK(!audio_engine_queue_next(&engine, NULL, 0));
+            CHECK(!audio_engine_queue_next(&engine, NULL, 0, ((AudioRange){0})));
         }
         audio_engine_shutdown(&engine);
         CHECK(!audio_engine_next_pending(&engine));
@@ -750,8 +777,8 @@ static void shutdown_discards_pending_buffered_and_rate_changing_successors(void
         CHECK(!audio_engine_wants_rate(&engine, &rate));
         CHECK_EQUAL(AUDIO_ENGINE_STOPPED, audio_engine_status(&engine).state);
         CHECK_EQUAL(0u, audio_engine_status(&engine).token);
-        CHECK(audio_engine_queue_next(&engine, NULL, 0));
-        CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 9));
+        CHECK(audio_engine_queue_next(&engine, NULL, 0, ((AudioRange){0})));
+        CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 9, ((AudioRange){0})));
         pump_until_full(0);
         CHECK_EQUAL(9u, audio_engine_status(&engine).token);
         CHECK(ring_holds("lpc_16_44k_stereo", 0, 0, 6000, 16));
@@ -761,24 +788,24 @@ static void shutdown_discards_pending_buffered_and_rate_changing_successors(void
 static void a_next_track_that_has_already_opened_cannot_be_replaced(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
-    CHECK(audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 9));
-    CHECK(audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 4));
+    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
+    CHECK(audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 9, ((AudioRange){0})));
+    CHECK(audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 4, ((AudioRange){0})));
     pump_until_full(0);
-    CHECK(!audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 5));
-    CHECK(!audio_engine_queue_next(&engine, NULL, 0));
+    CHECK(!audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 5, ((AudioRange){0})));
+    CHECK(!audio_engine_queue_next(&engine, NULL, 0, ((AudioRange){0})));
     audio_engine_pump(&engine, 3001 + 441);
     CHECK_EQUAL(4u, audio_engine_status(&engine).token);
-    CHECK(audio_engine_queue_next(&engine, "odd_blocks_16", 5));
+    CHECK(audio_engine_queue_next(&engine, "odd_blocks_16", 5, ((AudioRange){0})));
 }
 
 static void a_next_track_waiting_for_its_rate_cannot_be_replaced(void)
 {
     start_engine();
-    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3));
-    CHECK(audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 4));
+    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 3, ((AudioRange){0})));
+    CHECK(audio_engine_queue_next(&engine, "lpc_24_96k_stereo", 4, ((AudioRange){0})));
     pump_until_full(0);
-    CHECK(!audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 5));
+    CHECK(!audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 5, ((AudioRange){0})));
     audio_engine_pump(&engine, 3001);
     audio_engine_restart(&engine);
     pump_until_full(0);
@@ -794,7 +821,7 @@ static void the_position_keeps_counting_past_two_to_the_31st_frames(void)
         MILLISECONDS = 1000
     };
     start_engine();
-    CHECK(audio_engine_play(&engine, "lpc_24_96k_stereo", 0, 1));
+    CHECK(audio_engine_play(&engine, "lpc_24_96k_stereo", 0, 1, ((AudioRange){0})));
     uint32_t consumed = 0;
     for (int second = 0; second < SECONDS; second++) {
         consumed += RATE;
@@ -804,10 +831,132 @@ static void the_position_keeps_counting_past_two_to_the_31st_frames(void)
     CHECK_EQUAL(SECONDS * MILLISECONDS, audio_engine_status(&engine).position_ms);
 }
 
+static void tiny_frames_before_the_start_do_not_clear_the_skip(void)
+{
+    start_scripted_engine(0, 0);
+    tiny_first = 0;
+    engine.config.source.next = tiny_next;
+    CHECK(audio_engine_play(&engine, "tiny", 0, 10, ((AudioRange){1, 2})));
+    for (int i = 0; i < 80; i++) {
+        audio_engine_pump(&engine, 0);
+    }
+    CHECK(frame_is(0, 588, 588, 16));
+    CHECK(frame_is(587, 1175, 1175, 16));
+}
+
+static void cue_ranges_clip_pcm_and_follow_consumed_audio(void)
+{
+    start_engine();
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 10, ((AudioRange){1, 2})));
+    CHECK(audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 11, ((AudioRange){2, 3})));
+    pump_until_full(0);
+    CHECK(ring_holds("lpc_16_44k_stereo", 588, 0, 1176, 16));
+    audio_engine_observe(&engine, 587);
+    CHECK_EQUAL(10u, audio_engine_status(&engine).token);
+    audio_engine_observe(&engine, 588);
+    CHECK_EQUAL(11u, audio_engine_status(&engine).token);
+    CHECK_EQUAL(0u, audio_engine_status(&engine).position_ms);
+}
+
+static void cue_seek_is_relative_and_keeps_pause(void)
+{
+    start_engine();
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 10, ((AudioRange){1, 4})));
+    audio_engine_pause(&engine);
+    CHECK(audio_engine_seek(&engine, 10));
+    pump_until_full(0);
+    CHECK_EQUAL(AUDIO_ENGINE_PAUSED, audio_engine_status(&engine).state);
+    CHECK_EQUAL(10u, audio_engine_status(&engine).position_ms);
+    CHECK(ring_holds("lpc_16_44k_stereo", 1029, 0, 500, 16));
+    CHECK(audio_engine_seek(&engine, 1000));
+    pump_until_full(0);
+    CHECK(frame_is(0, 0, 0, 16));
+}
+
+static void late_adjacent_range_keeps_the_decoder_remainder(void)
+{
+    start_engine();
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 10, ((AudioRange){1, 2})));
+    pump_until_full(0);
+    CHECK(audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 11, ((AudioRange){2, 3})));
+    pump_until_full(0);
+    CHECK(ring_holds("lpc_16_44k_stereo", 588, 0, 1176, 16));
+    audio_engine_observe(&engine, 588);
+    CHECK_EQUAL(11u, audio_engine_status(&engine).token);
+}
+
+static void reversed_ranges_are_refused(void)
+{
+    start_engine();
+    CHECK(!audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 10, ((AudioRange){2, 1})));
+    CHECK(!audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 10, ((AudioRange){2, 2})));
+}
+
+static void successive_short_ranges_do_not_reopen_the_file(void)
+{
+    start_engine();
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1, ((AudioRange){1, 2})));
+    unsigned opens = file_opens;
+    CHECK(audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 2, ((AudioRange){2, 3})));
+    pump_until_full(0);
+    CHECK_EQUAL(opens, file_opens);
+    audio_engine_observe(&engine, 588);
+    CHECK(audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 3, ((AudioRange){3, 4})));
+    pump_until_full(588);
+    CHECK_EQUAL(opens, file_opens);
+    CHECK(ring_holds("lpc_16_44k_stereo", 1176, 588, 1176, 16));
+    audio_engine_observe(&engine, 1176);
+    CHECK_EQUAL(3u, audio_engine_status(&engine).token);
+}
+
+static void replacing_a_queued_range_uses_the_replacement_pcm(void)
+{
+    start_engine();
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1, ((AudioRange){1, 2})));
+    CHECK(audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 2, ((AudioRange){2, 3})));
+    CHECK(audio_engine_queue_next(&engine, "lpc_16_44k_stereo", 3, ((AudioRange){4, 5})));
+    pump_until_full(0);
+    CHECK(ring_holds("lpc_16_44k_stereo", 2352, 588, 588, 16));
+    audio_engine_observe(&engine, 588);
+    CHECK_EQUAL(3u, audio_engine_status(&engine).token);
+}
+
+static void cross_file_ranges_use_the_next_files_samples(void)
+{
+    start_engine();
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1, ((AudioRange){1, 2})));
+    CHECK(audio_engine_queue_next(&engine, "odd_blocks_16", 2, ((AudioRange){1, 2})));
+    pump_until_full(0);
+    CHECK(ring_holds("lpc_16_44k_stereo", 588, 0, 588, 16));
+    CHECK(ring_holds("odd_blocks_16", 588, 588, 588, 16));
+    audio_engine_observe(&engine, 588);
+    CHECK_EQUAL(2u, audio_engine_status(&engine).token);
+}
+
+static void the_last_range_ends_at_the_physical_file_end(void)
+{
+    start_engine();
+    CHECK(audio_engine_play(&engine, "odd_blocks_16", 0, 1, ((AudioRange){4, 0})));
+    pump_until_full(0);
+    CHECK(ring_holds("odd_blocks_16", 2352, 0, 649, 16));
+    CHECK(frame_is(649, 0, 0, 16));
+    audio_engine_observe(&engine, 649);
+    CHECK_EQUAL(AUDIO_ENGINE_STOPPED, audio_engine_status(&engine).state);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(tiny_frames_before_the_start_do_not_clear_the_skip),
         TEST_CASE(the_current_path_is_the_track_being_played),
+        TEST_CASE(cue_ranges_clip_pcm_and_follow_consumed_audio),
+        TEST_CASE(cue_seek_is_relative_and_keeps_pause),
+        TEST_CASE(late_adjacent_range_keeps_the_decoder_remainder),
+        TEST_CASE(reversed_ranges_are_refused),
+        TEST_CASE(successive_short_ranges_do_not_reopen_the_file),
+        TEST_CASE(replacing_a_queued_range_uses_the_replacement_pcm),
+        TEST_CASE(cross_file_ranges_use_the_next_files_samples),
+        TEST_CASE(the_last_range_ends_at_the_physical_file_end),
         TEST_CASE(a_source_that_is_not_ready_leaves_the_ring_alone),
         TEST_CASE(a_frame_is_released_once_its_samples_are_in_the_ring),
         TEST_CASE(shutdown_releases_the_source_once_and_cancels_the_next_track),

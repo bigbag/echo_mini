@@ -2,11 +2,14 @@
 #include <stdint.h>
 
 #include "codec/alac.h"
+#include "codec/ape.h"
 #include "codec/flac.h"
 #include "codec/qoa.h"
 #include "core1_region.h"
 #include "core1_ticks.h"
+#include "device/ape_accel.h"
 #include "device/core1_alac.h"
+#include "device/core1_ape.h"
 #include "device/core1_control.h"
 #include "device/core1_qoa.h"
 #include "device/flac_accel.h"
@@ -21,6 +24,8 @@ _Static_assert(sizeof(AlacDecoder) <= sizeof(int32_t[FLAC_MAX_BLOCK]),
                "the ALAC decoder must fit in the FLAC program's second bank");
 _Static_assert(sizeof(QoaDecoder) <= sizeof(int32_t[FLAC_MAX_BLOCK]),
                "the QOA decoder must fit in the FLAC program's second bank");
+_Static_assert(sizeof(ApeDecoder) <= sizeof(int32_t[FLAC_MAX_BLOCK]),
+               "the APE decoder must fit in the FLAC program's second bank");
 
 void core1_main(void);
 
@@ -28,6 +33,9 @@ static FlacDecoder flac_decoder;
 static Core1Flac flac;
 static Core1Alac alac;
 static Core1Qoa qoa;
+static Core1Ape ape;
+static Core1InputReader ape_reader;
+static ApeAccel ape_accel;
 static Core1Decoder flac_stream;
 static FlacLpcHook lpc_hook;
 static AccelHook accel_hook;
@@ -69,6 +77,40 @@ static void accel_write(void *context, uint32_t address, uint32_t value)
 }
 
 static const AccelBus ACCEL_BUS = {accel_read, accel_write, NULL};
+
+static void ape_delay_ms(void *context, uint32_t milliseconds)
+{
+    (void)context;
+    while (milliseconds-- != 0) {
+        uint32_t started = register_read(SYSTICK_CURRENT);
+        while (ticks_since(started) < 200000u) {
+        }
+    }
+}
+
+static const Core1Bus APE_BUS = {accel_read, accel_write, ape_delay_ms, NULL, NULL};
+
+static bool start_ape_filter(void *context, uint16_t compression)
+{
+    (void)context;
+    if (!ape_accel.powered && ape_accel_open(&ape_accel, &APE_BUS, compression) != APE_ACCEL_OK) {
+        return false;
+    }
+    return ape_accel_frame(&ape_accel) == APE_ACCEL_OK;
+}
+
+static bool apply_ape_filter(void *context, unsigned channel, int32_t *samples, unsigned count)
+{
+    (void)context;
+    return ape_accel_apply(&ape_accel, channel, (uint32_t)(uintptr_t)samples, count) ==
+           APE_ACCEL_OK;
+}
+
+static bool stop_ape(void *context)
+{
+    (void)context;
+    return ape_accel_close(&ape_accel) == APE_ACCEL_OK;
+}
 
 static uint32_t classes_of(AccelTest test, uint32_t narrow, uint32_t wide)
 {
@@ -155,13 +197,21 @@ void core1_main(void)
     Core1FlacBanks banks = {(int32_t *)(uintptr_t)CORE1_FLAC_BANK_0,
                             (int32_t *)(uintptr_t)CORE1_FLAC_BANK_1};
     flac_stream = core1_flac_decoder(&flac, &flac_decoder, banks);
-    core1_stream_init(&stream, core1_region(), (Core1Decoder){start_flac, decode_flac, NULL});
+    core1_stream_init(&stream, core1_region(), (Core1Decoder){start_flac, decode_flac, NULL, NULL});
     core1_stream_set_slots(&stream, CORE1_FLAC_SLOT_OFFSET, CORE1_FLAC_SLOT_SAMPLES);
     core1_stream_set_decoder(
         &stream, STREAM_CODEC_ALAC,
         core1_alac_decoder(&alac, (AlacDecoder *)(uintptr_t)CORE1_FLAC_BANK_1));
     core1_stream_set_decoder(&stream, STREAM_CODEC_QOA,
                              core1_qoa_decoder(&qoa, (QoaDecoder *)(uintptr_t)CORE1_FLAC_BANK_1));
+    core1_input_reader_init(&ape_reader, (Core1InputControl *)(uintptr_t)CORE1_INPUT_CONTROL,
+                            (const uint8_t *)(uintptr_t)CORE1_STREAM_RING, CORE1_STREAM_RING_BYTES,
+                            NULL, NULL);
+    Core1Decoder ape_decoder =
+        core1_ape_decoder(&ape, (ApeDecoder *)(uintptr_t)CORE1_FLAC_BANK_1, &ape_reader,
+                          (ApeFilterHook){start_ape_filter, apply_ape_filter, NULL});
+    ape_decoder.stop = stop_ape;
+    core1_stream_set_decoder(&stream, STREAM_CODEC_APE, ape_decoder);
     core1_stream_set_equalizer(&stream, &equalizer,
                                (volatile Core1EqualizerShare *)(uintptr_t)CORE1_SHARED_EQUALIZER);
     core1_ticks_start();

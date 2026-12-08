@@ -36,5 +36,5 @@ static Core1DecodeResult decode_mp3(void *context, Core1Block *block)
 Core1Decoder core1_mp3_decoder(Core1Mp3 *mp3, Mp3Decoder *decoder)
 {
     *mp3 = (Core1Mp3){.decoder = decoder, .next_sample = 0};
-    return (Core1Decoder){start_mp3, decode_mp3, mp3};
+    return (Core1Decoder){start_mp3, decode_mp3, mp3, NULL};
 }

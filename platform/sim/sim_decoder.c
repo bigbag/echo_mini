@@ -46,6 +46,9 @@ static SimCodec codec_for(const char *path)
     if (has_extension(path, ".qoa")) {
         return SIM_CODEC_QOA;
     }
+    if (has_extension(path, ".ape")) {
+        return SIM_CODEC_APE;
+    }
     return SIM_CODEC_NONE;
 }
 
@@ -177,6 +180,44 @@ static bool open_qoa(SimDecoder *decoder, const char *path)
     return true;
 }
 
+static size_t read_ape_file(void *context, uint32_t offset, uint8_t *buffer, size_t length)
+{
+    FILE *file = context;
+    if (fseek(file, (long)offset, SEEK_SET) != 0) {
+        return 0;
+    }
+    return fread(buffer, 1, length, file);
+}
+
+static bool open_ape(SimDecoder *decoder, const char *path)
+{
+    uint64_t size = file_size(path);
+    if (size == 0 || size > UINT32_MAX) {
+        return false;
+    }
+    decoder->ape_stream = fopen(path, "rb");
+    if (decoder->ape_stream == NULL) {
+        return false;
+    }
+    ApeInput input = {.read = read_ape_file, .context = decoder->ape_stream};
+    if (!ape_file_open(&decoder->ape_file, input, (uint32_t)size) ||
+        !ape_open(&decoder->ape, decoder->ape_file.config, input)) {
+        fclose(decoder->ape_stream);
+        decoder->ape_stream = NULL;
+        return false;
+    }
+    decoder->sample_rate = decoder->ape_file.rate;
+    decoder->channels = decoder->ape_file.config.channels;
+    decoder->bits_per_sample = decoder->ape_file.config.bits;
+    decoder->audio_bytes = decoder->ape_file.audio_end - decoder->ape_file.audio_start;
+    decoder->total_frames = decoder->ape_file.samples;
+    decoder->ape_index = 0;
+    decoder->ape_pending = 0;
+    decoder->ape_skip = 0;
+    decoder->ape_active = false;
+    return true;
+}
+
 static bool open_codec(SimDecoder *decoder, const char *path)
 {
     switch (decoder->codec) {
@@ -194,6 +235,8 @@ static bool open_codec(SimDecoder *decoder, const char *path)
         return open_vorbis(decoder, path);
     case SIM_CODEC_QOA:
         return open_qoa(decoder, path);
+    case SIM_CODEC_APE:
+        return open_ape(decoder, path);
     case SIM_CODEC_NONE:
         return false;
     }
@@ -218,6 +261,61 @@ bool sim_decoder_open(SimDecoder *decoder, const char *host_path)
 
 static uint64_t read_native(SimDecoder *decoder, uint64_t count)
 {
+    if (decoder->codec == SIM_CODEC_APE) {
+        uint64_t done = 0;
+        while (done < count) {
+            if (decoder->ape_pending == 0) {
+                if (!decoder->ape_active) {
+                    ApeFrame frame;
+                    if (decoder->ape_index >= decoder->ape_file.frames ||
+                        !ape_file_frame(&decoder->ape_file, decoder->ape_index, &frame) ||
+                        !ape_frame(&decoder->ape, frame.offset, frame.bytes, frame.skip,
+                                   frame.samples)) {
+                        break;
+                    }
+                    decoder->ape_active = true;
+                }
+                int got = ape_decode(&decoder->ape, &decoder->ape_left, &decoder->ape_right);
+                if (got < 0) {
+                    break;
+                }
+                if (got == 0) {
+                    decoder->ape_index++;
+                    decoder->ape_active = false;
+                    continue;
+                }
+                decoder->ape_pending = (uint32_t)got;
+                uint32_t skip = decoder->ape_skip < decoder->ape_pending ? decoder->ape_skip
+                                                                         : decoder->ape_pending;
+                decoder->ape_left += skip;
+                if (decoder->channels > 1) {
+                    decoder->ape_right += skip;
+                }
+                decoder->ape_pending -= skip;
+                decoder->ape_skip -= skip;
+                if (decoder->ape_pending == 0) {
+                    continue;
+                }
+            }
+            uint64_t take =
+                count - done < decoder->ape_pending ? count - done : decoder->ape_pending;
+            float scale = 1.0f / (float)(1u << (decoder->bits_per_sample - 1));
+            for (uint64_t i = 0; i < take; i++) {
+                float *out = &native_samples[(done + i) * decoder->channels];
+                out[0] = (float)decoder->ape_left[i] * scale;
+                if (decoder->channels > 1) {
+                    out[1] = (float)decoder->ape_right[i] * scale;
+                }
+            }
+            decoder->ape_left += take;
+            if (decoder->channels > 1) {
+                decoder->ape_right += take;
+            }
+            decoder->ape_pending -= (uint32_t)take;
+            done += take;
+        }
+        return done;
+    }
     if (decoder->codec == SIM_CODEC_QOA) {
         uint64_t done = 0;
         while (done < count) {
@@ -260,6 +358,8 @@ static uint64_t read_native(SimDecoder *decoder, uint64_t count)
     case SIM_CODEC_VORBIS:
         return sim_vorbis_read(&decoder->vorbis, native_samples, count, decoder->channels);
     case SIM_CODEC_QOA:
+        return 0;
+    case SIM_CODEC_APE:
         return 0;
     case SIM_CODEC_NONE:
         return 0;
@@ -309,6 +409,15 @@ bool sim_decoder_seek(SimDecoder *decoder, uint64_t frame)
         decoder->qoa_pending = 0;
         break;
     }
+    case SIM_CODEC_APE:
+        if (frame <= decoder->total_frames) {
+            decoder->ape_index = (uint32_t)(frame / decoder->ape_file.blocks);
+            decoder->ape_skip = (uint32_t)(frame % decoder->ape_file.blocks);
+            decoder->ape_pending = 0;
+            decoder->ape_active = false;
+            sought = true;
+        }
+        break;
     case SIM_CODEC_NONE:
         break;
     }
@@ -347,6 +456,10 @@ void sim_decoder_close(SimDecoder *decoder)
         }
         decoder->qoa_pending = 0;
         break;
+    case SIM_CODEC_APE:
+        fclose(decoder->ape_stream);
+        decoder->ape_stream = NULL;
+        break;
     case SIM_CODEC_NONE:
         break;
     }
@@ -368,6 +481,8 @@ static HalAudioCodec hal_codec(SimCodec codec)
         return HAL_AUDIO_CODEC_VORBIS;
     case SIM_CODEC_QOA:
         return HAL_AUDIO_CODEC_QOA;
+    case SIM_CODEC_APE:
+        return HAL_AUDIO_CODEC_APE;
     case SIM_CODEC_NONE:
     case SIM_CODEC_MP4:
         return HAL_AUDIO_CODEC_UNKNOWN;

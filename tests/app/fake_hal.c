@@ -12,10 +12,8 @@
 #include "hal/power.h"
 #include "hal/storage.h"
 #include "hal/time.h"
-#include "library/library_scan.h"
 #include "np_faces/now_playing_face.h"
 #include "themes/builtin_themes.h"
-#include <stdlib.h>
 #include <string.h>
 
 extern const NowPlayingFaces NOW_PLAYING_FACES;
@@ -77,13 +75,11 @@ typedef struct FakeFile {
 } FakeFile;
 
 enum {
-    STORE_SLOTS = 4,
+    STORE_SLOTS = 12,
     STORE_CAPACITY = 512 * 1024
 };
 
 static uint8_t stores[STORE_SLOTS][STORE_CAPACITY];
-static uint8_t *large_store;
-static uint32_t large_size;
 
 typedef struct FakeHal {
     const char *version;
@@ -104,18 +100,12 @@ typedef struct FakeHal {
     int next_transition;
     FakeFile files[FILE_CAPACITY];
     int file_count;
+    int file_opens;
     FakeAudio audio;
     WrittenFile written[FILE_CAPACITY];
     int write_count;
     int failed_writes;
     int write_attempts;
-    bool library_write_failure;
-    bool library_publish_failure;
-    int library_writes_before_failure;
-    uint32_t library_failure_prefix;
-    bool library_published;
-    bool fail_library_reopen;
-    bool fail_cover_writes;
     bool listing_owned;
     uint32_t clock_mhz;
     int stall_test_count;
@@ -142,8 +132,6 @@ typedef struct FakeHal {
     int dir_count;
     char dir_path[PATH_CAPACITY];
     int dir_index;
-    int library_writes;
-    int covers_writes;
     const char *store_used[STORE_SLOTS];
     int scratch_outstanding;
     int presents_at_power_on;
@@ -155,6 +143,7 @@ typedef struct FakeHal {
     bool dma_tone_running;
     uint32_t dma_tone_rate;
     int audio_service_count;
+    bool audio_finish_on_service;
     HalBluetoothStatus bluetooth;
     bool bluetooth_powered;
     int bluetooth_scan_count;
@@ -295,11 +284,33 @@ bool hal_system_set_clock_mhz(uint32_t mhz)
 
 void fake_hal_add_file(const char *path, const uint8_t *bytes, uint32_t size)
 {
-    FakeFile *file = &fake.files[fake.file_count++];
-    copy_path(file->path, path);
+    FakeFile *file = NULL;
+    for (int index = 0; index < fake.file_count; index++) {
+        if (strcmp(fake.files[index].path, path) == 0) {
+            file = &fake.files[index];
+            break;
+        }
+    }
+    if (file == NULL) {
+        if (fake.file_count == FILE_CAPACITY) {
+            return;
+        }
+        file = &fake.files[fake.file_count++];
+        copy_path(file->path, path);
+    }
     file->bytes = bytes;
     file->size = size;
     file->stored = size;
+}
+
+void fake_hal_remove_file(const char *path)
+{
+    for (int index = 0; index < fake.file_count; index++) {
+        if (strcmp(fake.files[index].path, path) == 0) {
+            fake.files[index].path[0] = '\0';
+            return;
+        }
+    }
 }
 
 void fake_hal_set_milliseconds(uint32_t now_ms)
@@ -463,10 +474,6 @@ uint32_t hal_clock_microseconds(void)
 bool hal_file_open(HalFile *file, const char *path)
 {
     *file = (HalFile){.handle = -1, .size = 0};
-    if (fake.fail_library_reopen && fake.library_published &&
-        strcmp(path, "/.echo/library.db") == 0) {
-        return false;
-    }
     if (fake.open_file_limit > 0 && fake.open_files >= fake.open_file_limit) {
         return false;
     }
@@ -474,6 +481,7 @@ bool hal_file_open(HalFile *file, const char *path)
         if (strcmp(fake.files[index].path, path) == 0) {
             *file = (HalFile){.handle = index, .size = fake.files[index].size};
             fake.open_files++;
+            fake.file_opens++;
             fake.opens[index]++;
             return true;
         }
@@ -489,6 +497,11 @@ void fake_hal_set_open_file_limit(int limit)
 int fake_hal_open_files(void)
 {
     return fake.open_files;
+}
+
+int fake_hal_file_open_count(void)
+{
+    return fake.file_opens;
 }
 
 bool hal_file_read(HalFile file, uint32_t offset, void *buffer, uint32_t length)
@@ -575,6 +588,11 @@ void fake_hal_audio_finish_track(void)
     copy_path(fake.audio.playing_path, fake.audio.queued_path);
     fake.audio.playing_range = fake.audio.queued_range;
     fake.audio.has_queued = false;
+}
+
+void fake_hal_audio_finish_on_service(void)
+{
+    fake.audio_finish_on_service = true;
 }
 
 void fake_hal_audio_refuse_plays(int count)
@@ -825,6 +843,10 @@ int fake_hal_audio_service_count(void)
 void hal_audio_service(void)
 {
     fake.audio_service_count++;
+    if (fake.audio_finish_on_service) {
+        fake.audio_finish_on_service = false;
+        fake_hal_audio_finish_track();
+    }
 }
 
 HalAudioStats hal_audio_stats(void)
@@ -960,10 +982,8 @@ static void register_written(const char *path, uint32_t length)
     for (int index = 0; index < fake.file_count; index++) {
         if (strcmp(fake.files[index].path, path) == 0) {
             fake.files[index].size = length;
-            fake.files[index].bytes =
-                fake.files[index].bytes == NULL ? slot->bytes : fake.files[index].bytes;
-            fake.files[index].stored =
-                fake.files[index].bytes == slot->bytes ? length : fake.files[index].stored;
+            fake.files[index].bytes = slot->bytes;
+            fake.files[index].stored = length;
             return;
         }
     }
@@ -1275,16 +1295,6 @@ bool fake_hal_lit_at_last_dir_open(void)
     return fake.lit_at_dir_open;
 }
 
-int fake_hal_covers_writes(void)
-{
-    return fake.covers_writes;
-}
-
-int fake_hal_library_writes(void)
-{
-    return fake.library_writes;
-}
-
 bool hal_dir_next(HalDir *dir, HalDirEntry *entry)
 {
     if (dir->handle < 0 || fake.empty_card) {
@@ -1443,35 +1453,12 @@ static FakeFile *fake_file(const char *path)
     return NULL;
 }
 
-static uint8_t *large_store_for(FakeFile *file)
-{
-    if (file->bytes != NULL && file->bytes == large_store) {
-        return large_store;
-    }
-    if (file->size > large_size) {
-        free(large_store);
-        large_store = malloc(file->size);
-        large_size = file->size;
-    }
-    if (large_store == NULL) {
-        large_size = 0;
-        return NULL;
-    }
-    memset(large_store, 0, file->size);
-    file->bytes = large_store;
-    file->stored = file->size;
-    return large_store;
-}
-
 static uint8_t *store_for(FakeFile *file)
 {
     for (int slot = 0; slot < STORE_SLOTS; slot++) {
         if (file->bytes == stores[slot]) {
             return stores[slot];
         }
-    }
-    if (file->size > STORE_CAPACITY && strcmp(file->path, "/.echo/build.tmp") == 0) {
-        return large_store_for(file);
     }
     for (int slot = 0; slot < STORE_SLOTS; slot++) {
         if (fake.store_used[slot] == NULL) {
@@ -1490,30 +1477,6 @@ static uint8_t *store_for(FakeFile *file)
     return NULL;
 }
 
-void fake_hal_fail_library_write(int successful_writes, uint32_t prefix)
-{
-    fake.library_write_failure = true;
-    fake.library_publish_failure = false;
-    fake.library_writes_before_failure = successful_writes;
-    fake.library_failure_prefix = prefix;
-}
-
-void fake_hal_fail_library_publish(uint32_t prefix)
-{
-    fake_hal_fail_library_write(0, prefix);
-    fake.library_publish_failure = true;
-}
-
-void fake_hal_fail_library_reopen(bool fail)
-{
-    fake.fail_library_reopen = fail;
-}
-
-void fake_hal_fail_cover_writes(bool fail)
-{
-    fake.fail_cover_writes = fail;
-}
-
 bool hal_file_write_at(const char *path, uint32_t offset, const void *bytes, uint32_t length)
 {
     fake.write_attempts++;
@@ -1525,30 +1488,11 @@ bool hal_file_write_at(const char *path, uint32_t offset, const void *bytes, uin
     if (file == NULL || offset > file->size || length > file->size - offset) {
         return false;
     }
-    bool library = strcmp(path, "/.echo/library.db") == 0;
-    bool covers = strcmp(path, "/.echo/covers.bin") == 0;
-    bool publishing = library && offset == 0 && length == 4 && memcmp(bytes, "EMDB", 4) == 0;
-    bool failed = covers && fake.fail_cover_writes;
-    if (library && fake.library_write_failure && (!fake.library_publish_failure || publishing)) {
-        if (fake.library_writes_before_failure > 0) {
-            fake.library_writes_before_failure--;
-        } else {
-            failed = true;
-            fake.library_write_failure = false;
-        }
-    }
-    uint32_t copied =
-        failed && fake.library_failure_prefix < length ? fake.library_failure_prefix : length;
     uint8_t *store = store_for(file);
-    if (store != NULL && offset + copied <= file->stored) {
-        memcpy(store + offset, bytes, copied);
-    }
-    if (failed) {
+    if (store == NULL || offset + length > file->stored) {
         return false;
     }
-    fake.library_published |= publishing;
-    fake.library_writes += library;
-    fake.covers_writes += covers;
+    memcpy(store + offset, bytes, length);
     return true;
 }
 
@@ -1657,11 +1601,6 @@ bool hal_language_pack(const uint8_t **pack, uint32_t *size)
     return true;
 }
 
-const void *hal_system_load_rescan_code(void)
-{
-    return &LIBRARY_SCAN_ENTRY;
-}
-
 void fake_hal_set_np_faces(bool present)
 {
     fake.np_faces_missing = !present;
@@ -1696,4 +1635,13 @@ const void *hal_system_load_startup(void)
 void hal_system_release_startup(void)
 {
     fake.startup_releases++;
+}
+
+bool hal_system_metadata_acquire(void)
+{
+    return true;
+}
+
+void hal_system_metadata_release(void)
+{
 }

@@ -328,7 +328,8 @@ uint32_t ogg_opus_packet_samples(const uint8_t *packet, uint32_t length)
     if (code < 3) {
         return 2 * frame;
     }
-    return length < TOC_BYTES ? 0 : frame * (packet[1] & COUNT_MASK);
+    uint32_t samples = length < TOC_BYTES ? 0 : frame * (packet[1] & COUNT_MASK);
+    return samples <= MAX_PACKET_SAMPLES ? samples : 0;
 }
 
 void ogg_reader_start(OggReader *reader, FlacInput input, uint32_t position, uint32_t serial,

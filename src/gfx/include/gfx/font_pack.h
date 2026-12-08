@@ -23,6 +23,7 @@ typedef struct FontPackReader {
     void *context;
 } FontPackReader;
 
+void font_pack_set_gate(bool (*gate)(void));
 uint32_t font_pack_attach(FontPackReader reader, void *memory, size_t bytes);
 void font_pack_detach(void);
 void font_pack_forget(void);

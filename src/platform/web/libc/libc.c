@@ -56,15 +56,6 @@ int memcmp(const void *first, const void *second, size_t length)
     return 0;
 }
 
-int strcmp(const char *first, const char *second)
-{
-    size_t index = 0;
-    while (first[index] != '\0' && first[index] == second[index]) {
-        index++;
-    }
-    return (unsigned char)first[index] - (unsigned char)second[index];
-}
-
 char *strncpy(char *restrict target, const char *restrict source, size_t length)
 {
     size_t index = 0;
@@ -75,15 +66,6 @@ char *strncpy(char *restrict target, const char *restrict source, size_t length)
         target[index] = '\0';
     }
     return target;
-}
-
-size_t strlen(const char *text)
-{
-    size_t length = 0;
-    while (text[length] != '\0') {
-        length++;
-    }
-    return length;
 }
 
 static bool reach(uintptr_t end)

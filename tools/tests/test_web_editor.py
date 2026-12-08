@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 
 TOOLS_DIRECTORY = Path(__file__).resolve().parents[1]
@@ -114,10 +115,19 @@ class SiteTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             status, output = build_site(root)
             self.assertEqual(0, status)
-            for name in (*web_editor.PAGE_FILES, "echo_preview.wasm", "library.db", "covers.bin",
-                         "lyrics.lrc", "demo_files.json", "theme_schema.json",
-                         "themes/dark.echotheme", "themes/ember.echotheme"):
+            for name in (*web_editor.PAGE_FILES, "echo_preview.wasm", "demo_files.json",
+                         "theme_schema.json", "themes/dark.echotheme", "themes/ember.echotheme"):
                 self.assertTrue((output / name).is_file(), name)
+            files = json.loads((output / "demo_files.json").read_text(encoding="utf-8"))
+            self.assertEqual({"/A/song.wav", "/A/cover.jpg", "/B/song.wav", "/B/song.lrc",
+                              "/C/song.wav"}, {item["path"] for item in files})
+            for item in files:
+                path = output / item["file"]
+                self.assertTrue(path.is_file(), item["file"])
+                if item["path"].endswith(".wav"):
+                    with wave.open(str(path), "rb") as audio:
+                        self.assertGreater(audio.getnframes(), audio.getframerate())
+                    self.assertIn(b"Echo Artist", path.read_bytes())
             schema = json.loads((output / "theme_schema.json").read_text(encoding="utf-8"))
             faces = schema.pop("faces")
             self.assertEqual(web_editor.schema(THEMES, DEFINITIONS), schema)

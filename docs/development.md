@@ -96,7 +96,6 @@ It does not build locally.
 
 GitHub runs the host and device checks, then builds the release images with the tag version.
 It checks both images through the updater and publishes `HIFIEC90.IMG`, `MINIV898.IMG`, and `SHA256SUMS.txt` under the tag.
-The existing echo-sync workflow adds its tools to the same release.
 Check the firmware workflow result before you distribute the images.
 If tag push fails, correct the connection or access, then retry with `git push --no-follow-tags origin refs/tags/vX.Y.Z`.
 
@@ -109,7 +108,7 @@ mkdir -p tmp/simulator
 ```
 
 The simulator reads the music folder without writing to it.
-It writes its library, settings, and saved state to `--system-dir`.
+It writes settings and saved positions to `--system-dir`.
 Without that option, settings do not persist.
 
 | Device input | Keyboard |

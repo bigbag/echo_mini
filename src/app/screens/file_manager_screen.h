@@ -23,7 +23,8 @@ typedef struct FileManagerScreen {
     FileManagerConfig config;
     ListModel model;
     ListView list;
-    BrowseQuery cue;
+    PlayQueue listing;
+    bool in_list;
     char path[PLAYER_PATH_CAPACITY];
     char labels[FILE_MANAGER_ROWS][HAL_NAME_CAPACITY];
     bool directories[FILE_MANAGER_ROWS];

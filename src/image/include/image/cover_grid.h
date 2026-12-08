@@ -26,19 +26,28 @@ typedef struct CoverRect {
     uint32_t height;
 } CoverRect;
 
+typedef struct CoverGridAccum {
+    uint32_t totals_x[COVER_GRID_CHANNELS][COVER_GRID_SIZE];
+    uint32_t totals_y[COVER_GRID_CHANNELS][COVER_GRID_SIZE];
+    int32_t sums[COVER_GRID_CHANNELS][COVER_GRID_CELLS];
+} CoverGridAccum;
+
 typedef struct CoverGrid {
     uint32_t start_x;
     uint32_t start_y;
     uint32_t span;
     uint32_t sample_width[COVER_GRID_CHANNELS];
     uint32_t sample_height[COVER_GRID_CHANNELS];
-    uint32_t totals_x[COVER_GRID_CHANNELS][COVER_GRID_SIZE];
-    uint32_t totals_y[COVER_GRID_CHANNELS][COVER_GRID_SIZE];
     int32_t row[COVER_GRID_CHANNELS][COVER_GRID_SIZE];
-    int32_t sums[COVER_GRID_CHANNELS][COVER_GRID_CELLS];
+    void *samples;
+    bool direct;
+    bool failed;
+    CoverGridAccum *accum;
 } CoverGrid;
 
 bool cover_grid_init(CoverGrid *grid, uint32_t width, uint32_t height);
+bool cover_grid_init_samples(CoverGrid *grid, uint32_t width, uint32_t height, void *samples,
+                             bool direct);
 void cover_grid_set_sampling(CoverGrid *grid, uint32_t channel, uint32_t width, uint32_t height);
 bool cover_grid_touches(const CoverGrid *grid, CoverRect rect);
 void cover_grid_add(CoverGrid *grid, uint32_t channel, CoverRect rect, int32_t value);

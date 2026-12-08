@@ -268,6 +268,40 @@ static void a_font_without_a_pack_face_ignores_packs(void)
     CHECK(glyph != NULL && glyph->codepoint == FONT_FALLBACK_CODEPOINT);
 }
 
+static bool gate_blocked;
+static bool gate_dirty;
+
+static bool prepare_cache(void)
+{
+    if (gate_blocked) {
+        return false;
+    }
+    if (gate_dirty) {
+        gate_dirty = false;
+        font_pack_forget();
+    }
+    return true;
+}
+
+static void overwritten_cache_is_inaccessible_until_it_is_reset(void)
+{
+    attach();
+    const Glyph *old = font_pack_find(0, codepoint_of(5));
+    CHECK(old != NULL);
+    memset(memory, 0xa5, sizeof memory);
+    gate_blocked = true;
+    gate_dirty = true;
+    font_pack_set_gate(prepare_cache);
+    CHECK(font_pack_find(0, codepoint_of(5)) == NULL);
+    CHECK(font_pack_bitmap(old) == NULL);
+    font_pack_forget();
+    CHECK_EQUAL(0xa5a5a5a5u, memory[0]);
+    gate_blocked = false;
+    const Glyph *glyph = font_pack_find(0, codepoint_of(5));
+    CHECK(glyph != NULL && glyph->codepoint == codepoint_of(5));
+    font_pack_set_gate(NULL);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -288,6 +322,7 @@ int main(void)
         TEST_CASE(without_packs_a_font_uses_the_question_mark),
         TEST_CASE(characters_below_cjk_use_the_other_face),
         TEST_CASE(a_font_without_a_pack_face_ignores_packs),
+        TEST_CASE(overwritten_cache_is_inaccessible_until_it_is_reset),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

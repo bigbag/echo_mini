@@ -6,8 +6,8 @@ A short map of the hardware EchoPod drives. Code lives in `../src/platform/devic
 
 - Rockchip RKnano with two Cortex-M3 cores. Core 0 runs the application. Core 1 loads a decoder image on demand: MP3, FLAC, AAC, Opus, or Vorbis. The FLAC image also handles ALAC, QOA, and APE.
 - Core 0 data RAM: `0x03004000`–`0x0304C000`. Code runs from `0x03050000` (about 157 KB).
-- High RAM: `0x0307A000`–`0x0309EFFF` (148 KB). The rescan code, the USB session and the update code load here when they run.
-- Core 1 RAM: `0x01000000`–`0x0105FFFF` (384 KB). It also serves as rescan scratch memory while playback stops.
+- High RAM: `0x0307A000`–`0x0309EFFF` (148 KB). USB sessions and update code borrow this memory after audio stops.
+- Core 1 RAM: `0x01000000`–`0x0105FFFF` (384 KB). Audio decoders use it.
 - The boot ROM starts the cores at 24 MHz. EchoPod switches the PLL to 96 or 200 MHz.
 
 ## Display and keys
@@ -32,7 +32,7 @@ A short map of the hardware EchoPod drives. Code lives in `../src/platform/devic
 
 - Some units carry a PCF8563 or compatible clock chip. EchoPod drives it on I2C1 at `0x40050000`: SDA on GPIO2.12, SCL on GPIO2.13, group C, 100 kHz. Driver: `../src/platform/device/board/rtc.c`.
 - Registers use the PCF8563 map. Second register `0x02` bit 7 (VL) means the chip lost power since it was last set, so the time is not trustworthy. The chip keeps local civil time, not UTC.
-- EchoPod reads the chip at start, every 10 minutes and after each USB session. It writes the chip when echo-sync leaves a clock record on the card or when the time is set in Settings → Date & time.
+- The player reads the chip at start, every 10 minutes, and after USB. Settings → Date & time sets it. A valid `/.echo/clock.bin` record can set it after USB.
 - To confirm on a player: Diagnostics → Clock shows a date and time. The seconds advance between reads. The time keeps running across a power-off on battery. "No reply" means nothing acknowledged the I2C address on those pins.
 
 ## USB

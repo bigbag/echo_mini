@@ -6,9 +6,12 @@ See [Firmware](firmware.md), [User guide](user-guide.md), and [Flashing](flashin
 
 ## Unreleased fork changes
 
-- External `.cue` files provide named tracks from single-file and multi-file albums. File manager opens their track lists. Music → Playlists also lists each sheet.
-- CUE tracks use relative progress, seeking and resume. Recent and audiobook bookmarks keep the position in the source file. Timed LRC lyrics use the source file's timeline.
-- The library format changes to v4. Rebuild the library and update echo-sync. Audio files remain unchanged. Device checks confirm FLAC and APE CUE playback.
+- Music, indexed lists, Favorites, Cover Flow, library scans, and echo-sync are removed. File manager opens audio directly.
+- Folder queues stay independent of the visible browser. CUE and M3U lists resolve files when opened.
+- Recent and resume use paths. Existing Recent entries and audiobook bookmarks migrate without a library database.
+- Covers and ReplayGain come from file tags. Artwork decoding uses a bounded workspace.
+- Settings version 12 migrates old start-screen and shuffle choices.
+- Opus packets up to 120 ms are supported.
 - The player stops startup if required firmware code cannot load. Neo boot diagnostics show the failure before the player stops.
 - The memory test restores firmware code and UI text before it returns.
 

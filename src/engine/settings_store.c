@@ -79,6 +79,8 @@ void settings_store_capture(SettingsStore *store, PlayerStatus playback)
 void settings_store_restore_playback(const SettingsStore *store, Player *player, uint32_t seed)
 {
     const Settings *settings = &store->settings;
+    player->folder_order =
+        (FolderOrder)(FOLDER_ORDER_NAMES + settings->options[OPTION_FOLDER_ORDER]);
     player_change_volume(player, (int)settings->volume - (int)player_status(player).volume);
     player_set_shuffle(player, settings->shuffle, seed);
     player_set_repeat(player, settings->repeat);

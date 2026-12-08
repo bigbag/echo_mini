@@ -43,7 +43,8 @@ static EqualizerCurve custom_curve(const int8_t *gains)
     return curve;
 }
 
-EqualizerCurve equalizer_presets_curve(EqualizerPreset preset, const int8_t *custom_gains)
+ECHO_RESIDENT_CODE EqualizerCurve equalizer_presets_curve(EqualizerPreset preset,
+                                                          const int8_t *custom_gains)
 {
     if (preset == EQUALIZER_PRESET_CUSTOM) {
         return custom_curve(custom_gains);

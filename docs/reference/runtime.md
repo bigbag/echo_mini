@@ -23,14 +23,15 @@ Outer header: magic `0x76543210`, fw size `0x44C000`, build tag, fw1 end, firmwa
 | Faces `.np_faces` | `0x0308BA00`–`0x0308EFFF`, `ENPF` | Now Playing faces entry |
 | Language RAM | `0x0308F000`, 8 KB | English pack |
 | Resident `.resident` | `0x03099800`, 22 KB, `ERES` | Read-only tables, image offset `0x238200` |
-| Rescan overlay | linked `0x0307A000`, `EOVL`, image `0x200000` | Indexer entry table |
 | USB overlay | linked `0x0307A000`, `EUSB`, image `0x43C000`, 64 KB max | Storage, DAC, updater, scrobbler |
+| Metadata overlay | linked `0x03091000`, 34 KB max, `EMET`, image `0x200000` | Tags, CUE, M3U, and chapters; shares the glyph table and font cache |
+| Image overlay | linked `0x0308BA00`, 13.5 KB max, `EIMG`, image `0x208800` | JPEG/PNG cover decode; shares the faces window |
 | Glyph faces | image `0x30000`–`0x200000` etc, table `0x2C0000`, `EGPT` | Largest first, sector aligned |
 | Core 1 programs | separate `EC1M` images (MP3, FLAC, AAC, Opus, Vorbis); the APE program ID reuses the FLAC image | Placed by `tools/make_image.py` at fixed offsets, not linked into core 0 |
 
 ## Core 1
 
-Code at core 1 address 0, own startup and linker script. Core 1 RAM is `0x01000000`–`0x0105FFFF` (384 KB) and doubles as rescan scratch while playback is stopped. FLAC layout (also used for the ALAC, QOA and APE decoders): code, `.bss`, stack below `0x01010000` (stack top `0x01010000`); bank 0 fills code RAM to the shared block; bank 1 from `0x01021000`; two output slots at `0x01031000`, 3840 samples per channel; input ring above. Other programs use the stream default slot size of 4608 samples per channel. Stack top is per-program `core1_stack_top`. Vorbis (fixed arenas) and AAC (unused output-row windows) are the decoders with a heap; the rest link a failing `malloc`.
+Code at core 1 address 0 has its own startup and linker script. Core 1 RAM is `0x01000000`–`0x0105FFFF` (384 KB). FLAC layout also serves ALAC, QOA, and APE: code, `.bss`, and stack below `0x01010000`; bank 0 fills code RAM to the shared block; bank 1 starts at `0x01021000`; two output slots at `0x01031000` hold 3840 samples per channel; the input ring sits above. Other programs use 4608 samples per channel. Opus packet scratch holds up to 5760 samples per channel. Stack top is per-program `core1_stack_top`. Vorbis and AAC use bounded arenas.
 
 Equalizer share at `CORE1_SHARED_EQUALIZER`: version, enable, curve. Core 1 designs filters per stream rate on version change.
 

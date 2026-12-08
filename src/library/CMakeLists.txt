@@ -1,40 +1,7 @@
-add_library(echo_library STATIC
-    block_cache.c
-    covers.c
-    favorites.c
-    library.c
-    library_browse.c
-    mp4_chapters.c
-    music_fingerprint.c
-    music_folders.c
-    sort_initial.c
-    spoken_path.c
-)
-target_include_directories(echo_library PUBLIC include)
-if(ECHO_BUILD_DEVICE)
-    target_compile_definitions(echo_library PRIVATE ECHO_RESIDENT_TABLES)
-endif()
-target_link_libraries(echo_library
-    PUBLIC echo_core
-    PRIVATE echo_options echo_compact
-)
-
-add_library(echo_library_scan STATIC
-    builder_sort.c
-    builder_store.c
-    cover_build.c
+set(ECHO_METADATA_SOURCES
     cue_reader.c
-    library_builder.c
-    library_builder_albums.c
-    library_builder_encode.c
-    library_builder_model.c
-    library_builder_paths.c
-    library_builder_rank.c
-    library_scan.c
-    library_scan_entry.c
+    mp4_chapters.c
     playlist_reader.c
-    sort_fold_table.c
-    sort_key.c
     tags_ape.c
     tags_asf.c
     tags_genres.c
@@ -47,9 +14,35 @@ add_library(echo_library_scan STATIC
     track_fields.c
     track_tags.c
 )
-target_include_directories(echo_library_scan PUBLIC include)
-target_link_libraries(echo_library_scan
-    PUBLIC echo_core echo_image echo_library
-    PRIVATE echo_options echo_compact
+set(ECHO_METADATA_FUNCTIONS
+    cue_reader_open cue_reader_next playlist_reader_open playlist_reader_next
+    mp4_chapters_read
+    track_fields_number track_fields_year track_fields_gain track_fields_from_tags
+    track_tags_read tags_open_picture
 )
-target_link_libraries(echo_library PRIVATE echo_lto)
+list(TRANSFORM ECHO_METADATA_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+set(ECHO_METADATA_SOURCES ${ECHO_METADATA_SOURCES} PARENT_SCOPE)
+set(ECHO_METADATA_FUNCTIONS ${ECHO_METADATA_FUNCTIONS} PARENT_SCOPE)
+add_library(echo_library STATIC
+    chapter_lookup.c
+    sort_fold_table.c
+    sort_initial.c
+    sort_key.c
+    spoken_path.c
+    track_format.c
+)
+if(ECHO_BUILD_DEVICE)
+    target_sources(echo_library PRIVATE metadata_dispatch.c)
+    target_include_directories(echo_library PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(echo_library PRIVATE echo_hal)
+else()
+    target_sources(echo_library PRIVATE ${ECHO_METADATA_SOURCES})
+endif()
+target_include_directories(echo_library PUBLIC include)
+if(ECHO_BUILD_DEVICE)
+    target_compile_definitions(echo_library PRIVATE ECHO_RESIDENT_TABLES)
+endif()
+target_link_libraries(echo_library
+    PUBLIC echo_core echo_image
+    PRIVATE echo_options echo_compact echo_lto
+)

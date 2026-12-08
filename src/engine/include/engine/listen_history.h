@@ -5,7 +5,6 @@
 
 #include "core/wall_clock.h"
 #include "engine/player.h"
-#include "library/library.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -49,7 +48,7 @@ typedef struct ListenHistory {
     bool open;
     bool playing;
     bool located;
-    uint16_t track;
+    uint32_t track;
     uint32_t position_ms;
     uint32_t last_ms;
     uint32_t sequence;
@@ -62,8 +61,7 @@ typedef struct ListenHistory {
 
 void listen_history_encode(const HistoryRecord *record, uint8_t *slot);
 bool listen_history_decode(const uint8_t *slot, HistoryRecord *record);
-void listen_history_follow(ListenHistory *history, const Library *library,
-                           const PlayerStatus *status, uint32_t now_ms);
+void listen_history_follow(ListenHistory *history, const PlayerStatus *status, uint32_t now_ms);
 void listen_history_close(ListenHistory *history, uint32_t now_ms);
 void listen_history_note_computer(ListenHistory *history, uint32_t now_ms);
 

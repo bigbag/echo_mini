@@ -77,8 +77,7 @@ static const UsbOverlayEntry *load_usb_code(void)
         return entry;
     }
     usb_power_down();
-    app_show_notice("USB",
-                    i18n_text(restart_pending ? STR_RESCAN_RESTART_NEEDED : STR_USB_NO_CODE));
+    app_show_notice("USB", i18n_text(restart_pending ? STR_RESTART_NEEDED : STR_USB_NO_CODE));
     board_wait_for_key();
     return NULL;
 }
@@ -95,7 +94,7 @@ static void run_usb_session(void)
     if (outcome.card_changed) {
         storage_reset();
         app_start();
-        app_request_rescan_if_music_changed();
+        app_usb_written();
     }
     app_wake();
     board_stall_pause(false);

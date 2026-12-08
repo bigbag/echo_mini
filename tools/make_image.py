@@ -18,11 +18,17 @@ MAGIC = b"RKnanoFW"
 MAGIC_OFFSET = 0x1F8
 FW_SIZE_OFFSET = 0x1F4
 CODE_BASE = 0x03050000
-OVERLAY_OFFSET = 0x200000
+RESERVED_IMAGE_OFFSET = 0x200000
+METADATA_OVERLAY_OFFSET = 0x200000
+METADATA_OVERLAY_BASE = 0x03091000
+METADATA_OVERLAY_CAPACITY = 0x8800
+METADATA_OVERLAY_MAGIC = b"EMET"
+IMAGE_OVERLAY_OFFSET = 0x208800
+IMAGE_OVERLAY_BASE = 0x0308BA00
+IMAGE_OVERLAY_CAPACITY = 0x3600
+IMAGE_OVERLAY_MAGIC = b"EIMG"
 OVERLAY_BASE = 0x0307A000
-OVERLAY_CAPACITY = 0x15000
 OVERLAY_HEADER_SIZE = 16
-OVERLAY_MAGIC = b"EOVL"
 USB_OVERLAY_OFFSET = 0x43C000
 USB_OVERLAY_CAPACITY = 0x10000
 USB_OVERLAY_MAGIC = b"EUSB"
@@ -44,8 +50,8 @@ NP_FACES_HEADER_SIZE = 16
 NP_FACES_MAGIC = b"ENPF"
 NP_FACES_SOURCES = "/src/np_faces/"
 NP_FACES_SANCTIONED_SOURCE = "/src/platform/device/board/overlay.c"
-NP_FACES_SANCTIONED_TABLES = ("NP_FACES_OVERLAY", "STARTUP_OVERLAY")
-STARTUP_OFFSET = OVERLAY_OFFSET + OVERLAY_CAPACITY
+NP_FACES_SANCTIONED_TABLES = ("NP_FACES_OVERLAY", "STARTUP_OVERLAY", "IMAGE_DECODE_OVERLAY")
+STARTUP_OFFSET = 0x215000
 STARTUP_CAPACITY = CORE1_OPUS_OFFSET - STARTUP_OFFSET
 STARTUP_HEADER_SIZE = 16
 STARTUP_MAGIC = b"ESTP"
@@ -62,7 +68,7 @@ GLYPH_TABLE_SIZE = 512
 GLYPH_FACE_LIMIT = (GLYPH_TABLE_SIZE - 8) // 8
 GLYPH_PAYLOAD_LIMIT = 0x30000
 GLYPH_REGIONS = (
-    (GLYPH_PAYLOAD_LIMIT, OVERLAY_OFFSET),
+    (GLYPH_PAYLOAD_LIMIT, RESERVED_IMAGE_OFFSET),
     (GLYPH_TABLE_OFFSET + GLYPH_TABLE_SIZE, CORE1_VORBIS_OFFSET),
     (CORE1_MP3_OFFSET + CORE1_MODULE_HEADER_SIZE + CORE1_MODULE_CAPACITY, CORE1_FLAC_OFFSET),
 )
@@ -132,7 +138,6 @@ class ImageParts:
     rows: tuple
     payload: bytes
     marker: bytes
-    overlay: bytes = b""
     core1_mp3: bytes = b""
     core1_flac: bytes = b""
     glyph_faces: tuple = ()
@@ -143,6 +148,8 @@ class ImageParts:
     np_faces: bytes = b""
     startup: bytes = b""
     core1_vorbis: bytes = b""
+    metadata_overlay: bytes = b""
+    image_overlay: bytes = b""
 
 
 @dataclass(frozen=True)
@@ -256,11 +263,12 @@ def check_geometry(board):
 def placed_regions(parts):
     """(label, start, end) of every region the image will hold, in file offsets."""
     regions = [("code and data", PAYLOAD_OFFSET, PAYLOAD_OFFSET + len(parts.payload))]
-    headed = (("rescan overlay", parts.overlay, OVERLAY_OFFSET),
-              ("USB overlay", parts.usb_overlay, USB_OVERLAY_OFFSET),
+    headed = (("USB overlay", parts.usb_overlay, USB_OVERLAY_OFFSET),
               ("resident tables", parts.resident, RESIDENT_OFFSET),
               ("Now Playing faces", parts.np_faces, NP_FACES_OFFSET),
-              ("start-up code", parts.startup, STARTUP_OFFSET))
+              ("start-up code", parts.startup, STARTUP_OFFSET),
+              ("metadata overlay", parts.metadata_overlay, METADATA_OVERLAY_OFFSET),
+              ("image overlay", parts.image_overlay, IMAGE_OVERLAY_OFFSET))
     regions += [(label, offset, offset + len(content))
                 for label, content, offset in headed if content]
     programs = (("core 1 MP3", parts.core1_mp3, CORE1_MP3_OFFSET),
@@ -306,9 +314,12 @@ def assemble(parts, board=ECHO_MINI):
     image[board.fw_size:board.fw_size + HEADER_SIZE] = image[:HEADER_SIZE]
     marker_offset = board.fw_size + HEADER_SIZE
     image[marker_offset:marker_offset + MARKER_SIZE] = parts.marker
-    place_overlay(image, parts, parts.overlay, OVERLAY_OFFSET, OVERLAY_CAPACITY, OVERLAY_MAGIC)
     place_overlay(image, parts, parts.usb_overlay, USB_OVERLAY_OFFSET, USB_OVERLAY_CAPACITY,
                   USB_OVERLAY_MAGIC)
+    place_overlay(image, parts, parts.metadata_overlay, METADATA_OVERLAY_OFFSET,
+                  METADATA_OVERLAY_CAPACITY, METADATA_OVERLAY_MAGIC)
+    place_overlay(image, parts, parts.image_overlay, IMAGE_OVERLAY_OFFSET,
+                  IMAGE_OVERLAY_CAPACITY, IMAGE_OVERLAY_MAGIC)
     place_resident(image, parts)
     place_np_faces(image, parts)
     place_startup(image, parts)
@@ -579,9 +590,10 @@ def generated_header(version, board=ECHO_MINI):
     return header
 
 
-def build_image(firmware, brand, build_tag, date, overlay=b"", core1_mp3=b"", core1_flac=b"",
+def build_image(firmware, brand, build_tag, date, core1_mp3=b"", core1_flac=b"",
                 version=DEFAULT_VERSION, glyph_faces=(), core1_aac=b"", core1_opus=b"",
-                usb_overlay=b"", core1_vorbis=b"", board=ECHO_MINI):
+                usb_overlay=b"", core1_vorbis=b"", board=ECHO_MINI,
+                metadata_overlay=b"", image_overlay=b""):
     check_firmware(firmware)
     if board.strict:
         check_geometry(board)
@@ -599,10 +611,10 @@ def build_image(firmware, brand, build_tag, date, overlay=b"", core1_mp3=b"", co
     if board.row2:
         rows.append(board.row2)
     rows += [(0, 0, 0, 0)] * (TABLE_CAPACITY - len(rows))
-    return assemble(ImageParts(bytes(header), tuple(rows), payload, bytes(MARKER_SIZE), overlay,
+    return assemble(ImageParts(bytes(header), tuple(rows), payload, bytes(MARKER_SIZE),
                                core1_mp3, core1_flac, tuple(glyph_faces), core1_aac, core1_opus,
                                firmware.resident, usb_overlay, firmware.np_faces,
-                               firmware.startup, core1_vorbis), board)
+                               firmware.startup, core1_vorbis, metadata_overlay, image_overlay), board)
 
 
 def validate_image(image):
@@ -705,6 +717,24 @@ def overlay_from_elf(elf, zeroed=False):
         if bss.address + bss.size > OVERLAY_BASE + USB_OVERLAY_WINDOW:
             raise ImageError(f"the overlay and its .bss must fit {USB_OVERLAY_WINDOW:#x} bytes, "
                              "below the window the start-up code is kept in")
+    return overlay.content
+
+
+def media_overlay_from_elf(elf, base, entries=1):
+    sections = elf_sections(elf)
+    overlay = sections.get(".overlay")
+    table_end = OVERLAY_HEADER_SIZE + 4 * entries
+    if overlay is None or overlay.address != base or overlay.size < table_end:
+        raise ImageError(f"the media overlay needs an entry table at {base + OVERLAY_HEADER_SIZE:#010x}")
+    stray = [name for name, section in sections.items()
+             if section.flags & SHF_ALLOC and section.size and name != ".overlay"]
+    if stray:
+        raise ImageError("the media overlay may only hold code and constants: " +
+                         ", ".join(sorted(stray)))
+    for offset in range(OVERLAY_HEADER_SIZE, table_end, 4):
+        target = word(overlay.content, offset)
+        if not target & 1 or not base + table_end <= (target & ~1) < base + overlay.size:
+            raise ImageError("the media overlay entry must point to its own Thumb code")
     return overlay.content
 
 
@@ -872,9 +902,10 @@ def parse_arguments(argv):
     parser.add_argument("--brand", default="EchoPod")
     parser.add_argument("--build-tag", help="defaults to the short git commit, + when dirty")
     parser.add_argument("--date", type=parse_date, help="YYYY-MM-DD; defaults to today")
-    parser.add_argument("--overlay", type=Path, help="rescan overlay ELF linked at 0x0307A000")
     parser.add_argument("--usb-overlay", type=Path,
                         help="USB and update overlay ELF linked at 0x0307A000")
+    parser.add_argument("--metadata-overlay", type=Path)
+    parser.add_argument("--image-overlay", type=Path)
     parser.add_argument("--core1-mp3", type=Path, help="core 1 MP3 program, a raw binary")
     parser.add_argument("--core1-flac", type=Path, help="core 1 FLAC program, a raw binary")
     parser.add_argument("--core1-aac", type=Path, help="core 1 AAC program, a raw binary")
@@ -939,15 +970,17 @@ def main(argv=None):
         main_elf = arguments.elf.read_bytes()
         firmware = with_symbol_checks(firmware_from_elf(main_elf), arguments.elf, arguments.nm,
                                       section_symbols(main_elf, STARTUP_SECTION))
-        overlay = usb_overlay = b""
-        if arguments.overlay:
-            overlay_elf = arguments.overlay.read_bytes()
-            check_overlay_copies(main_elf, overlay_elf, "rescan overlay")
-            overlay = overlay_from_elf(overlay_elf)
+        usb_overlay = b""
         if arguments.usb_overlay:
             usb_overlay_elf = arguments.usb_overlay.read_bytes()
             check_overlay_copies(main_elf, usb_overlay_elf, "USB overlay")
             usb_overlay = overlay_from_elf(usb_overlay_elf, zeroed=True)
+        metadata_overlay = (media_overlay_from_elf(arguments.metadata_overlay.read_bytes(),
+                                                   METADATA_OVERLAY_BASE, 8)
+                            if arguments.metadata_overlay else b"")
+        image_overlay = (media_overlay_from_elf(arguments.image_overlay.read_bytes(),
+                                                IMAGE_OVERLAY_BASE)
+                         if arguments.image_overlay else b"")
         core1_mp3 = arguments.core1_mp3.read_bytes() if arguments.core1_mp3 else b""
         core1_flac = arguments.core1_flac.read_bytes() if arguments.core1_flac else b""
         core1_aac = arguments.core1_aac.read_bytes() if arguments.core1_aac else b""
@@ -955,9 +988,9 @@ def main(argv=None):
         core1_vorbis = arguments.core1_vorbis.read_bytes() if arguments.core1_vorbis else b""
         glyph_faces = [path.read_bytes() if path.exists() else b""
                        for path in arguments.glyph_face]
-        image = build_image(firmware, arguments.brand, build_tag, date, overlay, core1_mp3,
+        image = build_image(firmware, arguments.brand, build_tag, date, core1_mp3,
                             core1_flac, arguments.version, glyph_faces, core1_aac, core1_opus,
-                            usb_overlay, core1_vorbis, board)
+                            usb_overlay, core1_vorbis, board, metadata_overlay, image_overlay)
     except ImageError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -968,7 +1001,7 @@ def main(argv=None):
     written = write_outputs(image, arguments.output, board, arguments.card_output)
     print(f"wrote {arguments.output} ({board.name}, {build_tag}): "
           f"code {len(firmware.code):,} bytes, "
-          f"overlay {len(overlay):,} bytes, resident {len(firmware.resident):,} bytes, "
+          f"resident {len(firmware.resident):,} bytes, "
           f"np_faces {len(firmware.np_faces):,} bytes, "
           f"start-up {len(firmware.startup):,} bytes, "
           f"USB overlay {len(usb_overlay):,} bytes, "

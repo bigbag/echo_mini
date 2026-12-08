@@ -14,6 +14,7 @@ class SaveFilesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             echo = Path(directory)
             save_files.prepare(echo)
+            self.assertFalse((echo / "favorites.bin").exists())
             for name in save_files.SAVE_FILES:
                 data = (echo / name).read_bytes()
                 self.assertEqual(save_files.SAVE_FILE_SIZE, len(data))
@@ -33,9 +34,9 @@ class SaveFilesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             echo = Path(directory)
             original = bytes([7]) * (save_files.SAVE_FILE_SIZE + 10)
-            (echo / "favorites.bin").write_bytes(original)
+            (echo / "settings.bin").write_bytes(original)
             save_files.prepare(echo)
-            self.assertEqual(original, (echo / "favorites.bin").read_bytes())
+            self.assertEqual(original, (echo / "settings.bin").read_bytes())
 
     def test_the_folder_is_created_when_missing(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -43,24 +44,6 @@ class SaveFilesTest(unittest.TestCase):
             save_files.prepare(echo)
             self.assertTrue((echo / "resume.bin").is_file())
 
-
-class LibraryRoomTest(unittest.TestCase):
-    def test_the_library_gets_its_reserved_room_and_keeps_its_bytes(self):
-        with tempfile.TemporaryDirectory() as directory:
-            echo = Path(directory)
-            (echo / "library.db").write_bytes(b"EMDB" + bytes(100))
-            save_files.prepare(echo)
-            data = (echo / "library.db").read_bytes()
-            self.assertEqual(save_files.LIBRARY_FILE_SIZE, len(data))
-            self.assertEqual(b"EMDB", data[:4])
-
-    def test_a_missing_library_is_reserved_as_zeros(self):
-        with tempfile.TemporaryDirectory() as directory:
-            echo = Path(directory)
-            save_files.prepare(echo)
-            data = (echo / "library.db").read_bytes()
-            self.assertEqual(save_files.LIBRARY_FILE_SIZE, len(data))
-            self.assertEqual(0, max(data))
 
 
 if __name__ == "__main__":

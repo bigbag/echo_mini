@@ -8,9 +8,13 @@ from pathlib import Path
 RATE = 48000
 FIXTURES = [
     {"name": "stereo_small_pages", "channels": 2, "frames": 19200,
-     "flags": ["-b:a", "96k", "-oggpagesize", "700"]},
+     "flags": ["-b:a", "96k", "-page_duration", "40000"]},
     {"name": "mono_60ms_speech", "channels": 1, "frames": 14400,
      "flags": ["-b:a", "16k", "-application", "voip", "-frame_duration", "60"]},
+    {"name": "mono_120ms_speech", "channels": 1, "frames": 18000,
+     "flags": ["-b:a", "16k", "-application", "voip", "-frame_duration", "120"]},
+    {"name": "stereo_120ms", "channels": 2, "frames": 18000,
+     "flags": ["-b:a", "96k", "-frame_duration", "120", "-page_duration", "120000"]},
     {"name": "stereo_low_rate", "channels": 2, "frames": 9600,
      "flags": ["-b:a", "24k", "-application", "voip"]},
     {"name": "stereo_high_rate", "channels": 2, "frames": 9600,

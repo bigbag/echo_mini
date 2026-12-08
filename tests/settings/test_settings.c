@@ -5,6 +5,8 @@
 enum {
     VERSION_FIELD = 4,
     BRIGHTNESS_FIELD = 6,
+    START_FIELD = 10,
+    SHUFFLE_FIELD = 11,
     AUTO_OFF_FIELD = 14,
     USB_MODE_FIELD = 15,
     DAC_VOLUME_FIELD = 16,
@@ -26,8 +28,8 @@ static Settings custom_settings(void)
     settings.screen_timeout = 4;
     settings.gain = GAIN_HIGH;
     settings.output = OUTPUT_BALANCED;
-    settings.start_screen = START_FAVORITES;
-    settings.shuffle = SHUFFLE_ALBUMS;
+    settings.start_screen = START_FILES;
+    settings.shuffle = SHUFFLE_SONGS;
     settings.repeat = REPEAT_ONE;
     settings.volume = 42;
     settings.auto_off = 3;
@@ -417,15 +419,13 @@ static void check_same_values(const Settings *expected, const Settings *actual)
 static void the_new_options_default_to_their_first_choice(void)
 {
     Settings settings = settings_defaults();
-    for (int option = OPTION_COVER_FLOW_COVERS; option < SETTINGS_OPTION_COUNT; option++) {
+    for (int option = 0; option < SETTINGS_OPTION_COUNT; option++) {
         CHECK_EQUAL(0, settings.options[option]);
     }
-    CHECK_EQUAL(COVER_FLOW_FIVE_COVERS, settings.options[OPTION_COVER_FLOW_COVERS]);
     CHECK_EQUAL(ANIMATION_NORMAL, settings.options[OPTION_ANIMATION_SPEED]);
     CHECK_EQUAL(BLUETOOTH_LEVEL_STANDARD, settings.options[OPTION_BLUETOOTH_LEVEL]);
     CHECK_EQUAL(USB_PROMPT_ON, settings.options[OPTION_USB_PROMPT]);
     CHECK_EQUAL(LISTEN_HISTORY_ON, settings.options[OPTION_LISTEN_HISTORY]);
-    CHECK_EQUAL(2, settings_option_count(OPTION_COVER_FLOW_COVERS));
     CHECK_EQUAL(3, settings_option_count(OPTION_ANIMATION_SPEED));
     CHECK_EQUAL(2, settings_option_count(OPTION_CLOCK));
     CHECK_EQUAL(2, settings_option_count(OPTION_BLUETOOTH_LEVEL));
@@ -558,7 +558,7 @@ static void a_version_8_file_is_saved_again_in_the_current_format(void)
     CHECK(settings_decode(again, sizeof again, &reloaded));
     check_same_values(&settings, &reloaded);
     CHECK_EQUAL(ROCKER_MODE_COUNT - 1, reloaded.options[OPTION_ROCKER]);
-    CHECK_EQUAL(1, reloaded.options[OPTION_ARTIST_VIEW]);
+    CHECK_EQUAL(1, reloaded.options[OPTION_RETIRED_ARTIST_VIEW]);
 }
 
 static void a_short_or_corrupted_version_8_file_is_rejected(void)
@@ -698,9 +698,59 @@ static void retired_styles_preserve_settings_and_are_reserved_on_save(void)
     }
 }
 
+static void legacy_music_starts_and_album_shuffle_migrate_without_resetting_settings(void)
+{
+    Settings settings = custom_settings();
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    for (uint8_t start = 0; start < 12; start++) {
+        for (uint8_t shuffle = 0; shuffle < 3; shuffle++) {
+            settings_encode(&settings, bytes);
+            bytes[VERSION_FIELD] = 11;
+            bytes[START_FIELD] = start;
+            bytes[SHUFFLE_FIELD] = shuffle;
+            put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
+            Settings decoded;
+            CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+            CHECK_EQUAL(start < 2     ? start
+                        : start == 11 ? START_VIEWS
+                                      : START_FILES,
+                        decoded.start_screen);
+            CHECK_EQUAL(shuffle == 2 ? SHUFFLE_SONGS : shuffle, decoded.shuffle);
+            CHECK_EQUAL(settings.volume, decoded.volume);
+            CHECK_EQUAL(settings.orientation, decoded.orientation);
+            settings_encode(&decoded, bytes);
+            Settings reloaded;
+            CHECK(settings_decode(bytes, sizeof bytes, &reloaded));
+            check_same_values(&decoded, &reloaded);
+        }
+    }
+}
+
+static void removed_and_unknown_playback_choices_are_rejected_in_new_settings(void)
+{
+    Settings settings = custom_settings();
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    Settings decoded;
+    settings_encode(&settings, bytes);
+    bytes[SHUFFLE_FIELD] = 2;
+    put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
+    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+    settings_encode(&settings, bytes);
+    bytes[START_FIELD] = START_SCREEN_COUNT;
+    put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
+    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+    settings_encode(&settings, bytes);
+    bytes[VERSION_FIELD] = 11;
+    bytes[START_FIELD] = 12;
+    put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
+    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(legacy_music_starts_and_album_shuffle_migrate_without_resetting_settings),
+        TEST_CASE(removed_and_unknown_playback_choices_are_rejected_in_new_settings),
         TEST_CASE(the_new_options_are_saved_and_read_back),
         TEST_CASE(the_new_options_default_to_their_first_choice),
         TEST_CASE(the_animation_speed_scales_animation_times),

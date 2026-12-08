@@ -2051,7 +2051,7 @@ function restart() {
   renderPlayback();
 }
 
-const SHUFFLES = [[0, "Off"], [1, "Songs"], [2, "Albums"]];
+const SHUFFLES = [[0, "Off"], [1, "Songs"]];
 const REPEATS = [[0, "Off"], [1, "One song"], [2, "All"]];
 const VOLUME_MAX = 50;
 

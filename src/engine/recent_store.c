@@ -3,30 +3,29 @@
 #include "core/hash.h"
 #include "core/path.h"
 #include "core/resident.h"
-#include "hal/audio.h"
 #include "hal/storage.h"
 
 const char RECENT_STORE_PATH[] = "/.echo/recent.bin";
 
 enum {
     HEADER_BYTES = 16,
-    ENTRY_BYTES = PLAYER_PATH_CAPACITY + 4,
-    CHECKSUM_OFFSET = RECENT_BANK_BYTES - 4
+    LEGACY_BANK_BYTES = 2048,
+    LEGACY_ENTRY_BYTES = PLAYER_PATH_CAPACITY + 4,
+    ENTRY_BYTES = 2 * PLAYER_PATH_CAPACITY + 6
 };
 
-_Static_assert(HEADER_BYTES + RECENT_CAPACITY * ENTRY_BYTES <= CHECKSUM_OFFSET,
+_Static_assert(HEADER_BYTES + RECENT_CAPACITY * ENTRY_BYTES <= RECENT_BANK_BYTES - 4,
                "Recent entries fit in one bank");
 
-static uint32_t read_u32(const uint8_t *bytes)
+static uint32_t read_u32(const uint8_t *p)
 {
-    return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 |
-           (uint32_t)bytes[3] << 24;
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-static void write_u32(uint8_t *bytes, uint32_t value)
+static void write_u32(uint8_t *p, uint32_t n)
 {
-    for (unsigned index = 0; index < 4; index++) {
-        bytes[index] = (uint8_t)(value >> (8 * index));
+    for (unsigned i = 0; i < 4; i++) {
+        p[i] = (uint8_t)(n >> (8 * i));
     }
 }
 
@@ -44,28 +43,30 @@ bool recent_same_folder(const char *left, const char *right)
 
 static bool valid_path(const char *path)
 {
-    size_t length = 0;
-    while (length < PLAYER_PATH_CAPACITY && path[length] != '\0') {
-        length++;
-    }
-    return length > 1 && length < PLAYER_PATH_CAPACITY && path[0] == '/' && path[length - 1] != '/';
+    const char *end = __builtin_memchr(path, 0, PLAYER_PATH_CAPACITY);
+    return end && end > path + 1 && path[0] == '/' && end[-1] != '/';
 }
 
-static bool valid_bank(const uint8_t *bytes)
+static bool valid_bank(const uint8_t *bytes, uint32_t size, uint32_t version)
 {
-    if (__builtin_memcmp(bytes, "ERCT", 4) != 0 || read_u32(bytes + 4) != 1 ||
-        read_u32(bytes + 12) > RECENT_CAPACITY ||
-        read_u32(bytes + CHECKSUM_OFFSET) != hash_update(HASH_START, bytes, CHECKSUM_OFFSET)) {
+    uint32_t count = read_u32(bytes + 12);
+    uint32_t stride = version == 1 ? LEGACY_ENTRY_BYTES : ENTRY_BYTES;
+    if (__builtin_memcmp(bytes, "ERCT", 4) || read_u32(bytes + 4) != version ||
+        count > RECENT_CAPACITY ||
+        read_u32(bytes + size - 4) != hash_update(HASH_START, bytes, size - 4)) {
         return false;
     }
-    for (uint32_t index = 0; index < read_u32(bytes + 12); index++) {
-        const char *path = (const char *)bytes + HEADER_BYTES + index * ENTRY_BYTES;
+    for (uint32_t i = 0; i < count; i++) {
+        const char *path = (const char *)bytes + HEADER_BYTES + i * stride;
         if (!valid_path(path)) {
             return false;
         }
-        for (uint32_t previous = 0; previous < index; previous++) {
-            const char *other = (const char *)bytes + HEADER_BYTES + previous * ENTRY_BYTES;
-            if (recent_same_folder(path, other)) {
+        if (version == 2 &&
+            !__builtin_memchr(path + PLAYER_PATH_CAPACITY, 0, PLAYER_PATH_CAPACITY)) {
+            return false;
+        }
+        for (uint32_t j = 0; j < i; j++) {
+            if (recent_same_folder(path, (const char *)bytes + HEADER_BYTES + j * stride)) {
                 return false;
             }
         }
@@ -73,62 +74,74 @@ static bool valid_bank(const uint8_t *bytes)
     return true;
 }
 
-ECHO_STARTUP_CODE void recent_store_load(RecentStore *store, const Library *library)
+ECHO_STARTUP_CODE void recent_store_load(RecentStore *store)
 {
-    *store = (RecentStore){.library = library, .bank = 1};
+    *store = (RecentStore){0};
     HalFile file;
     if (!hal_file_open(&file, RECENT_STORE_PATH)) {
         return;
     }
     uint8_t bytes[RECENT_BANK_BYTES];
     bool found = false;
-    for (uint8_t bank = 0; bank < 2; bank++) {
-        if (!hal_file_read(file, (uint32_t)bank * RECENT_BANK_BYTES, bytes, sizeof bytes) ||
-            !valid_bank(bytes)) {
-            continue;
+    for (uint32_t version = 2; version >= 1 && !found; version--) {
+        uint32_t size = version == 2 ? RECENT_BANK_BYTES : LEGACY_BANK_BYTES;
+        uint32_t stride = version == 2 ? ENTRY_BYTES : LEGACY_ENTRY_BYTES;
+        for (uint8_t bank = 0; bank < 2; bank++) {
+            if (!hal_file_read(file, (uint32_t)bank * size, bytes, size) ||
+                !valid_bank(bytes, size, version)) {
+                continue;
+            }
+            uint32_t sequence = read_u32(bytes + 8);
+            if (found && (int32_t)(sequence - store->sequence) <= 0) {
+                continue;
+            }
+            store->sequence = sequence;
+            store->bank = version == 2 ? bank : 0;
+            store->count = (uint8_t)read_u32(bytes + 12);
+            for (uint8_t i = 0; i < store->count; i++) {
+                const uint8_t *entry = bytes + HEADER_BYTES + i * stride;
+                RecentEntry *out = &store->entries[i];
+                *out = (RecentEntry){0};
+                __builtin_memcpy(out->path, entry, PLAYER_PATH_CAPACITY);
+                if (version == 2) {
+                    __builtin_memcpy(out->source, entry + PLAYER_PATH_CAPACITY,
+                                     PLAYER_PATH_CAPACITY);
+                    out->position_ms = read_u32(entry + 2 * PLAYER_PATH_CAPACITY);
+                    out->entry = (uint16_t)(entry[2 * PLAYER_PATH_CAPACITY + 4] |
+                                            entry[2 * PLAYER_PATH_CAPACITY + 5] << 8);
+                } else {
+                    out->position_ms = read_u32(entry + PLAYER_PATH_CAPACITY);
+                }
+            }
+            found = true;
         }
-        uint32_t sequence = read_u32(bytes + 8);
-        uint32_t difference = sequence - store->sequence;
-        if (found && (difference == 0 || difference >= UINT32_C(0x80000000))) {
-            continue;
-        }
-        store->count = (uint8_t)read_u32(bytes + 12);
-        store->sequence = sequence;
-        store->bank = bank;
-        for (uint8_t index = 0; index < store->count; index++) {
-            const uint8_t *entry = bytes + HEADER_BYTES + index * ENTRY_BYTES;
-            __builtin_memcpy(store->entries[index].path, entry, PLAYER_PATH_CAPACITY);
-            store->entries[index].position_ms = read_u32(entry + PLAYER_PATH_CAPACITY);
-        }
-        found = true;
     }
     hal_file_close(&file);
 }
 
-void recent_store_put(RecentStore *store, const char *path, uint32_t position_ms)
+void recent_store_put(RecentStore *store, const PlaybackLocation *location)
 {
-    size_t length = path_length(path);
-    if (length < 2 || length >= PLAYER_PATH_CAPACITY || path[0] != '/' || path[length - 1] == '/') {
+    if (!valid_path(location->path)) {
         return;
     }
     uint8_t at = 0;
-    while (at < store->count && !recent_same_folder(store->entries[at].path, path)) {
+    while (at < store->count && !recent_same_folder(store->entries[at].path, location->path)) {
         at++;
     }
-    if (at == 0 && store->count > 0 && path_equal(store->entries[0].path, path) &&
-        store->entries[0].position_ms == position_ms) {
+    if (at == 0 && store->count && path_equal(store->entries[0].path, location->path) &&
+        path_equal(store->entries[0].source, location->source) &&
+        store->entries[0].position_ms == location->position_ms &&
+        store->entries[0].entry == location->entry) {
         return;
     }
-    RecentEntry entry = {.position_ms = position_ms};
-    __builtin_memcpy(entry.path, path, length + 1);
     if (at == store->count && store->count < RECENT_CAPACITY) {
         store->count++;
     }
     if (at >= RECENT_CAPACITY) {
         at = RECENT_CAPACITY - 1;
     }
-    __builtin_memmove(store->entries + 1, store->entries, (size_t)at * sizeof entry);
-    store->entries[0] = entry;
+    __builtin_memmove(store->entries + 1, store->entries, (size_t)at * sizeof *location);
+    store->entries[0] = *location;
     store->dirty = true;
 }
 
@@ -136,16 +149,20 @@ static bool save(RecentStore *store, uint32_t now_ms)
 {
     uint8_t bytes[RECENT_BANK_BYTES] = {0};
     __builtin_memcpy(bytes, "ERCT", 4);
-    write_u32(bytes + 4, 1);
+    write_u32(bytes + 4, 2);
     write_u32(bytes + 8, store->sequence + 1);
     write_u32(bytes + 12, store->count);
-    for (uint8_t index = 0; index < store->count; index++) {
-        uint8_t *entry = bytes + HEADER_BYTES + index * ENTRY_BYTES;
-        __builtin_memcpy(entry, store->entries[index].path, PLAYER_PATH_CAPACITY);
-        write_u32(entry + PLAYER_PATH_CAPACITY, store->entries[index].position_ms);
+    for (uint8_t i = 0; i < store->count; i++) {
+        uint8_t *entry = bytes + HEADER_BYTES + i * ENTRY_BYTES;
+        const RecentEntry *in = &store->entries[i];
+        __builtin_memcpy(entry, in->path, PLAYER_PATH_CAPACITY);
+        __builtin_memcpy(entry + PLAYER_PATH_CAPACITY, in->source, PLAYER_PATH_CAPACITY);
+        write_u32(entry + 2 * PLAYER_PATH_CAPACITY, in->position_ms);
+        entry[2 * PLAYER_PATH_CAPACITY + 4] = (uint8_t)in->entry;
+        entry[2 * PLAYER_PATH_CAPACITY + 5] = (uint8_t)(in->entry >> 8);
     }
-    write_u32(bytes + CHECKSUM_OFFSET, hash_update(HASH_START, bytes, CHECKSUM_OFFSET));
-    uint8_t bank = (uint8_t)(store->bank ^ 1);
+    write_u32(bytes + RECENT_BANK_BYTES - 4, hash_update(HASH_START, bytes, RECENT_BANK_BYTES - 4));
+    uint8_t bank = store->bank ^ 1;
     store->last_attempt_ms = now_ms;
     store->failed = !hal_file_write_at(RECENT_STORE_PATH, (uint32_t)bank * RECENT_BANK_BYTES, bytes,
                                        sizeof bytes);
@@ -161,23 +178,23 @@ static bool save(RecentStore *store, uint32_t now_ms)
 
 static void record(RecentStore *store, PlayerStatus status)
 {
-    if (!status.has_track || status.state == PLAYER_IDLE) {
+    if (!status.has_track || status.state == PLAYER_IDLE || !status.file) {
         store->following = false;
         return;
     }
     if (!store->following || store->track != status.track) {
-        LibraryTrack track;
-        char path[PLAYER_PATH_CAPACITY] = "/";
-        if (!library_read_track(store->library, status.track, &track) ||
-            !library_read_string(store->library, track.path, path + 1, sizeof path - 1)) {
-            store->following = false;
-            return;
+        PlaybackLocation location = {0};
+        __builtin_memcpy(location.path, status.file->path, sizeof location.path);
+        if (status.source) {
+            __builtin_memcpy(location.source, status.source, sizeof location.source);
         }
-        store->base_ms = audio_cd_frames_ms(track.range.start_cd_frame);
-        recent_store_put(store, path, store->base_ms + status.position_ms);
+        store->base_ms = audio_cd_frames_ms(status.file->range.start_cd_frame);
+        location.position_ms = store->base_ms + status.position_ms;
+        location.entry = status.entry;
+        recent_store_put(store, &location);
         store->following = true;
         store->track = status.track;
-    } else if (store->count > 0 &&
+    } else if (store->count &&
                store->entries[0].position_ms != store->base_ms + status.position_ms) {
         store->entries[0].position_ms = store->base_ms + status.position_ms;
         store->dirty = true;

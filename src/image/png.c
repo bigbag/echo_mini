@@ -46,12 +46,15 @@ typedef struct PngHeader {
 typedef struct PngRows {
     PngHeader header;
     CoverGrid *grid;
+    void (*service)(void);
     uint8_t palette[PALETTE_ENTRIES][3];
     uint32_t palette_size;
     uint32_t channels;
     uint32_t pixel_bytes;
     uint8_t *current;
-    uint8_t *previous;
+    uint8_t up_left[8];
+    uint32_t history_index;
+    uint8_t filter;
     uint32_t pass;
     uint32_t pass_columns;
     uint32_t pass_rows;
@@ -162,7 +165,7 @@ static void start_pass(PngRows *rows)
             rows->row_bytes = row_bytes_for(header, rows->pass_columns);
             rows->row = 0;
             rows->filled = 0;
-            clear_row(rows->previous, rows->row_bytes + 1);
+            clear_row(rows->current, rows->row_bytes);
             return;
         }
         rows->pass++;
@@ -182,27 +185,32 @@ static uint8_t paeth(uint8_t left, uint8_t up, uint8_t up_left)
     return to_up <= to_up_left ? up : up_left;
 }
 
-static bool unfilter(PngRows *rows)
+static bool unfilter_byte(PngRows *rows, uint8_t byte)
 {
-    uint8_t *row = rows->current + 1;
-    const uint8_t *up = rows->previous + 1;
-    uint32_t step = rows->pixel_bytes;
-    uint32_t filter = rows->current[0];
-    for (uint32_t index = 0; index < rows->row_bytes; index++) {
-        uint8_t left = index >= step ? row[index - step] : 0;
-        uint8_t up_left = index >= step ? up[index - step] : 0;
-        if (filter == FILTER_SUB) {
-            row[index] = (uint8_t)(row[index] + left);
-        } else if (filter == FILTER_UP) {
-            row[index] = (uint8_t)(row[index] + up[index]);
-        } else if (filter == FILTER_AVERAGE) {
-            row[index] = (uint8_t)(row[index] + ((uint32_t)left + up[index]) / 2);
-        } else if (filter == FILTER_PAETH) {
-            row[index] = (uint8_t)(row[index] + paeth(left, up[index], up_left));
-        } else if (filter != FILTER_NONE) {
-            return false;
-        }
+    if (rows->filled == 0) {
+        rows->filter = byte;
+        rows->history_index = 0;
+        return byte <= FILTER_PAETH;
     }
+    uint32_t index = rows->filled - 1;
+    uint32_t step = rows->pixel_bytes;
+    uint8_t up = rows->current[index];
+    uint8_t left = index >= step ? rows->current[index - step] : 0;
+    uint8_t up_left = index >= step ? rows->up_left[rows->history_index] : 0;
+    rows->up_left[rows->history_index] = up;
+    if (++rows->history_index == step) {
+        rows->history_index = 0;
+    }
+    if (rows->filter == FILTER_SUB) {
+        byte = (uint8_t)(byte + left);
+    } else if (rows->filter == FILTER_UP) {
+        byte = (uint8_t)(byte + up);
+    } else if (rows->filter == FILTER_AVERAGE) {
+        byte = (uint8_t)(byte + ((uint32_t)left + up) / 2);
+    } else if (rows->filter == FILTER_PAETH) {
+        byte = (uint8_t)(byte + paeth(left, up, up_left));
+    }
+    rows->current[index] = byte;
     return true;
 }
 
@@ -270,7 +278,7 @@ static void emit_row(PngRows *rows)
     for (uint32_t column = 0; column < rows->pass_columns; column++) {
         uint32_t x = x0 + column * dx;
         if (x >= grid->start_x && x < grid->start_x + grid->span) {
-            add_pixel(rows, rows->current + 1, column, x);
+            add_pixel(rows, rows->current, column, x);
         }
     }
     cover_grid_row_finish(grid, y, is_gray(header->color) ? 1 : 3);
@@ -284,14 +292,10 @@ static bool rows_past_crop(const PngRows *rows)
 
 static bool finish_row(PngRows *rows)
 {
-    if (!unfilter(rows)) {
-        rows->corrupt = true;
-        return false;
+    if (rows->service != NULL) {
+        rows->service();
     }
     emit_row(rows);
-    uint8_t *swap = rows->previous;
-    rows->previous = rows->current;
-    rows->current = swap;
     rows->filled = 0;
     rows->row++;
     if (rows_past_crop(rows)) {
@@ -313,13 +317,11 @@ static bool write_rows(void *context, const uint8_t *bytes, uint32_t length)
         if (rows->done) {
             return false;
         }
-        uint32_t wanted = rows->row_bytes + 1 - rows->filled;
-        uint32_t step = length - index < wanted ? length - index : wanted;
-        for (uint32_t byte = 0; byte < step; byte++) {
-            rows->current[rows->filled + byte] = bytes[index + byte];
+        if (!unfilter_byte(rows, bytes[index++])) {
+            rows->corrupt = true;
+            return false;
         }
-        rows->filled += step;
-        index += step;
+        rows->filled++;
         if (rows->filled == rows->row_bytes + 1 && !finish_row(rows)) {
             return false;
         }
@@ -404,9 +406,8 @@ static CoverImageResult prepare_rows(PngRows *rows, ImageArena *arena)
     rows->channels = channels_of(header->color);
     uint32_t bits = rows->channels * header->depth;
     rows->pixel_bytes = bits < 8 ? 1 : bits / 8;
-    rows->current = image_arena_take(arena, row_bytes + 1);
-    rows->previous = image_arena_take(arena, row_bytes + 1);
-    if (rows->current == NULL || rows->previous == NULL) {
+    rows->current = image_arena_take(arena, row_bytes);
+    if (rows->current == NULL) {
         return COVER_IMAGE_NO_MEMORY;
     }
     rows->pass = 0;
@@ -439,11 +440,18 @@ CoverImageResult png_decode(ImageReader *reader, ImageArena *arena, CoverImage *
     if (decoder == NULL) {
         return COVER_IMAGE_NO_MEMORY;
     }
-    decoder->rows = (PngRows){.grid = image->grid, .palette_size = 0};
+    decoder->rows = (PngRows){.grid = image->grid, .service = image->service, .palette_size = 0};
     decoder->stream = (PngStream){.reader = reader, .left = 0};
     CoverImageResult result = read_header(reader, &decoder->rows.header);
     const PngHeader *header = &decoder->rows.header;
-    if (result == COVER_IMAGE_OK && !cover_grid_init(image->grid, header->width, header->height)) {
+    bool grid_ready = true;
+    if (result == COVER_IMAGE_OK) {
+        grid_ready = image->samples != NULL
+                         ? cover_grid_init_samples(image->grid, header->width, header->height,
+                                                   image->samples, true)
+                         : cover_grid_init(image->grid, header->width, header->height);
+    }
+    if (result == COVER_IMAGE_OK && !grid_ready) {
         result = COVER_IMAGE_TOO_BIG;
     }
     if (result == COVER_IMAGE_OK) {

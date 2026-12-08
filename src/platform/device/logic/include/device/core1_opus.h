@@ -7,7 +7,7 @@
 #include "device/core1_stream.h"
 
 enum {
-    CORE1_OPUS_MAX_FRAME = 2880,
+    CORE1_OPUS_MAX_FRAME = 5760,
     CORE1_OPUS_PACKET_BYTES = 4096
 };
 

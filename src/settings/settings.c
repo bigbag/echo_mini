@@ -5,7 +5,10 @@
 #include "core/hash.h"
 
 enum {
-    VERSION = 11,
+    VERSION = 12,
+    FILE_PLAYER_VERSION = 12,
+    LEGACY_START_SCREEN_COUNT = 12,
+    LEGACY_SHUFFLE_MODE_COUNT = 3,
     FIRST_VERSION = 1,
     AUTO_OFF_VERSION = 2,
     USB_MODE_VERSION = 3,
@@ -60,9 +63,9 @@ static const uint8_t OPTION_COUNTS[SETTINGS_OPTION_COUNT] = {
     [OPTION_MENU_KEY] = 2,
     [OPTION_ACCENT] = ACCENT_COUNT,
     [OPTION_HIGHLIGHT] = 2,
-    [OPTION_COVER_ORDER] = 2,
-    [OPTION_ARTIST_VIEW] = 2,
-    [OPTION_COVER_FLOW_COVERS] = 2,
+    [OPTION_RETIRED_COVER_ORDER] = 2,
+    [OPTION_RETIRED_ARTIST_VIEW] = 2,
+    [OPTION_RETIRED_COVER_FLOW_COVERS] = 2,
     [OPTION_ANIMATION_SPEED] = ANIMATION_SPEED_COUNT,
     [OPTION_CLOCK] = 2,
     [OPTION_BLUETOOTH_LEVEL] = 2,
@@ -71,7 +74,7 @@ static const uint8_t OPTION_COUNTS[SETTINGS_OPTION_COUNT] = {
     [OPTION_TIME_ZONE] = TIME_ZONE_OPTION_COUNT,
     [OPTION_THEME] = THEME_COUNT,
     [OPTION_LYRICS] = 2,
-    [OPTION_FOLDER_VIEW] = 2,
+    [OPTION_RETIRED_FOLDER_VIEW] = 2,
     [OPTION_RETIRED_INTERNAL_STORAGE] = 2,
     [OPTION_STATUS_BAR] = 2,
     [OPTION_POWER_ON] = 2,
@@ -228,11 +231,13 @@ static bool options_valid(const uint8_t *bytes)
 
 static bool values_valid(const uint8_t *bytes)
 {
+    bool legacy = bytes[VERSION_FIELD] < FILE_PLAYER_VERSION;
     return bytes[BRIGHTNESS_FIELD] >= SETTINGS_BRIGHTNESS_MIN &&
            bytes[BRIGHTNESS_FIELD] <= SETTINGS_BRIGHTNESS_MAX &&
            bytes[TIMEOUT_FIELD] < SCREEN_TIMEOUT_OPTION_COUNT &&
            bytes[GAIN_FIELD] < GAIN_LEVEL_COUNT && bytes[OUTPUT_FIELD] < OUTPUT_JACK_COUNT &&
-           bytes[START_FIELD] < START_SCREEN_COUNT && bytes[SHUFFLE_FIELD] < SHUFFLE_MODE_COUNT &&
+           bytes[START_FIELD] < (legacy ? LEGACY_START_SCREEN_COUNT : START_SCREEN_COUNT) &&
+           bytes[SHUFFLE_FIELD] < (legacy ? LEGACY_SHUFFLE_MODE_COUNT : SHUFFLE_MODE_COUNT) &&
            bytes[REPEAT_FIELD] < REPEAT_MODE_COUNT && bytes[VOLUME_FIELD] <= SETTINGS_VOLUME_MAX &&
            bytes[AUTO_OFF_FIELD] < AUTO_OFF_OPTION_COUNT &&
            bytes[USB_MODE_FIELD] < USB_MODE_COUNT &&
@@ -249,13 +254,19 @@ bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings)
     if (length < SETTINGS_V8_FILE_SIZE || !header_valid(bytes, length) || !values_valid(bytes)) {
         return false;
     }
+    uint8_t start = bytes[START_FIELD];
+    if (bytes[VERSION_FIELD] < FILE_PLAYER_VERSION && start >= 2) {
+        start = start == 11 ? START_VIEWS : START_FILES;
+    }
     *settings = (Settings){
         .brightness = bytes[BRIGHTNESS_FIELD],
         .screen_timeout = bytes[TIMEOUT_FIELD],
         .gain = (GainLevel)bytes[GAIN_FIELD],
         .output = (OutputJack)bytes[OUTPUT_FIELD],
-        .start_screen = (StartScreen)bytes[START_FIELD],
-        .shuffle = (ShuffleMode)bytes[SHUFFLE_FIELD],
+        .start_screen = (StartScreen)start,
+        .shuffle = bytes[SHUFFLE_FIELD] == SHUFFLE_RETIRED_ALBUMS
+                       ? SHUFFLE_SONGS
+                       : (ShuffleMode)bytes[SHUFFLE_FIELD],
         .repeat = (RepeatMode)bytes[REPEAT_FIELD],
         .volume = bytes[VOLUME_FIELD],
         .auto_off = bytes[VERSION_FIELD] < AUTO_OFF_VERSION ? (uint8_t)DEFAULT_AUTO_OFF_OPTION

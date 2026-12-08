@@ -115,6 +115,45 @@ class CrcTest(unittest.TestCase):
         self.assertEqual(0x04C10DB7, make_image.crc32(b"\x01"))
 
 
+class MediaOverlayTest(unittest.TestCase):
+    def test_media_overlays_are_headed_and_keep_their_payloads(self):
+        metadata = bytes(16) + b"metadata"
+        decoder = bytes(16) + b"decoder!"
+        image = build(metadata_overlay=metadata, image_overlay=decoder)
+        for offset, magic, payload in ((0x200000, b"EMET", b"metadata"),
+                                       (0x208800, b"EIMG", b"decoder!")):
+            self.assertEqual(magic, image[offset:offset + 4])
+            self.assertEqual(24, word(image, offset + 4))
+            self.assertEqual(make_image.crc32(payload), word(image, offset + 8))
+            self.assertEqual(payload, image[offset + 16:offset + 24])
+
+    def test_media_overlays_reject_oversized_payloads(self):
+        for name, capacity in (("metadata_overlay", 0x8800), ("image_overlay", 0x3600)):
+            with self.assertRaises(make_image.ImageError):
+                build(**{name: bytes(capacity + 4)})
+
+    def test_media_overlay_elf_rejects_mutable_memory(self):
+        for base in (0x03091000, 0x0308BA00):
+            elf = elf_file([(".overlay", SHT_PROGBITS, SHF_ALLOC, base, bytes(20), 20),
+                            (".bss", SHT_NOBITS, SHF_ALLOC | 1, base + 20, b"", 4)])
+            with self.assertRaises(make_image.ImageError):
+                make_image.media_overlay_from_elf(elf, base)
+
+    def test_media_overlay_rejects_entries_that_point_into_main_code(self):
+        for base, entries in ((0x03091000, 8), (0x0308BA00, 1)):
+            body = bytes(16) + struct.pack("<I", 0x03050101) * entries
+            elf = elf_file([(".overlay", SHT_PROGBITS, SHF_ALLOC, base, body, len(body))])
+            with self.assertRaises(make_image.ImageError):
+                make_image.media_overlay_from_elf(elf, base, entries)
+
+    def test_media_overlay_accepts_local_thumb_entries(self):
+        for base, entries in ((0x03091000, 8), (0x0308BA00, 1)):
+            code = base + 16 + 4 * entries
+            body = bytes(16) + struct.pack("<I", code | 1) * entries + bytes(4)
+            elf = elf_file([(".overlay", SHT_PROGBITS, SHF_ALLOC, base, body, len(body))])
+            self.assertEqual(body, make_image.media_overlay_from_elf(elf, base, entries))
+
+
 class BrandTest(unittest.TestCase):
     def test_the_default_brand_is_echopod(self):
         arguments = make_image.parse_arguments(["--elf", "a.elf", "--output", "b.img"])
@@ -439,13 +478,14 @@ NEO_FW_SIZE = 0xC94000
 NEO_SLOT_SIZE = 0xD00000
 NEO_IMAGE_SIZE = 0xD00004
 EVERY_REGION = {
-    "overlay": bytes(16) + bytes(range(256)) * 4,
     "core1_mp3": b"\x11" * 300,
     "core1_flac": bytes(range(200)) * 5,
     "glyph_faces": [b"\x01" * 700, b"", b"\x02" * 513, b"\x03" * 10],
     "core1_aac": bytes(range(250)) * 7,
     "core1_opus": bytes(range(240)) * 9,
     "usb_overlay": bytes(16) + b"\x33" * 500,
+    "metadata_overlay": bytes(16) + b"metadata",
+    "image_overlay": bytes(16) + b"decoder!",
     "core1_vorbis": b"\x44" * 1000,
 }
 
@@ -555,6 +595,13 @@ class NeoLayoutTest(unittest.TestCase):
     def test_every_region_keeps_its_echo_mini_offset(self):
         payload = make_image.PAYLOAD_OFFSET
         self.assertEqual(self.echo_mini[payload:FW_SIZE], self.image[payload:FW_SIZE])
+        for image in (self.echo_mini, self.image):
+            for offset, magic, payload in ((0x200000, b"EMET", b"metadata"),
+                                           (0x208800, b"EIMG", b"decoder!")):
+                self.assertEqual(magic, image[offset:offset + 4])
+                self.assertEqual(24, word(image, offset + 4))
+                self.assertEqual(make_image.crc32(payload), word(image, offset + 8))
+                self.assertEqual(payload, image[offset + 16:offset + 24])
 
     def test_everything_past_the_echo_mini_regions_is_zero_but_the_header_copy(self):
         self.assertFalse(any(self.image[FW_SIZE:NEO_FW_SIZE]))
@@ -567,9 +614,10 @@ class NeoLayoutTest(unittest.TestCase):
         regions, fw_size = check.call_args.args
         self.assertEqual(NEO_FW_SIZE, fw_size)
         labels = {label for label, _, _ in regions}
-        for expected in ("code and data", "rescan overlay", "USB overlay", "resident tables",
-                         "Now Playing faces", "start-up code", "core 1 MP3", "core 1 FLAC",
-                         "core 1 AAC", "core 1 Opus", "core 1 Vorbis", "glyph table",
+        for expected in ("code and data", "USB overlay", "resident tables",
+                         "Now Playing faces", "start-up code", "metadata overlay", "image overlay",
+                         "core 1 MP3", "core 1 FLAC", "core 1 AAC", "core 1 Opus",
+                         "core 1 Vorbis", "glyph table",
                          "glyph face 1"):
             self.assertIn(expected, labels)
         for label, start, end in regions:
@@ -693,31 +741,9 @@ class OverlayTest(unittest.TestCase):
     def overlay(self, body=b"\x5A" * 100):
         return bytes(16) + body
 
-    def test_the_overlay_lands_at_its_offset_with_size_and_crc(self):
-        overlay = self.overlay()
-        image = build(overlay=overlay)
-        offset = make_image.OVERLAY_OFFSET
-        self.assertEqual(b"EOVL", image[offset:offset + 4])
-        self.assertEqual(len(overlay), word(image, offset + 4))
-        self.assertEqual(make_image.crc32(overlay[16:]), word(image, offset + 8))
-        self.assertEqual(overlay[16:], image[offset + 16:offset + len(overlay)])
-        self.assertEqual([], make_image.validate_image(image))
-
-    def test_the_overlay_header_names_the_code_it_was_linked_against(self):
-        parts = firmware(code_tail=b"\x11\x22\x33\x44" * 16)
-        image = build(parts, overlay=self.overlay())
-        offset = make_image.OVERLAY_OFFSET
-        self.assertEqual(make_image.crc32(parts.code), word(image, offset + 12))
-        self.assertEqual(parts.code, image[CODE_OFFSET:CODE_OFFSET + len(parts.code)])
-        self.assertNotEqual(word(image, offset + 12), word(build(overlay=self.overlay()), offset + 12))
-
-    def test_the_fw1_end_ignores_the_overlay(self):
-        self.assertEqual(word(build(), make_image.FW1_END_OFFSET),
-                         word(build(overlay=self.overlay()), make_image.FW1_END_OFFSET))
-
-    def test_an_overlay_bigger_than_high_ram_is_refused(self):
-        with self.assertRaises(make_image.ImageError):
-            build(overlay=self.overlay(bytes(make_image.OVERLAY_CAPACITY)))
+    def test_unused_space_after_media_overlays_is_empty(self):
+        image = every_region_image()
+        self.assertEqual(bytes(0x9200), image[0x20BE00:0x215000])
 
     def test_the_overlay_comes_from_its_elf_section(self):
         content = self.overlay(b"\x01\x02\x03\x04")
@@ -734,14 +760,13 @@ class OverlayTest(unittest.TestCase):
     def test_the_usb_overlay_lands_at_its_own_offset_with_its_own_magic(self):
         parts = firmware(code_tail=b"Uf" * 32)
         overlay = self.overlay(b"w" * 300)
-        image = build(parts, overlay=self.overlay(), usb_overlay=overlay)
+        image = build(parts, usb_overlay=overlay)
         offset = make_image.USB_OVERLAY_OFFSET
         self.assertEqual(b"EUSB", image[offset:offset + 4])
         self.assertEqual(len(overlay), word(image, offset + 4))
         self.assertEqual(make_image.crc32(overlay[16:]), word(image, offset + 8))
         self.assertEqual(make_image.crc32(parts.code), word(image, offset + 12))
         self.assertEqual(overlay[16:], image[offset + 16:offset + len(overlay)])
-        self.assertEqual(b"EOVL", image[make_image.OVERLAY_OFFSET:make_image.OVERLAY_OFFSET + 4])
         self.assertEqual([], make_image.validate_image(image))
 
     def test_the_usb_overlay_sits_after_the_glyph_space_inside_the_header_copy(self):
@@ -769,7 +794,7 @@ class OverlayTest(unittest.TestCase):
 
     def test_zeroed_memory_past_the_window_is_refused(self):
         content = self.overlay()
-        size = make_image.OVERLAY_CAPACITY - len(content) + 4
+        size = make_image.USB_OVERLAY_WINDOW - len(content) + 4
         elf = elf_file([(".overlay", SHT_PROGBITS, SHF_ALLOC, 0x0307A000, content, len(content)),
                         (".bss", SHT_NOBITS, SHF_ALLOC | 1, 0x0307A000 + len(content), b"",
                          size)])
@@ -809,7 +834,7 @@ class OverlayCopiesTest(unittest.TestCase):
     def test_a_copy_stops_the_image(self):
         overlay = symbol_elf([("hash_update", 1, 2, 1)])
         with self.assertRaises(make_image.ImageError):
-            make_image.check_overlay_copies(symbol_elf(self.MAIN), overlay, "rescan overlay")
+            make_image.check_overlay_copies(symbol_elf(self.MAIN), overlay, "USB overlay")
 
 
 class ResidentTablesTest(unittest.TestCase):
@@ -940,10 +965,6 @@ class NpFacesTest(unittest.TestCase):
                    len(parts.np_faces))
         with self.assertRaises(make_image.ImageError):
             make_image.firmware_from_elf(firmware_elf(parts, [section]))
-
-    def test_the_newest_fields_are_last_in_the_image_parts(self):
-        self.assertEqual(["startup", "core1_vorbis"],
-                         list(make_image.ImageParts.__dataclass_fields__)[-2:])
 
 
 class WindowReferenceTest(unittest.TestCase):
@@ -1098,9 +1119,8 @@ class Core1ModuleTest(unittest.TestCase):
         self.assertEqual(program, image[start:start + len(program)])
         self.assertEqual([], make_image.validate_image(image))
 
-    def test_the_mp3_program_sits_after_the_overlay_space(self):
-        self.assertGreaterEqual(make_image.CORE1_MP3_OFFSET,
-                                make_image.OVERLAY_OFFSET + make_image.OVERLAY_CAPACITY)
+    def test_the_mp3_program_sits_after_the_reserved_space(self):
+        self.assertGreaterEqual(make_image.CORE1_MP3_OFFSET, 0x215000)
         self.assertEqual(0, make_image.CORE1_MP3_OFFSET % 512)
 
     def test_a_program_bigger_than_core_1_code_ram_is_refused(self):
@@ -1141,11 +1161,11 @@ class Core1ModuleTest(unittest.TestCase):
         with self.assertRaises(make_image.ImageError):
             build(core1_aac=bytes(make_image.CORE1_AAC_CAPACITY + 1))
 
-    def test_the_opus_program_sits_between_the_overlay_and_the_mp3_slot(self):
+    def test_the_opus_program_sits_between_the_startup_and_mp3_slots(self):
         program = bytes(range(240)) * 9
         image = build(core1_opus=program, core1_mp3=bytes(300))
         offset = make_image.CORE1_OPUS_OFFSET
-        self.assertGreaterEqual(offset, make_image.OVERLAY_OFFSET + make_image.OVERLAY_CAPACITY)
+        self.assertGreaterEqual(offset, 0x215000)
         self.assertLessEqual(offset + make_image.CORE1_MODULE_HEADER_SIZE +
                              make_image.CORE1_MODULE_CAPACITY, make_image.CORE1_MP3_OFFSET)
         self.assertEqual(0, offset % 512)
@@ -1184,7 +1204,7 @@ class GlyphFaceTest(unittest.TestCase):
     def test_faces_stay_clear_of_everything_else(self):
         sizes = [1_720_000, 1_060_000, 35_000, 51_000, 53_000]
         offsets = make_image.glyph_face_offsets(sizes)
-        taken = [(make_image.OVERLAY_OFFSET, make_image.OVERLAY_OFFSET + make_image.OVERLAY_CAPACITY),
+        taken = [(0x200000, 0x215000),
                  (make_image.CORE1_MP3_OFFSET, make_image.CORE1_MP3_OFFSET + 512 +
                   make_image.CORE1_MODULE_CAPACITY),
                  (make_image.CORE1_FLAC_OFFSET, make_image.CORE1_FLAC_OFFSET + 512 +
@@ -1241,9 +1261,7 @@ class StartupCodeTest(unittest.TestCase):
         self.assertEqual(startup[16:], image[offset + 16:offset + len(startup)])
         self.assertEqual([], make_image.validate_image(image))
 
-    def test_its_room_is_the_gap_between_the_rescan_overlay_and_the_opus_program(self):
-        self.assertEqual(make_image.OVERLAY_OFFSET + make_image.OVERLAY_CAPACITY,
-                         make_image.STARTUP_OFFSET)
+    def test_its_room_ends_at_the_opus_program(self):
         self.assertEqual(make_image.CORE1_OPUS_OFFSET,
                          make_image.STARTUP_OFFSET + make_image.STARTUP_CAPACITY)
         self.assertLessEqual(make_image.STARTUP_CAPACITY, make_image.NP_FACES_CAPACITY)

@@ -8,7 +8,6 @@
 #include "screens/bluetooth_screen.h"
 #include "screens/date_time_screen.h"
 #include "screens/equalizer_screen.h"
-#include "screens/folders_screen.h"
 #include "ui/choice_screen.h"
 #include "ui/menu_screen.h"
 #include "ui/theme.h"
@@ -17,16 +16,16 @@
 typedef enum SettingsGroup {
     SETTINGS_SOUND,
     SETTINGS_DISPLAY,
-    SETTINGS_LIBRARY,
+    SETTINGS_PLAYBACK,
     SETTINGS_BUTTONS,
     SETTINGS_SYSTEM,
     SETTINGS_GROUP_COUNT
 } SettingsGroup;
 
 enum {
-    SETTINGS_CHOICE_COUNT = 35,
+    SETTINGS_CHOICE_COUNT = 31,
     SETTINGS_TOP_COUNT = 5 + SETTINGS_GROUP_COUNT,
-    SETTINGS_MENU_COUNT = SETTINGS_TOP_COUNT + 2,
+    SETTINGS_MENU_COUNT = SETTINGS_TOP_COUNT + 1,
     SETTINGS_GROUP_ROWS_MAX = 11
 };
 
@@ -35,12 +34,9 @@ typedef struct SettingsContext {
     Player *player;
     PowerPolicy *power;
     Toast *toast;
-    bool *rescan_requested;
     BluetoothScreen *bluetooth;
     EqualizerScreen *equalizer;
     DateTimeScreen *date_time;
-    FoldersScreen *folders;
-    Screen *music;
     Screen *diagnostics;
     int sleep_option;
 } SettingsContext;

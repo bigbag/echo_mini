@@ -2,28 +2,24 @@ export const KEY = { down: 0, up: 1, play: 2, menu: 3, back: 4 };
 export const STEP_MS = 16;
 export const PLAYER = { idle: 0, playing: 1, paused: 2 };
 export const SONGS = {
-  usual: { label: "A usual song", album: 0, track: 0 },
-  long: { label: "A long title, no cover", album: 2, track: 0, bare: true },
-  lyrics: { label: "A song with lyrics", album: 0, track: 1 },
+  usual: { label: "A usual song", folder: 0, file: 1 },
+  long: { label: "A long title, no cover", folder: 2, file: 0, bare: true },
+  lyrics: { label: "A song with lyrics", folder: 1, file: 1 },
 };
 export const PLAYBACK = { song: null, paused: false, at: null, volume: null, shuffle: 0, repeat: 0 };
 
 const TAP_MS = 60;
 const SETTLE_MS = 380;
 const LONG_MS = 800;
-const HELD_MS = 600000;
 const THEME_BUFFER = 160 * 1024;
 const TO_SETTINGS = [tap(KEY.up), tap(KEY.play)];
-const TO_MUSIC = [...TO_SETTINGS, tap(KEY.up), tap(KEY.up), tap(KEY.play)];
-const TO_ALBUMS = [...TO_MUSIC, tap(KEY.down), tap(KEY.down), tap(KEY.play)];
-const TO_ALL_SONGS = [...TO_MUSIC, ...Array(5).fill(tap(KEY.down)), tap(KEY.play)];
+const TO_FILES = [tap(KEY.down), tap(KEY.down), tap(KEY.play)];
 
 export const SCREENS = {
   home: [],
-  list: TO_ALBUMS,
-  playing: [...TO_ALBUMS, tap(KEY.play), tap(KEY.play)],
-  toast: [...TO_ALBUMS, hold(KEY.play, LONG_MS)],
-  letters: [...TO_ALL_SONGS, hold(KEY.down, HELD_MS, 0)],
+  list: TO_FILES,
+  playing: [...TO_FILES, tap(KEY.play), tap(KEY.down), tap(KEY.play)],
+  toast: [...TO_FILES, tap(KEY.play), tap(KEY.play)],
   settings: TO_SETTINGS,
 };
 
@@ -31,10 +27,10 @@ const BACK_TO_HOME = [hold(KEY.back, LONG_MS)];
 
 function songScript(song) {
   return [
-    ...TO_ALBUMS,
-    ...Array(song.album).fill(tap(KEY.down)),
+    ...TO_FILES,
+    ...Array(song.folder).fill(tap(KEY.down)),
     tap(KEY.play),
-    ...Array(song.track).fill(tap(KEY.down)),
+    ...Array(song.file).fill(tap(KEY.down)),
     tap(KEY.play),
   ];
 }

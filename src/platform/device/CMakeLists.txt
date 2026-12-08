@@ -15,11 +15,14 @@ add_executable(echo_device
     board/jack.c
     board/high_ram.c
     board/high_ram_probe.c
+    board/image_dispatch.c
     board/i2c.c
     board/language.c
     board/input.c
     board/libc.c
+    ${PROJECT_SOURCE_DIR}/src/platform/libc_string.c
     board/loop_bench.c
+    board/metadata_ownership.c
     board/main.c
     board/mmc.c
     board/overlay.c
@@ -185,7 +188,6 @@ set(ECHO_OVERLAY_IMPORTS
     board_display_service
     board_start_record_update
     board_wait_for_key
-    covers_open
     emmc_read
     emmc_start
     emmc_status
@@ -209,15 +211,23 @@ set(ECHO_OVERLAY_IMPORTS
     hal_power_battery
     hal_system_keep_alive
     hash_update
+    memcpy
+    memmove
+    memset
+    memcmp
+    memchr
+    strlen
+    strcmp
+    strncmp
+    strrchr
+    strcpy
+    metadata_unknown_artist
+    metadata_unknown_album
+    metadata_unknown_genre
+    volume_is_internal_name
     i18n_format
     i18n_text
     image_crc_update
-    library_album_key
-    library_count
-    library_open
-    library_read_album
-    library_read_string
-    library_read_track
     listen_history_decode
     LISTEN_HISTORY_PATH
     sd_health
@@ -225,7 +235,6 @@ set(ECHO_OVERLAY_IMPORTS
     sd_read
     sd_sector_count
     sd_write
-    spoken_kind_of
     storage_reset
     string_builder_append
     string_builder_append_char
@@ -240,7 +249,6 @@ set(ECHO_OVERLAY_IMPORTS
     usb_silence_audio
     usb_vbus_present
     utf8_next
-    volume_is_internal_name
 )
 set(ECHO_DEVICE_LINKER_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/board/echo_device.ld)
 set_target_properties(echo_device PROPERTIES
@@ -250,6 +258,8 @@ set_target_properties(echo_device PROPERTIES
 set_source_files_properties(board/libc.c board/startup.c PROPERTIES
     COMPILE_OPTIONS "-fno-builtin;-fno-tree-loop-distribute-patterns;-fno-lto"
 )
+set_source_files_properties(${PROJECT_SOURCE_DIR}/src/platform/libc_string.c PROPERTIES
+    COMPILE_OPTIONS "-Os;-fno-builtin;-fno-tree-loop-distribute-patterns;-fno-lto")
 if(ECHO_BUILD_DEVICE)
     set_source_files_properties(
         board/audio.c
@@ -266,11 +276,13 @@ if(ECHO_BUILD_DEVICE)
         board/gpio.c
         board/high_ram.c
         board/high_ram_probe.c
+        board/image_dispatch.c
         board/i2c.c
         board/input.c
         board/jack.c
         board/language.c
         board/main.c
+        board/metadata_ownership.c
         board/mmc.c
         board/overlay.c
         board/panic.c
@@ -302,22 +314,6 @@ target_link_options(echo_device PRIVATE
     -Wl,--require-defined=APP_STARTUP
     -T${ECHO_DEVICE_LINKER_SCRIPT}
     -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/echo_device.map
-)
-
-set(ECHO_OVERLAY_LINKER_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/overlay/rescan_overlay.ld)
-add_executable(echo_rescan_overlay overlay/rescan_overlay.c)
-set_target_properties(echo_rescan_overlay PROPERTIES
-    SUFFIX .elf
-    LINK_DEPENDS "${ECHO_OVERLAY_LINKER_SCRIPT};$<TARGET_FILE:echo_device>"
-)
-add_dependencies(echo_rescan_overlay echo_device)
-target_link_libraries(echo_rescan_overlay PRIVATE echo_library_scan echo_options gcc)
-target_link_options(echo_rescan_overlay PRIVATE
-    -fno-lto
-    -T${ECHO_OVERLAY_LINKER_SCRIPT}
-    -Wl,--just-symbols=$<TARGET_FILE:echo_device>
-    -Wl,--allow-multiple-definition
-    -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/echo_rescan_overlay.map
 )
 
 if(ECHO_TEST_SLOT_1_RESTORE)
@@ -355,9 +351,44 @@ target_link_options(echo_usb_overlay PRIVATE
     -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/echo_usb_overlay.map
 )
 
+set(ECHO_MEDIA_OVERLAY_LINKER_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/overlay/media_overlay.ld)
+add_executable(echo_metadata_overlay ${ECHO_METADATA_SOURCES}
+    ${PROJECT_SOURCE_DIR}/src/library/metadata_entry.c)
+add_executable(echo_image_overlay ${ECHO_IMAGE_SOURCES}
+    ${PROJECT_SOURCE_DIR}/src/image/image_entry.c)
+foreach(media_target IN ITEMS echo_metadata_overlay echo_image_overlay)
+    set_target_properties(${media_target} PROPERTIES SUFFIX .elf
+        LINK_DEPENDS "${ECHO_MEDIA_OVERLAY_LINKER_SCRIPT};$<TARGET_FILE:echo_device>")
+    add_dependencies(${media_target} echo_device)
+    target_include_directories(${media_target} PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/library
+        $<TARGET_PROPERTY:echo_library,INTERFACE_INCLUDE_DIRECTORIES>
+        $<TARGET_PROPERTY:echo_image,INTERFACE_INCLUDE_DIRECTORIES>
+        $<TARGET_PROPERTY:echo_core,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_link_libraries(${media_target} PRIVATE echo_options echo_compact echo_lto gcc)
+    target_link_options(${media_target} PRIVATE -Os -flto -flto-partition=one
+        -T${ECHO_MEDIA_OVERLAY_LINKER_SCRIPT}
+        -Wl,--just-symbols=$<TARGET_FILE:echo_device>
+        -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/${media_target}.map)
+endforeach()
+foreach(symbol IN LISTS ECHO_METADATA_FUNCTIONS)
+    target_compile_definitions(echo_metadata_overlay PRIVATE ${symbol}=overlay_${symbol})
+endforeach()
+target_compile_definitions(echo_metadata_overlay PRIVATE ECHO_METADATA_OVERLAY ECHO_RESIDENT_TABLES)
+target_link_options(echo_metadata_overlay PRIVATE
+    -Wl,--defsym=MEDIA_OVERLAY_BASE=0x03091000
+    -Wl,--defsym=MEDIA_OVERLAY_CAPACITY=0x8800
+    -Wl,--defsym=MEDIA_OVERLAY_ENTRY=METADATA_OVERLAY_ENTRY -Wl,-e,METADATA_OVERLAY_ENTRY)
+target_compile_definitions(echo_image_overlay PRIVATE
+    cover_image_decode_full=overlay_cover_image_decode_full)
+target_link_options(echo_image_overlay PRIVATE
+    -Wl,--defsym=MEDIA_OVERLAY_BASE=0x0308BA00
+    -Wl,--defsym=MEDIA_OVERLAY_CAPACITY=0x3600
+    -Wl,--defsym=MEDIA_OVERLAY_ENTRY=IMAGE_OVERLAY_ENTRY -Wl,-e,IMAGE_OVERLAY_ENTRY)
+
 set(ECHO_FIRMWARE_VERSION "0.15.0" CACHE STRING "major.minor.patch written to the image header")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-set(ECHO_DEVICE_ELF_TARGETS echo_device echo_rescan_overlay echo_usb_overlay
+set(ECHO_DEVICE_ELF_TARGETS echo_device echo_usb_overlay echo_metadata_overlay echo_image_overlay
     echo_core1 echo_core1_mp3 echo_core1_aac echo_core1_opus echo_core1_vorbis)
 set(ECHO_AUDIT_ELF_ARGUMENTS "")
 foreach(elf_target IN LISTS ECHO_DEVICE_ELF_TARGETS)
@@ -384,8 +415,9 @@ set(ECHO_IMAGE_ARGUMENTS
     --version ${ECHO_FIRMWARE_VERSION}
     --elf $<TARGET_FILE:echo_device>
     --nm ${CMAKE_NM}
-    --overlay $<TARGET_FILE:echo_rescan_overlay>
     --usb-overlay $<TARGET_FILE:echo_usb_overlay>
+    --metadata-overlay $<TARGET_FILE:echo_metadata_overlay>
+    --image-overlay $<TARGET_FILE:echo_image_overlay>
     --core1-mp3 ${ECHO_CORE1_MP3_BINARY}
     --core1-flac ${ECHO_CORE1_BINARY}
     --core1-aac ${ECHO_CORE1_AAC_BINARY}
@@ -393,7 +425,8 @@ set(ECHO_IMAGE_ARGUMENTS
     --core1-vorbis ${ECHO_CORE1_VORBIS_BINARY}
     ${ECHO_GLYPH_FACE_ARGUMENTS}
 )
-set(ECHO_IMAGE_DEPENDS echo_device echo_rescan_overlay echo_usb_overlay ${ECHO_CORE1_MP3_BINARY} ${ECHO_CORE1_BINARY}
+set(ECHO_IMAGE_DEPENDS echo_device echo_usb_overlay echo_metadata_overlay echo_image_overlay
+    ${ECHO_CORE1_MP3_BINARY} ${ECHO_CORE1_BINARY}
     ${ECHO_CORE1_AAC_BINARY} ${ECHO_CORE1_OPUS_BINARY} ${ECHO_CORE1_VORBIS_BINARY}
     ${PROJECT_SOURCE_DIR}/tools/make_image.py
 )
@@ -449,7 +482,7 @@ add_dependencies(echo_device_image echo_language_pack_check)
 add_custom_target(echo_size_report
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/size_report.py
         --build ${PROJECT_BINARY_DIR} --nm ${CMAKE_NM}
-    DEPENDS echo_device echo_rescan_overlay echo_usb_overlay
+    DEPENDS echo_device echo_usb_overlay echo_metadata_overlay echo_image_overlay
     VERBATIM
     USES_TERMINAL
 )

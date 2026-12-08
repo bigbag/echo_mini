@@ -134,7 +134,6 @@ static const uint32_t GOLD_TICKS[4] = {0, 1, 1396, 1397};
 static const ModeRow MODES[] = {
     {SHUFFLE_OFF, REPEAT_OFF, {false, false, false, false, false}},
     {SHUFFLE_SONGS, REPEAT_OFF, {true, false, false, false, false}},
-    {SHUFFLE_ALBUMS, REPEAT_OFF, {true, true, false, false, false}},
     {SHUFFLE_OFF, REPEAT_ONE, {false, false, true, true, false}},
     {SHUFFLE_OFF, REPEAT_ALL, {false, false, true, false, true}},
 };
@@ -801,11 +800,13 @@ static void the_big_digits_fill_their_exact_box(void)
 static void each_legend_starts_and_ends_on_its_exact_columns(void)
 {
     static const Span SPANS[LEGEND_COUNT] = {{0, 12}, {1, 11}, {0, 12}, {0, 0}, {1, 6}};
+    static const int LEGENDS[] = {0, 2, 3, 4};
     for (int layout = 0; layout < NP_TEST_LAYOUT_COUNT; layout++) {
-        for (int legend = 0; legend < LEGEND_COUNT; legend++) {
+        for (unsigned int item = 0; item < sizeof LEGENDS / sizeof LEGENDS[0]; item++) {
+            int legend = LEGENDS[item];
             NpTestScene scene = scene_of(layout, NP_TEST_PLAYING);
             Point corner = spot_of(layout)->legends[legend];
-            scene.status.shuffle = SHUFFLE_ALBUMS;
+            scene.status.shuffle = SHUFFLE_SONGS;
             scene.status.repeat = legend == 3 ? REPEAT_ONE : REPEAT_ALL;
             draw_into(&scene, pixels);
             Span span =

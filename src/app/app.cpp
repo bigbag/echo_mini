@@ -14,16 +14,11 @@
 #include "core/low_battery.h"
 #include "core/power_policy.h"
 #include "core/resident.h"
-#include "core/string_builder.h"
 #include "default_theme.h"
 #include "engine/card_files.h"
 #include "engine/clock_store.h"
 #include "engine/cover_cache.h"
 #include "engine/equalizer_store.h"
-#include "engine/favorites_store.h"
-#include "engine/library_rescan.h"
-#include "engine/library_store.h"
-#include "engine/music_check.h"
 #include "engine/playback_session.hpp"
 #include "engine/player.h"
 #include "engine/settings_store.h"
@@ -52,13 +47,10 @@
 
 enum {
     NOTICE_STRIP_HEIGHT = 6,
-    RESCAN_PROGRESS_MS = 250,
     BATTERY_CHECK_MS = 250,
     CHARGE_LIT_MS = 5000,
     IDLE_RENDER_MS = 100,
     MARQUEE_STEP_LIMIT_MS = 50,
-    NUMBER_CAPACITY = 12,
-    PROGRESS_TEXT_CAPACITY = 64,
     MESSAGE_TEXT_CAPACITY = 64,
     START_REFUSAL_MS = 5000
 };
@@ -100,11 +92,9 @@ typedef struct AppState {
     FrameStats draw_stats;
     FrameStats send_stats;
     ScreenStack stack;
-    LibraryStore library;
     echo::PlaybackSession session;
     SettingsStore settings;
     EqualizerStore equalizer;
-    FavoritesStore favorites;
     ClockStore clock;
     bool usb_written;
     CoverCache covers;
@@ -112,8 +102,6 @@ typedef struct AppState {
     LowBattery low_battery;
     uint32_t battery_check_ms;
     bool usb_power;
-    bool rescan_requested;
-    bool music_check_requested;
     bool clock_question;
     bool open_date_time;
     bool light_after_frame;
@@ -883,14 +871,9 @@ static void follow_session_controls(void *context, Player *player, uint32_t now_
 ECHO_STARTUP_CODE static void start_playback(void)
 {
     cover_cache_close(&app.covers);
-    library_store_open(&app.library);
-    app.session.reopen(app.library.library, app.settings, app.clock.clock, hal_clock_microseconds(),
+    app.session.reopen(app.settings, app.clock.clock, hal_clock_microseconds(),
                        {follow_session_controls, &app.bluetooth});
-    if (!app.library.available) {
-        app.session.invalidate_library();
-    }
-    favorites_store_load(&app.favorites, &app.library.library);
-    cover_cache_open(&app.covers, &app.library.library);
+    cover_cache_open(&app.covers, app.renderer.scratch(), app.renderer.scratch_size());
 }
 
 static void start_hardware(uint32_t now_ms)
@@ -916,15 +899,11 @@ ECHO_STARTUP_CODE static void start_screens(uint32_t now_ms)
     AppScreensContext context = {
         .options = &app.options,
         .theme = &app.theme,
-        .store = &app.library,
         .player = &app.session.player(),
         .settings = &app.settings,
-        .favorites = &app.favorites,
         .power = &app.power,
         .toast = &app.toast,
         .covers = &app.covers,
-        .rescan_requested = &app.rescan_requested,
-        .spoken = &app.session.spoken(),
         .recent = &app.session.recent(),
         .bluetooth = &app.bluetooth,
         .equalizer = &app.equalizer,
@@ -941,12 +920,6 @@ static void report_card_files(CardFilesReport files, uint32_t now_ms)
     if (files.card_full) {
         toast_show(&app.toast, i18n_text(STR_BOOT_CARD_FULL), now_ms);
         return;
-    }
-    if (files.library_created || !app.library.available) {
-        app.rescan_requested = true;
-    } else if (music_check_firmware_is_new()) {
-        app.music_check_requested = true;
-        app.clock_question = true;
     }
 }
 
@@ -982,8 +955,6 @@ ECHO_STARTUP_CODE static void start_up(void)
     app.key_activity = false;
     app.idle = false;
     app.saying_goodbye = false;
-    app.rescan_requested = false;
-    app.music_check_requested = false;
     app.goodbye_text = GOODBYE_TEXT;
     low_battery_init(&app.low_battery);
     app.battery_check_ms = now_ms;
@@ -995,6 +966,7 @@ ECHO_STARTUP_CODE static void start_up(void)
     theme_store_start(app.settings.settings.options[OPTION_THEME]);
     hal_power_confirm_start(app.settings.settings.options[OPTION_POWER_ON] == POWER_ON_HOLD);
     clock_store_start(&app.clock, &app.settings.settings, now_ms);
+    app.clock_question = !app.clock.clock.known;
     apply_orientation();
     equalizer_store_load(&app.equalizer);
     start_playback();
@@ -1028,7 +1000,7 @@ void app_startup_return(void)
 static void refuse_to_start(void)
 {
     bool updated = hal_system_restart_pending();
-    app_show_notice("EchoPod", updated ? i18n_text(STR_RESCAN_RESTART_NEEDED) : START_CODE_MISSING);
+    app_show_notice("EchoPod", updated ? i18n_text(STR_RESTART_NEEDED) : START_CODE_MISSING);
     app.now_ms = hal_clock_milliseconds();
 }
 
@@ -1056,48 +1028,6 @@ void app_start(void)
     }
 }
 
-static void number_text(char *text, size_t capacity, uint32_t value)
-{
-    StringBuilder builder = string_builder_make(text, capacity);
-    string_builder_append_unsigned(&builder, value);
-}
-
-static void show_rescan_progress(uint32_t files, uint32_t tracks)
-{
-    static uint32_t shown_ms;
-    uint32_t now_ms = hal_clock_milliseconds();
-    if (files > 1 && now_ms - shown_ms < RESCAN_PROGRESS_MS) {
-        return;
-    }
-    shown_ms = now_ms;
-    static char text[PROGRESS_TEXT_CAPACITY];
-    char count[NUMBER_CAPACITY];
-    number_text(count, sizeof count, tracks);
-    const char *arguments[] = {count};
-    StringBuilder builder = string_builder_make(text, sizeof text);
-    i18n_format(&builder, STR_RESCAN_TRACKS_SO_FAR, arguments, 1);
-    app_show_notice(i18n_text(STR_RESCAN_TITLE), text);
-}
-
-static void show_cover_progress(uint32_t done, uint32_t total)
-{
-    static uint32_t shown_ms;
-    uint32_t now_ms = hal_clock_milliseconds();
-    if (done > 0 && done < total && now_ms - shown_ms < RESCAN_PROGRESS_MS) {
-        return;
-    }
-    shown_ms = now_ms;
-    static char text[PROGRESS_TEXT_CAPACITY];
-    char finished[NUMBER_CAPACITY];
-    char albums[NUMBER_CAPACITY];
-    number_text(finished, sizeof finished, done);
-    number_text(albums, sizeof albums, total);
-    const char *arguments[] = {finished, albums};
-    StringBuilder builder = string_builder_make(text, sizeof text);
-    i18n_format(&builder, STR_RESCAN_ALBUMS_PROGRESS, arguments, 2);
-    app_show_notice(i18n_text(STR_RESCAN_COVERS_TITLE), text);
-}
-
 static void explain_refusals(uint32_t now_ms)
 {
     static char text[MESSAGE_TEXT_CAPACITY];
@@ -1110,62 +1040,11 @@ static void explain_refusals(uint32_t now_ms)
     }
 }
 
-static bool prepare_handover(echo::CheckpointReason reason)
+static void prepare_handover(echo::CheckpointReason reason)
 {
-    echo::CheckpointStatus saved =
-        app.session.checkpoint(reason, hal_clock_milliseconds(), history_on());
-    if (reason == echo::CheckpointReason::Rescan && saved != echo::CheckpointStatus::Ready) {
-        return false;
-    }
+    app.session.checkpoint(reason, hal_clock_milliseconds(), history_on());
     player_release_output(&app.session.player());
     hal_audio_shutdown();
-    return true;
-}
-
-static void invalidate_catalog(void)
-{
-    cover_cache_close(&app.covers);
-    library_store_invalidate(&app.library);
-    app.session.invalidate_library();
-    app.slide = {};
-    app.leaving = nullptr;
-    screen_stack_init(&app.stack, &app.screens.home.screen, hal_clock_milliseconds());
-    use_screen_key_behaviors();
-}
-
-static void run_rescan(void)
-{
-    uint32_t now_ms = hal_clock_milliseconds();
-    if (!prepare_handover(echo::CheckpointReason::Rescan)) {
-        app_wake();
-        toast_show(&app.toast, i18n_text(STR_SETTINGS_SAVE_FAILED), now_ms);
-        return;
-    }
-    app_show_notice(i18n_text(STR_RESCAN_TITLE), i18n_text(STR_RESCAN_STARTING));
-    RescanProgress progress = {show_rescan_progress, show_cover_progress};
-    FolderOrder order = static_cast<FolderOrder>(
-        FOLDER_ORDER_NAMES + app.settings.settings.options[OPTION_FOLDER_ORDER]);
-    RescanOutcome outcome = library_rescan_run(progress, order);
-    uint32_t fingerprint = 0;
-    if (outcome.result == SCAN_OK) {
-        music_check_remember(music_check_fingerprint());
-        app_start();
-        if (!app.library.available) {
-            outcome.result = SCAN_CARD_UNREADABLE;
-            invalidate_catalog();
-        }
-    } else if (outcome.library_write_attempted || !app.session.player().fingerprint_valid ||
-               !library_store_open(&app.library) ||
-               !library_fingerprint(&app.library.library, &fingerprint) ||
-               fingerprint != app.session.player().fingerprint) {
-        invalidate_catalog();
-    }
-    app.rescan_requested = false;
-    app.music_check_requested = false;
-    static char message[MESSAGE_TEXT_CAPACITY];
-    const char *text = library_rescan_message(outcome, message, sizeof message);
-    app_wake();
-    toast_show(&app.toast, text, hal_clock_milliseconds());
 }
 
 void app_release_audio(void)
@@ -1357,14 +1236,8 @@ void app_dac_keys_stop(void)
     }
 }
 
-void app_request_rescan(void)
+void app_usb_written(void)
 {
-    app.rescan_requested = true;
-}
-
-void app_request_rescan_if_music_changed(void)
-{
-    app.music_check_requested = true;
     app.usb_written = true;
 }
 
@@ -1408,7 +1281,7 @@ static void ask_for_the_clock(uint32_t now_ms)
 
 static void follow_clock_prompt(uint32_t now_ms)
 {
-    if (app.clock_question && !app.music_check_requested && !fade_running()) {
+    if (app.clock_question && !fade_running()) {
         ask_for_the_clock(now_ms);
     }
     if (app.open_date_time) {
@@ -1487,24 +1360,6 @@ void app_step(void)
     }
     app.idle = false;
     take_computer_clock();
-    if (!app.charging && app.music_check_requested &&
-        fade_finished(&app.splash, hal_clock_milliseconds())) {
-        app.music_check_requested = false;
-        bool changed = hal_system_restart_pending();
-        if (!changed) {
-            app_show_notice(i18n_text(STR_RESCAN_MUSIC_TITLE), i18n_text(STR_RESCAN_CHECKING));
-            changed = !music_check_unchanged() || !library_store_open(&app.library);
-        }
-        if (!changed) {
-            music_check_note_firmware();
-        }
-        app.rescan_requested |= changed;
-    }
-    if (!app.charging && app.rescan_requested) {
-        app.rescan_requested = false;
-        run_rescan();
-        return;
-    }
     uint32_t started_us = hal_clock_microseconds();
     uint32_t now_ms = hal_clock_milliseconds();
     app.now_ms = now_ms;

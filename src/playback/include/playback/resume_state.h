@@ -3,21 +3,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "playback/play_queue.h"
+#include "playback/player_status.h"
 
 enum {
-    RESUME_STATE_SIZE = 44
+    RESUME_STATE_SIZE = 4 + 4 + 4 + 2 * PLAYER_PATH_CAPACITY + 4 + 2 + 4
 };
 
 typedef struct ResumeState {
-    uint32_t library_fingerprint;
-    PlayQueuePlan plan;
-    RepeatMode repeat;
-    uint8_t volume;
-    PlayQueueCursor cursor;
-    uint16_t track;
-    uint32_t position_ms;
-    bool from_up_next;
+    PlaybackLocation location;
+    uint32_t sequence;
 } ResumeState;
 
 #ifdef __cplusplus

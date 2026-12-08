@@ -310,10 +310,14 @@ static void durations_follow_the_toc(void)
     uint8_t hybrid_10[] = {(uint8_t)(12 << 3)};
     uint8_t celt_2_5_pair[] = {(uint8_t)(16 << 3 | 1)};
     uint8_t celt_20_many[] = {(uint8_t)(31 << 3 | 3), 5};
+    uint8_t celt_20_max[] = {(uint8_t)(31 << 3 | 3), 6};
+    uint8_t celt_20_too_long[] = {(uint8_t)(31 << 3 | 3), 7};
     CHECK_EQUAL(2880, ogg_opus_packet_samples(silk_60, 1));
     CHECK_EQUAL(480, ogg_opus_packet_samples(hybrid_10, 1));
     CHECK_EQUAL(240, ogg_opus_packet_samples(celt_2_5_pair, 1));
     CHECK_EQUAL(4800, ogg_opus_packet_samples(celt_20_many, 2));
+    CHECK_EQUAL(5760, ogg_opus_packet_samples(celt_20_max, 2));
+    CHECK_EQUAL(0, ogg_opus_packet_samples(celt_20_too_long, 2));
     CHECK_EQUAL(0, ogg_opus_packet_samples(celt_20_many, 1));
     CHECK_EQUAL(0, ogg_opus_packet_samples(silk_60, 0));
 }

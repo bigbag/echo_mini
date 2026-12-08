@@ -122,10 +122,11 @@ typedef struct HalHighRamTest {
 
 HalHighRamTest hal_system_high_ram_test(void);
 bool hal_system_restart_pending(void);
-const void *hal_system_load_rescan_code(void);
 const void *hal_system_load_faces(void);
 const void *hal_system_load_startup(void);
 void hal_system_release_startup(void);
+bool hal_system_metadata_acquire(void);
+void hal_system_metadata_release(void);
 enum {
     HAL_THEME_MEMORY_BYTES = 4608,
     HAL_THEME_ASSET_BYTES = 28224,

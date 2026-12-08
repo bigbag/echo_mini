@@ -200,6 +200,92 @@ static void paused_seek_recovers_the_audible_range_after_decode_ahead(void)
     sim_audio_stop();
 }
 
+static void malformed_lookahead_reports_failure_and_allows_recovery(void)
+{
+    sim_storage_configure(ECHO_FIXTURE_DIR, ECHO_FIXTURE_DIR);
+    CHECK(sim_audio_start(true));
+    CHECK(hal_audio_play("/flac/lpc_16_44k_stereo.flac", 0, 7, ((AudioRange){1, 2})));
+    CHECK(hal_audio_queue_next("/invalid.mp3", 8, ((AudioRange){0})));
+    CHECK(hal_audio_queue_next(NULL, 0, ((AudioRange){0})));
+    sim_audio_tick(20);
+    CHECK_EQUAL(HAL_AUDIO_STOPPED, hal_audio_status().state);
+    CHECK(!hal_audio_status().failed);
+    CHECK(hal_audio_play("/flac/lpc_16_44k_stereo.flac", 0, 7, ((AudioRange){1, 2})));
+    CHECK(hal_audio_queue_next("/invalid.mp3", 8, ((AudioRange){0})));
+    CHECK(hal_audio_queue_next("/flac/odd_blocks_16.flac", 9, ((AudioRange){1, 2})));
+    sim_audio_tick(14);
+    CHECK_EQUAL(HAL_AUDIO_PLAYING, hal_audio_status().state);
+    CHECK_EQUAL(9u, hal_audio_status().token);
+    CHECK(!hal_audio_status().failed);
+    sim_audio_stop();
+
+    for (int buffered = 0; buffered < 2; buffered++) {
+        sim_storage_configure(ECHO_FIXTURE_DIR, ECHO_FIXTURE_DIR);
+        CHECK(sim_audio_start(true));
+        CHECK(hal_audio_play("/flac/lpc_16_44k_stereo.flac", 0, 7, ((AudioRange){1, 2})));
+        CHECK(hal_audio_queue_next("/invalid.mp3", 8, ((AudioRange){0})));
+        CHECK_EQUAL(HAL_AUDIO_PLAYING, hal_audio_status().state);
+        CHECK(!hal_audio_status().failed);
+        if (buffered) {
+            audio.stream = SDL_NewAudioStream(AUDIO_F32, 2, 44100, AUDIO_F32, 2, 44100);
+            float output[588 * 2];
+            fill_audio(NULL, (Uint8 *)output, sizeof output);
+        } else {
+            sim_audio_tick(20);
+        }
+        HalAudioStatus status = hal_audio_status();
+        CHECK_EQUAL(HAL_AUDIO_STOPPED, status.state);
+        CHECK_EQUAL(7u, status.token);
+        CHECK(status.failed);
+        CHECK_EQUAL(HAL_AUDIO_CODEC_FLAC, status.format.codec);
+        CHECK(hal_audio_queue_next("/flac/odd_blocks_16.flac", 8, ((AudioRange){1, 2})));
+        CHECK_EQUAL(HAL_AUDIO_PLAYING, hal_audio_status().state);
+        CHECK_EQUAL(8u, hal_audio_status().token);
+        CHECK(!hal_audio_status().failed);
+        CHECK(!hal_audio_play("/invalid.mp3", 0, 9, ((AudioRange){0})));
+        CHECK(hal_audio_play("/flac/odd_blocks_16.flac", 0, 10, ((AudioRange){1, 2})));
+        CHECK_EQUAL(HAL_AUDIO_PLAYING, hal_audio_status().state);
+        CHECK_EQUAL(10u, hal_audio_status().token);
+        CHECK(!hal_audio_status().failed);
+        sim_audio_stop();
+    }
+}
+
+static void refusing_a_committed_next_preserves_its_playback(void)
+{
+    sim_storage_configure(ECHO_FIXTURE_DIR, ECHO_FIXTURE_DIR);
+    CHECK(sim_audio_start(true));
+    CHECK(hal_audio_play("/flac/lpc_16_44k_stereo.flac", 0, 7, ((AudioRange){1, 2})));
+    CHECK(hal_audio_queue_next("/flac/lpc_16_44k_stereo.flac", 8, ((AudioRange){2, 3})));
+    audio.stream = SDL_NewAudioStream(AUDIO_F32, 2, 44100, AUDIO_F32, 2, 48000);
+    audio.virtual_output = false;
+    float output[200 * 2];
+    for (unsigned frames = 0; frames < 639 && !audio.ahead; frames++) {
+        fill_audio(NULL, (Uint8 *)output, 2 * sizeof(float));
+    }
+    CHECK_EQUAL(7u, hal_audio_status().token);
+    CHECK(!hal_audio_queue_next(NULL, 0, ((AudioRange){0})));
+    CHECK(!hal_audio_queue_next("/missing.mp3", 9, ((AudioRange){0})));
+    fill_audio(NULL, (Uint8 *)output, 200 * 2 * sizeof(float));
+    CHECK_EQUAL(8u, hal_audio_status().token);
+    CHECK_EQUAL(HAL_AUDIO_PLAYING, hal_audio_status().state);
+    CHECK(!hal_audio_status().failed);
+    sim_audio_stop();
+}
+
+static void repeating_a_range_reopens_the_same_track(void)
+{
+    sim_storage_configure(ECHO_FIXTURE_DIR, ECHO_FIXTURE_DIR);
+    CHECK(sim_audio_start(true));
+    CHECK(hal_audio_play("/flac/lpc_16_44k_stereo.flac", 0, 7, ((AudioRange){1, 2})));
+    CHECK(hal_audio_queue_next("/flac/lpc_16_44k_stereo.flac", 8, ((AudioRange){1, 2})));
+    sim_audio_tick(14);
+    CHECK_EQUAL(HAL_AUDIO_PLAYING, hal_audio_status().state);
+    CHECK_EQUAL(8u, hal_audio_status().token);
+    CHECK(!hal_audio_status().failed);
+    sim_audio_stop();
+}
+
 static void the_last_range_stops_at_physical_eof(void)
 {
     sim_storage_configure(ECHO_FIXTURE_DIR, ECHO_FIXTURE_DIR);
@@ -218,6 +304,7 @@ static void the_last_range_stops_at_physical_eof(void)
     }
     CHECK(output[1298] == 0.0f && output[1299] == 0.0f);
     CHECK_EQUAL(HAL_AUDIO_STOPPED, hal_audio_status().state);
+    CHECK(!hal_audio_status().failed);
     sim_decoder_close(&reference);
     sim_audio_stop();
 }
@@ -233,6 +320,9 @@ int main(void)
         TEST_CASE(invalid_ranges_are_refused),
         TEST_CASE(resampling_adjacent_ranges_matches_a_single_continuous_stream),
         TEST_CASE(paused_seek_recovers_the_audible_range_after_decode_ahead),
+        TEST_CASE(malformed_lookahead_reports_failure_and_allows_recovery),
+        TEST_CASE(refusing_a_committed_next_preserves_its_playback),
+        TEST_CASE(repeating_a_range_reopens_the_same_track),
         TEST_CASE(the_last_range_stops_at_physical_eof),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

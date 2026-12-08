@@ -212,7 +212,11 @@ static CoverImageResult read_frame(JpegDecoder *decoder, uint32_t length)
     if (!sampling_divides(decoder)) {
         return COVER_IMAGE_UNSUPPORTED;
     }
-    if (!cover_grid_init(decoder->grid, decoder->width, decoder->height)) {
+    bool grid_ready = decoder->samples != NULL
+                          ? cover_grid_init_samples(decoder->grid, decoder->width, decoder->height,
+                                                    decoder->samples, false)
+                          : cover_grid_init(decoder->grid, decoder->width, decoder->height);
+    if (!grid_ready) {
         return COVER_IMAGE_TOO_BIG;
     }
     decoder->shift = choose_shift(decoder->width, decoder->height);
@@ -462,6 +466,9 @@ static bool decode_interleaved(JpegDecoder *decoder, const JpegScan *scan)
             return true;
         }
         for (uint32_t mcu_x = 0; mcu_x < decoder->mcus_wide; mcu_x++) {
+            if (decoder->service != NULL && (mcu_x % 32) == 0) {
+                decoder->service();
+            }
             restart_due(decoder, &units);
             if (!decode_mcu(decoder, scan, mcu_x, mcu_y)) {
                 return false;
@@ -481,6 +488,9 @@ static bool decode_single(JpegDecoder *decoder, const JpegScan *scan)
             return true;
         }
         for (uint32_t block_x = 0; block_x < component->blocks_wide; block_x++) {
+            if (decoder->service != NULL && (block_x % 32) == 0) {
+                decoder->service();
+            }
             restart_due(decoder, &units);
             if (!decode_block_at(decoder, scan, member, block_x, block_y)) {
                 return false;
@@ -627,11 +637,14 @@ CoverImageResult jpeg_decode(ImageReader *reader, ImageArena *arena, CoverImage 
     }
     decoder->reader = reader;
     decoder->grid = image->grid;
+    decoder->samples = image->samples;
+    decoder->service = image->service;
+    decoder->grid->failed = false;
     decoder->frame_seen = false;
     decoder->adobe_rgb = false;
     decoder->restart_interval = 0;
     decoder->scanned = 0;
     CoverImageResult result = read_markers(decoder);
     image->color = color_of(decoder);
-    return result;
+    return decoder->grid->failed ? COVER_IMAGE_CORRUPT : result;
 }

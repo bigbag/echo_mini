@@ -8,16 +8,15 @@ This project is not made or supported by FiiO.
 
 - Plays MP3, FLAC, APE (format 3990), ALAC, AAC-LC, Opus, Ogg Vorbis, QOA, and WAV.
 - Reads external CUE sheets for single-file and multi-file albums. Supports M3U playlists.
-- Browses music on microSD and internal storage by folder, artist, album, genre, or Favorites.
+- Browses folders on microSD and internal storage. Plays files directly, without a library or scan.
 - Lists folders first and sorts file names naturally (`2` before `10`). Folder playback supports File names, Disc / Track, Title, and Newest first. See [folder order](docs/user-guide.md#playback).
-- Provides Played, Recent, File manager, and Settings on an English icon Home screen. Music lists are under Settings.
+- Provides Played, Recent, File manager, and Settings on an English icon Home screen.
 - By default, opens the last track paused at its saved position. Keeps five Recent folders and separate audiobook and podcast bookmarks.
 - Provides EQ presets, custom EQ, ReplayGain, shuffle, repeat, and a sleep timer.
 - Shows cover art and LRC lyrics. Supports themes, accent colors, and landscape or portrait layouts.
 - Offers USB Storage, USB DAC (44.1/48 kHz, 16/24-bit), Charge only, and Bluetooth headphone playback.
-- Builds the library with a foreground scan or `tools/echo_sync.py` on a computer.
 
-A microSD card is required for the library and saved settings.
+A microSD card stores settings and saved positions.
 See [Firmware](docs/firmware.md) and [Known issues](docs/known-issues.md) for format and device limits.
 
 ## Start here
@@ -69,7 +68,7 @@ To publish both images through GitHub Actions, use `make gh-release VERSION=X.Y.
 
 ## References
 
-- [Library and saved-file formats](docs/library-format.md)
+- [Saved-file formats](docs/saved-files.md)
 - [Theme format and editor](docs/themes.md)
 - [Runtime and memory contracts](docs/reference/runtime.md)
 - [Neo hardware notes](docs/neo-hardware.md)

@@ -3,7 +3,6 @@
 #include "app/startup.h"
 #include "core/wall_clock.h"
 #include "hal/system.h"
-#include "library/library_scan.h"
 #include "np_faces/now_playing_face.h"
 #include "themes/builtin_themes.h"
 
@@ -92,11 +91,6 @@ bool hal_system_set_clock_mhz(uint32_t mhz)
 bool hal_system_restart_pending(void)
 {
     return false;
-}
-
-const void *hal_system_load_rescan_code(void)
-{
-    return &LIBRARY_SCAN_ENTRY;
 }
 
 HalHighRamTest hal_system_high_ram_test(void)
@@ -216,5 +210,14 @@ const void *hal_system_load_startup(void)
 }
 
 void hal_system_release_startup(void)
+{
+}
+
+bool hal_system_metadata_acquire(void)
+{
+    return true;
+}
+
+void hal_system_metadata_release(void)
 {
 }

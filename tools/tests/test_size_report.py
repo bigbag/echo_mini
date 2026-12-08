@@ -62,12 +62,6 @@ LOAD platform/device/CMakeFiles/echo_device.dir/board/audio.c.obj
                 0x0308c010       0x18 src/np_faces/libecho_np_faces.a(np_faces.c.obj)
 """
 
-OVERLAY_MAP = """Linker script and memory map
-
-.overlay        0x0307a000    0x14000
- .text.scan     0x0307a010     0x1000 src/library/libecho_library_scan.a(library_scan.c.obj)
-"""
-
 USB_OVERLAY_MAP = """Linker script and memory map
 
 .overlay        0x0307a000     0x3000
@@ -148,7 +142,7 @@ class NamingTest(unittest.TestCase):
 
 class ReportTest(unittest.TestCase):
     def test_summary_measures_against_each_limit(self):
-        lines = size_report.summary(MAP, OVERLAY_MAP)
+        lines = size_report.summary(MAP)
         self.assertEqual(lines[0], "code window: 4,096 of 157,292 bytes, 153,196 free")
         self.assertEqual(lines[1], "loaded total (code + .data + .bss): 135,176 of 437,600 bytes, "
                                    "302,424 free")
@@ -158,7 +152,6 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(lines[3], "np_faces: 6,160 of 13,824 bytes, 7,664 free")
         self.assertEqual(lines[4], "scenes after np_faces: 6,144 of 6,164 bytes, 20 free")
         self.assertEqual(lines[5], ".high_ram: 69,632 of 72,192 bytes, 2,560 free")
-        self.assertEqual(lines[6], "rescan overlay: 81,920 of 86,016 bytes, 4,096 free")
 
     def test_faces_code_that_crowds_out_the_scenes_is_flagged(self):
         grown = MAP.replace(".np_faces       0x0308c000     0x1810",
@@ -187,9 +180,9 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("start-up code", "".join(size_report.summary(MAP)))
 
     def test_summary_measures_the_usb_overlay_in_the_image_and_with_its_zeroed_memory(self):
-        lines = size_report.summary(MAP, OVERLAY_MAP, USB_OVERLAY_MAP)
-        self.assertEqual(lines[7], "USB overlay code: 12,288 of 65,536 bytes, 53,248 free")
-        self.assertEqual(lines[8], "USB overlay code + .bss: 49,152 of 72,192 bytes, 23,040 free")
+        lines = size_report.summary(MAP, USB_OVERLAY_MAP)
+        self.assertEqual(lines[6], "USB overlay code: 12,288 of 65,536 bytes, 53,248 free")
+        self.assertEqual(lines[7], "USB overlay code + .bss: 49,152 of 72,192 bytes, 23,040 free")
 
     def test_summary_flags_a_limit_that_is_over(self):
         over = MAP.replace(".code           0x03050000     0x1000",
@@ -197,7 +190,7 @@ class ReportTest(unittest.TestCase):
         self.assertIn("OVER BY 148", size_report.summary(over)[0])
 
     def test_report_groups_code_by_object_and_lists_the_biggest_symbols(self):
-        text = size_report.report(MAP, OVERLAY_MAP, NM, top=3, objects=10)
+        text = size_report.report(MAP, NM, top=3, objects=10)
         self.assertIn("code window: 4,096 of 157,292 bytes, 153,196 free", text)
         self.assertIn("code window: .text 1,670, .rodata 768, fill 4, vectors and the rest 1,654",
                       text)
@@ -226,8 +219,9 @@ class CheckTest(unittest.TestCase):
             "echo_device": {".code": 4096, ".data": 8, ".bss": 131072,
                             ".resident": 16384, ".np_faces": 6160,
                             ".startup": 4096, ".high_ram": 65536},
-            "echo_rescan_overlay": {".overlay": 4096},
             "echo_usb_overlay": {".overlay": 4096, ".bss": 4096},
+            "echo_metadata_overlay": {".overlay": 4096},
+            "echo_image_overlay": {".overlay": 4096},
         }
 
     def write_maps(self):
@@ -251,9 +245,10 @@ class CheckTest(unittest.TestCase):
             ("echo_device", ".resident", size_report.RESIDENT_CAPACITY),
             ("echo_device", ".startup", 12288),
             ("echo_device", ".high_ram", 72192),
-            ("echo_rescan_overlay", ".overlay", 86016),
             ("echo_usb_overlay", ".overlay", 65536),
             ("echo_usb_overlay", ".bss", 68096),
+            ("echo_metadata_overlay", ".overlay", 0x8800),
+            ("echo_image_overlay", ".overlay", 0x3600),
         ]
         for image, section, boundary in cases:
             original = self.sections[image][section]
@@ -326,7 +321,6 @@ class CheckTest(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             result = size_report.main(["--map", str(path), "--summary", "--check"])
         self.assertEqual(result, 0)
-        self.assertNotIn("rescan overlay", output.getvalue())
 
     def test_report_only_still_displays_an_overflow(self):
         self.sections["echo_device"][".code"] = 157293

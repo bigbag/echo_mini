@@ -11,9 +11,18 @@ enum {
     YEAR_DIGITS = 4
 };
 
+#ifdef ECHO_METADATA_OVERLAY
+extern const char metadata_unknown_artist[];
+extern const char metadata_unknown_album[];
+extern const char metadata_unknown_genre[];
+#define UNKNOWN_ARTIST metadata_unknown_artist
+#define UNKNOWN_ALBUM metadata_unknown_album
+#define UNKNOWN_GENRE metadata_unknown_genre
+#else
 static const char UNKNOWN_ARTIST[] = "Unknown Artist";
 static const char UNKNOWN_ALBUM[] = "Unknown Album";
 static const char UNKNOWN_GENRE[] = "Unknown Genre";
+#endif
 
 static bool is_digit(char character)
 {
@@ -181,7 +190,7 @@ static void add_version(char *out, const char *album, const char *version)
     out[1] = '\0';
 }
 
-static void fill_names(const TrackTags *tags, BuilderTrack *track)
+static void fill_names(const TrackTags *tags, TrackFieldValues *track)
 {
     const char *artist = tags->text[TAG_ARTIST];
     const char *album_artist = tags->text[TAG_ALBUM_ARTIST];
@@ -235,7 +244,7 @@ void track_fields_from_tags(const char *path, const TrackTags *tags, TrackFields
     FilePrefix prefix = prefix_of(fields->title);
     copy_text(fields->title, name + prefix.length, stem - prefix.length);
     copy_text(fields->album, parent, parent_length);
-    BuilderTrack *track = &fields->track;
+    TrackFieldValues *track = &fields->track;
     track->path = path;
     track->title = chosen(tags->text[TAG_TITLE], fields->title);
     track->album = chosen(tags->text[TAG_ALBUM], chosen(fields->album, UNKNOWN_ALBUM));

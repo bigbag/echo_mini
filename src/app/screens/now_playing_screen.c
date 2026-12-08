@@ -1,6 +1,7 @@
 #include "now_playing_screen.h"
 
 #include <stddef.h>
+#include <string.h>
 
 #include "core/format.h"
 #include "core/i18n.h"
@@ -76,8 +77,7 @@ typedef struct Line {
 
 static const char SEPARATOR[] = " \xC2\xB7 ";
 
-static const StringId SHUFFLE_TEXT[SHUFFLE_MODE_COUNT - 1] = {STR_MENU_SHUFFLE_SONGS,
-                                                              STR_MENU_SHUFFLE_ALBUMS};
+static const StringId SHUFFLE_TEXT[SHUFFLE_MODE_COUNT - 1] = {STR_MENU_SHUFFLE_SONGS};
 static const StringId REPEAT_TEXT[REPEAT_MODE_COUNT - 1] = {STR_MENU_REPEAT_ONE,
                                                             STR_MENU_REPEAT_ALL};
 
@@ -442,23 +442,26 @@ static void read_lyrics(Lyrics *lyrics, HalFile file)
     lyrics_finish(lyrics);
 }
 
-static void load_lyrics(NowPlayingScreen *now_playing, const LibraryTrack *track)
+static void load_lyrics(NowPlayingScreen *now_playing, const FileTrack *track)
 {
     NowPlayingLyrics *lyrics = &now_playing->lyrics;
     lyrics->ready = false;
     lyrics->current = LYRICS_NONE;
     lyrics->base_ms = audio_cd_frames_ms(track->range.start_cd_frame);
     lyrics_start(&lyrics->lyrics);
-    char path[PLAYER_PATH_CAPACITY] = "/";
-    if (!lyrics_wanted(now_playing) ||
-        !library_read_string(now_playing->config.library, track->path, path + 1,
-                             sizeof path - 1 - EXTENSION_ROOM)) {
+    char path[PLAYER_PATH_CAPACITY];
+    size_t path_length = strlen(track->path);
+    if (!lyrics_wanted(now_playing)) {
         return;
     }
+    memcpy(path, track->path, path_length + 1);
     size_t dot = 0;
     size_t length = 0;
     for (; path[length] != '\0'; length++) {
         dot = path[length] == '.' ? length : path[length] == '/' ? 0 : dot;
+    }
+    if ((dot > 0 ? dot : length) + EXTENSION_ROOM > sizeof path) {
+        return;
     }
     HalFile file;
     if (open_lyrics(path, dot > 0 ? dot : length, &file)) {
@@ -468,28 +471,12 @@ static void load_lyrics(NowPlayingScreen *now_playing, const LibraryTrack *track
     }
 }
 
-static void load_texts(NowPlayingScreen *now_playing, uint16_t track_index)
+static void load_texts(NowPlayingScreen *now_playing, const FileTrack *track)
 {
-    const Library *library = now_playing->config.library;
-    LibraryTrack track;
-    LibraryAlbum album;
-    LibraryGroup artist;
-    now_playing->title[0] = '\0';
-    now_playing->artist[0] = '\0';
-    now_playing->album[0] = '\0';
-    now_playing->lyrics.ready = false;
-    if (!library_read_track(library, track_index, &track)) {
-        return;
-    }
-    load_lyrics(now_playing, &track);
-    library_read_string(library, track.title, now_playing->title, NOW_PLAYING_TEXT_CAPACITY);
-    if (library_read_group(library, LIBRARY_ARTISTS, track.artist, &artist)) {
-        library_read_string(library, artist.name, now_playing->artist, NOW_PLAYING_TEXT_CAPACITY);
-    }
-    now_playing->album_index = track.album;
-    if (library_read_album(library, track.album, &album)) {
-        library_read_string(library, album.title, now_playing->album, NOW_PLAYING_TEXT_CAPACITY);
-    }
+    memcpy(now_playing->title, track->title, sizeof now_playing->title);
+    memcpy(now_playing->artist, track->artist, sizeof now_playing->artist);
+    memcpy(now_playing->album, track->album, sizeof now_playing->album);
+    load_lyrics(now_playing, track);
 }
 
 static void refresh(NowPlayingScreen *now_playing, uint32_t now_ms)
@@ -497,8 +484,8 @@ static void refresh(NowPlayingScreen *now_playing, uint32_t now_ms)
     now_playing->now_ms = now_ms;
     now_playing->status = player_status(now_playing->config.player);
     bool changed = !now_playing->has_text || now_playing->text_track != now_playing->status.track;
-    if (now_playing->status.has_track && changed) {
-        load_texts(now_playing, now_playing->status.track);
+    if (now_playing->status.has_track && now_playing->status.file != NULL && changed) {
+        load_texts(now_playing, now_playing->status.file);
         now_playing->has_text = true;
         now_playing->text_track = now_playing->status.track;
         now_playing->text_changed_ms = now_ms;
@@ -571,16 +558,17 @@ static void update(void *context, uint32_t now_ms)
     NowPlayingScreen *now_playing = context;
     refresh(now_playing, now_ms);
     follow_lyrics(now_playing, now_ms);
-    if (now_playing->config.covers != NULL && now_playing->status.has_track) {
-        cover_cache_load_full(now_playing->config.covers, now_playing->album_index);
+    if (now_playing->config.covers != NULL && now_playing->status.has_track &&
+        now_playing->status.file != NULL) {
+        cover_cache_load_full(now_playing->config.covers, now_playing->status.file);
     }
 }
 
 static bool current_cover(const NowPlayingScreen *now_playing, Image *image)
 {
     const CoverCache *covers = now_playing->config.covers;
-    return covers != NULL && now_playing->has_text &&
-           cover_cache_full(covers, now_playing->album_index, image) == COVER_LOADED;
+    return covers != NULL && now_playing->status.has_track && now_playing->status.file != NULL &&
+           cover_cache_full(covers, now_playing->status.file, image) == COVER_LOADED;
 }
 
 static Rect row_of(Rect column, int top, int height)

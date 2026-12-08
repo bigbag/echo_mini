@@ -5,27 +5,33 @@
 #include "engine/bluetooth_store.h"
 #include "engine/player.h"
 #include "fake_hal.h"
-#include "fixture_library.h"
 
 enum {
     START_MS = 1000,
-    BACK_IN_BLACK = 0,
     SEED = 7
 };
 
 static const HalBluetoothDevice BUDS = {.address = {1, 2, 3, 4, 5, 6}, .name = "Buds"};
 static const HalBluetoothDevice SPEAKER = {.address = {9, 8, 7, 6, 5, 4}, .name = "Speaker"};
 
-static FixtureLibrary fixture;
 static Player player;
 static Toast toast;
 static BluetoothLink link;
+
+static const uint8_t WAV[] = {'R',  'I',  'F', 'F', 38,   0,    0, 0, 'W', 'A', 'V', 'E',
+                              'f',  'm',  't', ' ', 16,   0,    0, 0, 1,   0,   1,   0,
+                              0x44, 0xAC, 0,   0,   0x88, 0x58, 1, 0, 2,   0,   16,  0,
+                              'd',  'a',  't', 'a', 2,    0,    0, 0, 0,   0};
 
 static void fresh(void)
 {
     fake_hal_reset();
     fake_hal_audio_set_jack(HAL_AUDIO_JACK_NONE);
-    player_init(&player, fixture_library_open(&fixture));
+    fake_hal_add_file("/song.wav", WAV, sizeof WAV);
+    fake_hal_add_directory_entry("/", "song.wav", false, false);
+    fake_hal_add_file("/song2.wav", WAV, sizeof WAV);
+    fake_hal_add_directory_entry("/", "song2.wav", false, false);
+    player_init(&player);
     toast = (Toast){0};
 }
 
@@ -50,11 +56,7 @@ static void step(uint32_t now_ms)
 
 static void play(void)
 {
-    BrowseQuery album = {.kind = BROWSE_ALBUM_TRACKS,
-                         .group = LIBRARY_ARTISTS,
-                         .subject = BACK_IN_BLACK,
-                         .artist = LIBRARY_NONE};
-    CHECK(player_play_list(&player, album, 0, SEED));
+    CHECK(player_play_path(&player, "/song.wav", 0, SEED));
 }
 
 static void ready(void)
@@ -540,13 +542,13 @@ static void the_buds_skip_tracks(void)
     connect_to(&BUDS);
     play();
     step(START_MS + 100);
-    uint16_t first = player.track;
+    CHECK_EQUAL(0, strcmp("/song.wav", player_status(&player).file->path));
     fake_hal_bluetooth()->remote.nexts++;
     step(START_MS + 200);
-    CHECK(player.track != first);
+    CHECK_EQUAL(0, strcmp("/song2.wav", player_status(&player).file->path));
     fake_hal_bluetooth()->remote.previouses++;
     step(START_MS + 300);
-    CHECK_EQUAL(first, player.track);
+    CHECK_EQUAL(0, strcmp("/song.wav", player_status(&player).file->path));
 }
 
 static void presses_from_before_the_connection_are_ignored(void)
@@ -556,10 +558,10 @@ static void presses_from_before_the_connection_are_ignored(void)
     start();
     play();
     fake_hal_bluetooth()->remote.nexts = 3;
-    uint16_t first = player.track;
+    uint32_t first = player_status(&player).track;
     connect_to(&BUDS);
     step(START_MS + 100);
-    CHECK_EQUAL(first, player.track);
+    CHECK_EQUAL(first, player_status(&player).track);
 }
 
 static void losing_the_buds_pauses_playback(void)

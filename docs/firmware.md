@@ -5,12 +5,11 @@ This fork builds on EchoPod for Snowsky (FiiO) Echo Mini 8 GB and 512 MB. It cha
 ## What it does
 
 - Home has four Icon entries, and the interface uses English only. There is no style selector.
-- Music lives under Settings. It keeps Artists, Album Artists, Albums, Genres, Folders, All Songs, Playlists, Favorites, Audiobooks, and Podcasts.
 - Played opens Now Playing for the current track. It does not reload or seek. An empty player shows the empty state.
 - Recent keeps five folders. Each entry stores folder, file, and position. The entries survive restart.
 - File manager browses the microSD card and Internal storage. It plays audio and reads folders directly. It does not rename, copy, or delete.
-- The default Start screen, Now Playing, opens the last file paused at its saved position. If the file is missing or outside the index, the player shows Home. Select Main menu to open Home instead.
-- The library scans in the foreground. Run Settings → Library → Rescan library after copy changes or after USB changes if no scan starts. A microSD card is required. The library, settings, and positions live in `/.echo` on the card.
+- The default Start screen, Now Playing, opens the last file paused at its saved position. A missing file leaves Home. Select Main menu to start at Home.
+- Playback reads files and folders directly. There is no Music catalog, database, or scan. A microSD card stores settings and positions in `/.echo`.
 - USB offers Storage, DAC, or Charge only. Eject both drives before unplug. See the [user guide](user-guide.md).
 
 ## Codecs and sheets
@@ -24,8 +23,7 @@ This fork builds on EchoPod for Snowsky (FiiO) Echo Mini 8 GB and 512 MB. It cha
 ## Limits
 
 - Full audio paths hold up to 259 UTF-8 bytes, excluding the terminator. Count the leading slash and volume prefix. Application and device audio caches use the same 260-byte buffer size. Long display names clip at a UTF-8 boundary.
-- The fingerprint index supports 32 levels and 1024 path bytes. Deeper or longer paths can fail first.
-- File manager shows folders first, then files, in natural name order (`2` before `10`). Folder playback order follows Settings → Library → Folder order.
-- The settings file is version 11 (52 bytes). Older firmware rejects it and uses defaults.
-- Cover Flow and the Home artwork panel are removed. Related display settings are hidden.
+- File manager shows folders first, then files, in natural name order (`2` before `10`). Folder playback order follows Settings → Playback → Folder order.
+- The settings file is version 12 (52 bytes). Versions 1–11 migrate on load. Older firmware rejects the new version and uses defaults.
+- Music, indexed lists, Favorites, and Cover Flow are removed.
 - Project modules live in `src/`. Platform implementations live in `src/platform/`. Vendor code lives in `lib/`. Build rules live in [development](development.md). Hardware limits live in [device specifications](device-specifications.md) and [known issues](known-issues.md).

@@ -7,16 +7,8 @@
 #include "core/volume_path.h"
 #include "hal/audio.h"
 #include "hal/storage.h"
-#include "library/music_fingerprint.h"
 #include "ui/header.h"
 #include "ui/list_navigation.h"
-
-static bool cue_name(const char *name)
-{
-    size_t length = path_length(name);
-    return length >= 4 && name[length - 4] == '.' && (name[length - 3] | 32) == 'c' &&
-           (name[length - 2] | 32) == 'u' && (name[length - 1] | 32) == 'e';
-}
 
 static bool visible(const HalDirEntry *entry)
 {
@@ -28,70 +20,13 @@ static void copy_name(char *target, const char *source)
     __builtin_memcpy(target, source, path_length(source) + 1);
 }
 
-static bool digit(unsigned char value)
-{
-    return value >= '0' && value <= '9';
-}
-
-static int name_order(const char *left, const char *right)
-{
-    const unsigned char *a = (const unsigned char *)left;
-    const unsigned char *b = (const unsigned char *)right;
-    while (*a != '\0' && *b != '\0') {
-        if (digit(*a) && digit(*b)) {
-            while (*a == '0') {
-                a++;
-            }
-            while (*b == '0') {
-                b++;
-            }
-            const unsigned char *end_a = a;
-            const unsigned char *end_b = b;
-            while (digit(*end_a)) {
-                end_a++;
-            }
-            while (digit(*end_b)) {
-                end_b++;
-            }
-            if (end_a - a != end_b - b) {
-                return end_a - a < end_b - b ? -1 : 1;
-            }
-            while (a < end_a) {
-                if (*a != *b) {
-                    return (int)*a - (int)*b;
-                }
-                a++;
-                b++;
-            }
-            continue;
-        }
-        unsigned char x = *a >= 'A' && *a <= 'Z' ? (unsigned char)(*a + ('a' - 'A')) : *a;
-        unsigned char y = *b >= 'A' && *b <= 'Z' ? (unsigned char)(*b + ('a' - 'A')) : *b;
-        if (x != y) {
-            return (int)x - (int)y;
-        }
-        a++;
-        b++;
-    }
-    if (*a != *b) {
-        return (int)*a - (int)*b;
-    }
-    a = (const unsigned char *)left;
-    b = (const unsigned char *)right;
-    while (*a != '\0' && *a == *b) {
-        a++;
-        b++;
-    }
-    return (int)*a - (int)*b;
-}
-
 static int entry_order(const char *left, bool left_directory, const char *right,
                        bool right_directory)
 {
     if (left_directory != right_directory) {
         return left_directory ? -1 : 1;
     }
-    return name_order(left, right);
+    return file_name_compare(left, right);
 }
 
 static void read_window(FileManagerScreen *files, const char *pivot, bool directory, bool reverse)
@@ -156,23 +91,27 @@ static void read_window(FileManagerScreen *files, const char *pivot, bool direct
 
 static ECHO_RESIDENT_CODE void list_directory(FileManagerScreen *files)
 {
-    if (files->cue.kind == BROWSE_PLAYLIST_TRACKS) {
+    if (files->in_list) {
         files->first = list_view_top(&files->list);
-        const Library *library = files->config.player->library;
         files->readable = true;
-        files->count = (int)browse_count(library, files->cue);
+        files->count = files->listing.count;
+        files->loaded = 0;
         for (int row = 0; row < FILE_MANAGER_ROWS && files->first + row < files->count; row++) {
-            BrowseItem item;
-            char detail[1];
-            BrowseText text = {.label = files->labels[row],
-                               .label_capacity = sizeof files->labels[row],
-                               .detail = detail,
-                               .detail_capacity = sizeof detail};
+            FileTrack track = {0};
             files->labels[row][0] = '\0';
             files->directories[row] = false;
-            if (browse_item(library, files->cue, (uint32_t)(files->first + row), &item)) {
-                (void)browse_item_text(library, files->cue, item, text);
+            (void)play_queue_track_at(&files->listing,
+                                      (PlayQueueCursor){.position = (uint16_t)(files->first + row)},
+                                      &track);
+            if (track.title[0]) {
+                size_t length = path_length(track.title);
+                if (length >= sizeof files->labels[row]) {
+                    length = sizeof files->labels[row] - 1;
+                }
+                __builtin_memcpy(files->labels[row], track.title, length);
+                files->labels[row][length] = '\0';
             }
+            files->loaded++;
         }
         return;
     }
@@ -238,7 +177,8 @@ static bool opens(const void *context, int index)
     int row = index - files->first;
     return files->count > 0 && row >= 0 && row < FILE_MANAGER_ROWS &&
            (files->directories[row] ||
-            (files->cue.kind != BROWSE_PLAYLIST_TRACKS && cue_name(files->labels[row])));
+            (!files->in_list && (file_track_list_name(files->labels[row]) ||
+                                 file_track_cue_name(files->labels[row]))));
 }
 
 static void show(FileManagerScreen *files, const char *message)
@@ -252,15 +192,15 @@ static ECHO_RESIDENT_CODE ScreenAction select_entry(void *context, int index)
     if (files->count == 0) {
         return screen_action_none();
     }
-    if (files->cue.kind == BROWSE_PLAYLIST_TRACKS) {
-        PlayerListStart start = {.source = files->cue,
-                                 .position = (uint32_t)index,
-                                 .seed = files->now_ms,
-                                 .exact = true};
-        if (player_play_from(files->config.player, start)) {
+    if (files->in_list) {
+        PlayerStatus status = player_status(files->config.player);
+        bool current = status.has_track && status.state != PLAYER_IDLE && status.source &&
+                       path_equal(status.source, files->path) && status.entry == index;
+        if (current ||
+            player_play_entry(files->config.player, files->path, (uint16_t)index, files->now_ms)) {
             return screen_action_push(files->config.now_playing);
         }
-        show(files, "Cannot play; check file or rescan Music");
+        show(files, "Cannot play file");
         return screen_action_none();
     }
     int row = index - files->first;
@@ -280,12 +220,13 @@ static ECHO_RESIDENT_CODE ScreenAction select_entry(void *context, int index)
         string_builder_append(&builder, "/");
     }
     string_builder_append(&builder, name);
-    bool cue = !directory && cue_name(name);
-    if (builder.overflowed || ((directory || cue) && files->depth == FILE_MANAGER_DEPTH)) {
+    bool list = !directory && (file_track_list_name(name) || file_track_cue_name(name));
+    if (builder.overflowed || ((directory || list) && files->depth == FILE_MANAGER_DEPTH)) {
         show(files, "Path is too long");
-    } else if (cue && !browse_cue_query(files->config.player->library, path + 1, &files->cue)) {
-        show(files, "Cannot open; rescan Music");
-    } else if (directory || cue) {
+    } else if (list && !play_queue_browse(&files->listing, path)) {
+        show(files, "Cannot open list");
+    } else if (directory || list) {
+        files->in_list = list;
         files->parents[files->depth++] = index;
         __builtin_memcpy(files->path, path, builder.length + 1);
         files->loaded = 0;
@@ -293,12 +234,18 @@ static ECHO_RESIDENT_CODE ScreenAction select_entry(void *context, int index)
         files->first = 0;
         list_view_select(&files->list, 0, files->now_ms);
         list_directory(files);
-    } else if (!music_fingerprint_counts(name, false)) {
+    } else if (!file_track_audio_name(name)) {
         show(files, "Unsupported file");
-    } else if (player_play_path(files->config.player, path, 0, files->now_ms)) {
-        return screen_action_push(files->config.now_playing);
     } else {
-        show(files, "Cannot play; check file or rescan Music");
+        PlayerStatus status = player_status(files->config.player);
+        const FileTrack *track = status.file;
+        bool current = status.has_track && status.state != PLAYER_IDLE && track &&
+                       track->range.start_cd_frame == 0 && track->range.end_cd_frame == 0 &&
+                       path_equal(track->path, path);
+        if (current || player_play_path(files->config.player, path, 0, files->now_ms)) {
+            return screen_action_push(files->config.now_playing);
+        }
+        show(files, "Cannot play file");
     }
     return screen_action_none();
 }
@@ -322,7 +269,7 @@ static ECHO_RESIDENT_CODE ScreenAction handle_key(void *context, KeyEvent event,
     ListSelection selection = {.select = select_entry, .context = files};
     ScreenAction action = list_navigation_handle(&files->list, event, now_ms, selection);
     if (action.type == SCREEN_ACTION_POP && files->depth > 0) {
-        files->cue = (BrowseQuery){0};
+        files->in_list = false;
         char *slash = files->path + (path_name(files->path) - files->path) - 1;
         *slash = '\0';
         if (files->path[0] == '\0') {
@@ -345,7 +292,7 @@ static void update(void *context, uint32_t now_ms)
     int end = top + files->list.visible_rows;
     bool outside = top < files->first || (end > files->first + files->loaded &&
                                           files->first + files->loaded < files->count);
-    if (files->cue.kind == BROWSE_PLAYLIST_TRACKS ? files->first != top : outside) {
+    if (files->in_list ? files->first != top : outside) {
         list_directory(files);
     }
 }

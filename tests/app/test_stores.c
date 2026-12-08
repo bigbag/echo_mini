@@ -1,17 +1,15 @@
 #include "check.h"
-#include "engine/card_files.h"
 
 #include "core/hash.h"
+#include "engine/card_files.h"
 #include "engine/equalizer_store.h"
-#include "engine/favorites_store.h"
-#include "engine/library_store.h"
+#include "engine/player.h"
+#include "engine/recent_store.h"
 #include "engine/settings_store.h"
 #include "fake_hal.h"
-#include "fixture_library.h"
 #include "hal/audio.h"
 #include "hal/storage.h"
 #include "hal/system.h"
-#include "library/cover_build.h"
 #include <string.h>
 
 enum {
@@ -20,13 +18,9 @@ enum {
     ORIENTATION_FIELD = 17,
     CHECKSUM_FIELD = 20,
     V8_CHECKSUM_FIELD = 28,
-    CHOSEN_ALBUM = 2,
-    OTHER_ALBUM = 1
 };
 
-static FixtureLibrary fixture;
 static SettingsStore settings;
-static FavoritesStore favorites;
 static EqualizerStore equalizer;
 
 static void without_a_file_the_defaults_are_used(void)
@@ -144,100 +138,6 @@ static void hardware_settings_reach_the_hal(void)
     CHECK_EQUAL(SETTINGS_DEFAULT_DAC_VOLUME, fake_hal_dac_volume());
 }
 
-static void toggling_an_album_adds_it_and_saves(void)
-{
-    fake_hal_reset();
-    favorites_store_load(&favorites, fixture_library_open(&fixture));
-    FavoriteResult result = favorites_store_toggle_album(&favorites, CHOSEN_ALBUM);
-    CHECK_EQUAL(FAVORITE_ADDED, result.change);
-    CHECK(result.saved);
-    CHECK(favorites_store_contains_album(&favorites, CHOSEN_ALBUM));
-    CHECK(!favorites_store_contains_album(&favorites, OTHER_ALBUM));
-}
-
-static void favorites_are_loaded_again(void)
-{
-    fake_hal_reset();
-    Library *library = fixture_library_open(&fixture);
-    favorites_store_load(&favorites, library);
-    favorites_store_toggle_album(&favorites, CHOSEN_ALBUM);
-    favorites_store_load(&favorites, library);
-    CHECK(favorites_store_contains_album(&favorites, CHOSEN_ALBUM));
-    CHECK_EQUAL(FAVORITE_REMOVED, favorites_store_toggle_album(&favorites, CHOSEN_ALBUM).change);
-    favorites_store_load(&favorites, library);
-    CHECK(!favorites_store_contains_album(&favorites, CHOSEN_ALBUM));
-}
-
-static void an_empty_favorites_list_answers_without_reading_the_library(void)
-{
-    fake_hal_reset();
-    FavoritesStore blank = {0};
-    favorites_store_load(&blank, fixture_library_open(&fixture));
-    fixture.memory.reads = 0;
-    CHECK(!favorites_store_contains_album(&blank, CHOSEN_ALBUM));
-    CHECK_EQUAL(0, fixture.memory.reads);
-}
-
-static const char COVERS_PATH[] = "/.echo/covers.bin";
-
-enum {
-    COVER_SLOT = 8 + 4 + COVER_BUILD_RECORD_BYTES,
-    DEFAULT_COVERS_BYTES = 80 * 1024 * 1024,
-    DEFAULT_COVER_SLOTS = 2673
-};
-
-static uint32_t covers_size(void)
-{
-    HalFile file;
-    CHECK(hal_file_open(&file, COVERS_PATH));
-    uint32_t size = file.size;
-    hal_file_close(&file);
-    return size;
-}
-
-static void the_covers_file_is_sized_with_room_to_spare(void)
-{
-    CHECK_EQUAL(16 + 3840u * COVER_SLOT, card_files_covers_size(3000));
-    CHECK_EQUAL(16 + 3584u * COVER_SLOT, card_files_covers_size(DEFAULT_COVER_SLOTS));
-    CHECK_EQUAL(16 + 8192u * COVER_SLOT, card_files_covers_size(20000));
-}
-
-static void a_covers_file_that_fits_the_albums_is_left_alone(void)
-{
-    fake_hal_reset();
-    fake_hal_add_file(COVERS_PATH, NULL, DEFAULT_COVERS_BYTES);
-    card_files_fit_covers(DEFAULT_COVER_SLOTS);
-    CHECK_EQUAL(0, fake_hal_grow_count());
-    CHECK_EQUAL(DEFAULT_COVERS_BYTES, covers_size());
-}
-
-static void a_covers_file_grows_for_more_albums(void)
-{
-    fake_hal_reset();
-    fake_hal_add_file(COVERS_PATH, NULL, DEFAULT_COVERS_BYTES);
-    card_files_fit_covers(DEFAULT_COVER_SLOTS + 1);
-    CHECK_EQUAL(card_files_covers_size(DEFAULT_COVER_SLOTS + 1), covers_size());
-    card_files_fit_covers(20000);
-    CHECK_EQUAL(16 + 8192u * COVER_SLOT, covers_size());
-}
-
-static void a_card_without_room_to_spare_gets_room_for_just_the_albums(void)
-{
-    fake_hal_reset();
-    fake_hal_add_file(COVERS_PATH, NULL, DEFAULT_COVERS_BYTES);
-    fake_hal_set_grow_limit(16 + 3000u * COVER_SLOT);
-    card_files_fit_covers(3000);
-    CHECK_EQUAL(16 + 3000u * COVER_SLOT, covers_size());
-    CHECK_EQUAL(2, fake_hal_grow_count());
-}
-
-static void without_a_covers_file_nothing_grows(void)
-{
-    fake_hal_reset();
-    card_files_fit_covers(3000);
-    CHECK_EQUAL(0, fake_hal_grow_count());
-}
-
 static void a_file_preset_is_loaded_and_applied(void)
 {
     static const char TEXT[] = "Preamp: -1 dB\n"
@@ -270,38 +170,55 @@ static void a_missing_file_preset_falls_back_to_off(void)
     CHECK_EQUAL(0, fake_hal_equalizer().band_count);
 }
 
-static void invalidating_a_library_drops_cached_rows_without_closing_a_new_handle(void)
+static void preparing_card_files_grows_without_changing_legacy_data(void)
 {
+    uint8_t recent[4096] = {'E', 'R', 'C', 'T', 1};
+    uint8_t resume[44] = {'E', 'M', 'R', 'S', 1};
+    recent[2048] = 'E';
+    recent[4095] = 0x5a;
+    resume[43] = 0xa5;
     fake_hal_reset();
-    uint32_t size = 0;
-    const uint8_t *bytes = fixture_bytes(&size);
-    fake_hal_add_file(LIBRARY_STORE_PATH, bytes, size);
-    LibraryStore store = {0};
-    CHECK(library_store_open(&store));
-    LibraryTrack track;
-    CHECK(library_read_track(&store.library, 0, &track));
-    ByteSource cached = store.library.source;
-    library_store_invalidate(&store);
-    CHECK(!store.available);
-    CHECK(!library_read_track(&store.library, 0, &track));
-    uint8_t byte;
-    CHECK(!cached.read(cached.context, 0, &byte, 1));
-    uint32_t fingerprint = 123;
-    CHECK(!library_fingerprint(&store.library, &fingerprint));
-    CHECK_EQUAL(123, fingerprint);
-    HalFile replacement;
-    CHECK(hal_file_open(&replacement, LIBRARY_STORE_PATH));
-    int opened = fake_hal_open_files();
-    library_store_invalidate(&store);
-    CHECK_EQUAL(opened, fake_hal_open_files());
-    CHECK(hal_file_read(replacement, 0, &byte, 1));
-    hal_file_close(&replacement);
+    fake_hal_add_file(RECENT_STORE_PATH, recent, sizeof recent);
+    fake_hal_add_file(PLAYER_RESUME_PATH, resume, sizeof resume);
+    CardFilesReport report = card_files_prepare(NULL);
+    CHECK(!report.card_full);
+    HalFile file;
+    uint8_t actual[4096];
+    CHECK(hal_file_open(&file, RECENT_STORE_PATH));
+    CHECK_EQUAL(RECENT_FILE_BYTES, file.size);
+    CHECK(hal_file_read(file, 0, actual, sizeof recent));
+    CHECK(memcmp(actual, recent, sizeof recent) == 0);
+    hal_file_close(&file);
+    CHECK(hal_file_open(&file, PLAYER_RESUME_PATH));
+    CHECK_EQUAL(CARD_FILE_SMALL_BYTES, file.size);
+    CHECK(hal_file_read(file, 0, actual, sizeof resume));
+    CHECK(memcmp(actual, resume, sizeof resume) == 0);
+    hal_file_close(&file);
+}
+
+static void failed_card_growth_keeps_the_original_recent_data(void)
+{
+    uint8_t recent[4096] = {'E', 'R', 'C', 'T', 1};
+    recent[4095] = 0x5a;
+    fake_hal_reset();
+    fake_hal_add_file(RECENT_STORE_PATH, recent, sizeof recent);
+    fake_hal_set_grow_limit(sizeof recent);
+    CardFilesReport report = card_files_prepare(NULL);
+    CHECK(report.card_full);
+    HalFile file;
+    uint8_t actual[4096];
+    CHECK(hal_file_open(&file, RECENT_STORE_PATH));
+    CHECK_EQUAL(sizeof recent, file.size);
+    CHECK(hal_file_read(file, 0, actual, sizeof actual));
+    CHECK(memcmp(actual, recent, sizeof recent) == 0);
+    hal_file_close(&file);
 }
 
 int main(void)
 {
     static const TestCase cases[] = {
-        TEST_CASE(invalidating_a_library_drops_cached_rows_without_closing_a_new_handle),
+        TEST_CASE(preparing_card_files_grows_without_changing_legacy_data),
+        TEST_CASE(failed_card_growth_keeps_the_original_recent_data),
         TEST_CASE(without_a_file_the_defaults_are_used),
         TEST_CASE(saved_settings_are_loaded_again),
         TEST_CASE(unchanged_settings_are_not_written_again),
@@ -310,14 +227,6 @@ int main(void)
         TEST_CASE(a_32_byte_version_8_settings_file_is_saved_at_the_current_size),
         TEST_CASE(the_orientation_is_loaded_again),
         TEST_CASE(hardware_settings_reach_the_hal),
-        TEST_CASE(toggling_an_album_adds_it_and_saves),
-        TEST_CASE(favorites_are_loaded_again),
-        TEST_CASE(an_empty_favorites_list_answers_without_reading_the_library),
-        TEST_CASE(the_covers_file_is_sized_with_room_to_spare),
-        TEST_CASE(a_covers_file_that_fits_the_albums_is_left_alone),
-        TEST_CASE(a_covers_file_grows_for_more_albums),
-        TEST_CASE(a_card_without_room_to_spare_gets_room_for_just_the_albums),
-        TEST_CASE(without_a_covers_file_nothing_grows),
         TEST_CASE(a_file_preset_is_loaded_and_applied),
         TEST_CASE(a_missing_file_preset_falls_back_to_off),
     };

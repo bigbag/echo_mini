@@ -5,7 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
-import demo_library
+import demo_card
 import scene_compile
 import theme_pack
 
@@ -134,7 +134,7 @@ def build(arguments):
     for name in PAGE_FILES:
         shutil.copyfile(arguments.pages / name, output / name)
     shutil.copyfile(arguments.module, output / MODULE)
-    demo_library.build(output)
+    demo_card.build(output)
     described = schema(arguments.themes, arguments.definitions)
     described["faces"] = glyph_faces(arguments.glyphs, arguments.packs)
     for face in described["faces"]:

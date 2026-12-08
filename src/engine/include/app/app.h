@@ -41,8 +41,7 @@ void app_choice_show(const char *title, const StringId *options, int count, int 
                      int cancelled);
 int app_choice_step(void);
 void app_choice_close(void);
-void app_request_rescan(void);
-void app_request_rescan_if_music_changed(void);
+void app_usb_written(void);
 void app_show_splash(void);
 bool app_charging(void);
 bool app_idle(void);

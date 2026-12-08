@@ -1,1024 +1,661 @@
+#include <stdio.h>
 #include <string.h>
 
-#include "big_library.h"
 #include "check.h"
 #include "engine/player.h"
 #include "fake_hal.h"
-#include "fixture_library.h"
-#include "hal/storage.h"
-#include "library/block_cache.h"
-#include "playback/resume_state.h"
 
-enum {
-    BACK_IN_BLACK = 0,
-    HELLS_BELLS = 0,
-    SHOOT_TO_THRILL = 1,
-    HELP = 2,
-    ARMY_OF_ME = 3,
-    LATE_IN_TRACK_MS = 5000,
-    EARLY_IN_TRACK_MS = 1000,
-    SEED = 7
-};
-
-static const char HELLS_BELLS_PATH[] = "/AC DC/Back In Black/1-01 - Hells Bells.flac";
-static const char SHOOT_TO_THRILL_PATH[] = "/AC DC/Back In Black/1-02 - Shoot to Thrill.flac";
-static const char HELP_PATH[] = "/Various Artists/The Best of Something/01 - Help!.flac";
-static const char ARMY_OF_ME_PATH[] = "/Various Artists/The Best of Something/02 - Army of Me.flac";
-
-static FixtureLibrary fixture;
 static Player player;
+static uint8_t tagged_audio[65536];
+static uint32_t tagged_audio_size;
+static const uint8_t cue[] = "TITLE \"Album\"\n"
+                             "FILE \"image.mp3\" MP3\n"
+                             "  TRACK 01 AUDIO\n    TITLE \"First\"\n    INDEX 01 00:00:00\n"
+                             "  TRACK 02 AUDIO\n    TITLE \"Second\"\n    INDEX 01 00:00:25\n"
+                             "  TRACK 03 AUDIO\n    TITLE \"Third\"\n    INDEX 01 00:00:50\n";
+static const uint8_t list[] = "1.mp3\n2.mp3\n";
 
-static BrowseQuery back_in_black(void)
+static void add(const char *folder, const char *name, const char *path)
 {
-    return (BrowseQuery){.kind = BROWSE_ALBUM_TRACKS,
-                         .group = LIBRARY_ARTISTS,
-                         .subject = BACK_IN_BLACK,
-                         .artist = LIBRARY_NONE};
+    fake_hal_add_directory_entry(folder, name, false, false);
+    fake_hal_add_file(path, tagged_audio, tagged_audio_size);
 }
 
-static Player *fresh_player(void)
+static void setup(void)
 {
+    if (!tagged_audio_size) {
+        FILE *file = fopen(ECHO_FIXTURE_DIR "/tags/id3v24.mp3", "rb");
+        CHECK(file != NULL);
+        tagged_audio_size = (uint32_t)fread(tagged_audio, 1, sizeof tagged_audio, file);
+        CHECK(tagged_audio_size > 0 && !ferror(file) && feof(file));
+        fclose(file);
+    }
     fake_hal_reset();
-    player_init(&player, fixture_library_open(&fixture));
-    return &player;
+    fake_hal_add_file(PLAYER_RESUME_PATH, NULL, 4096);
+    add("/Album", "1.mp3", "/Album/1.mp3");
+    add("/Album", "2.mp3", "/Album/2.mp3");
+    add("/Other", "3.mp3", "/Other/3.mp3");
+    add("/Album", "image.mp3", "/Album/image.mp3");
+    fake_hal_add_file("/Album/album.cue", cue, sizeof cue - 1);
+    fake_hal_add_file("/Album/list.m3u", list, sizeof list - 1);
+    player_init(&player);
+    player.folder_order = FOLDER_ORDER_NAMES;
 }
 
-static Player *playing(uint32_t position)
+static void start(void)
 {
-    Player *started = fresh_player();
-    CHECK(player_play_list(started, back_in_black(), position, SEED));
-    return started;
+    setup();
+    CHECK(player_play_path(&player, "/Album/1.mp3", 0, 7));
 }
 
-static bool path_is(const char *actual, const char *expected)
+static void direct_playback_uses_folder_and_gapless_handover(void)
 {
-    return actual != NULL && strcmp(expected, actual) == 0;
-}
-
-static void playing_a_list_starts_the_selected_track(void)
-{
-    Player *started = playing(0);
-    CHECK(path_is(fake_hal_audio_playing_path(), HELLS_BELLS_PATH));
-    CHECK_EQUAL(0, fake_hal_audio_play_start());
-    PlayerStatus status = player_status(started);
-    CHECK_EQUAL(PLAYER_PLAYING, status.state);
-    CHECK(status.has_track);
-    CHECK_EQUAL(HELLS_BELLS, status.track);
-    CHECK_EQUAL(60000, status.duration_ms);
-}
-
-static const HalAudioFormat HI_RES_FLAC = {.codec = HAL_AUDIO_CODEC_FLAC,
-                                           .sample_rate = 96000,
-                                           .bits_per_sample = 24,
-                                           .channels = 2,
-                                           .bitrate_kbps = 2304};
-
-static void the_status_carries_the_playing_tracks_format(void)
-{
-    Player *started = playing(0);
-    fake_hal_audio_set_format(HI_RES_FLAC);
-    HalAudioFormat format = player_status(started).format;
-    CHECK_EQUAL(HAL_AUDIO_CODEC_FLAC, format.codec);
-    CHECK_EQUAL(96000, format.sample_rate);
-    CHECK_EQUAL(24, format.bits_per_sample);
-    CHECK_EQUAL(2304, format.bitrate_kbps);
-}
-
-static void the_format_waits_for_the_audio_to_reach_the_track(void)
-{
-    Player *started = playing(0);
-    fake_hal_audio_set_format(HI_RES_FLAC);
-    fake_hal_audio_set_token(999);
-    CHECK_EQUAL(HAL_AUDIO_CODEC_UNKNOWN, player_status(started).format.codec);
-}
-
-static void the_status_counts_the_place_in_the_queue(void)
-{
-    Player *started = playing(0);
-    PlayerStatus status = player_status(started);
-    CHECK_EQUAL(1, status.place.number);
-    CHECK_EQUAL(2, status.place.total);
-}
-
-static void the_following_track_is_queued_for_gapless_playback(void)
-{
-    playing(0);
-    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
-}
-
-static void a_finished_track_moves_the_queue_on(void)
-{
-    Player *started = playing(0);
+    start();
+    PlayerStatus before = player_status(&player);
+    CHECK_EQUAL(PLAYER_PLAYING, before.state);
+    CHECK(before.has_track);
+    CHECK_EQUAL(1045, before.duration_ms);
+    CHECK_EQUAL(1, before.place.number);
+    CHECK_EQUAL(3, before.place.total);
+    CHECK(before.file && strcmp(before.file->path, "/Album/1.mp3") == 0);
+    CHECK(strcmp(before.file->title, "Svefn-g-englar \xe2\x9c\x93") == 0);
+    CHECK(strcmp(before.file->artist, "Sigur R\xc3\xb3s") == 0);
+    CHECK(strcmp(before.file->album, "\xc3\x81g\xc3\xa6tis byrjun") == 0);
+    CHECK(strcmp(fake_hal_audio_queued_path(), "/Album/2.mp3") == 0);
     fake_hal_audio_finish_track();
-    player_update(started, 100);
-    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
+    player_update(&player, 100);
+    PlayerStatus after = player_status(&player);
+    CHECK(after.file && strcmp(after.file->path, "/Album/2.mp3") == 0);
+    CHECK(before.track != after.track);
+    CHECK_EQUAL(1, fake_hal_audio_play_count());
+}
+
+static void failed_selection_preserves_the_active_queue(void)
+{
+    start();
+    uint32_t token = player_status(&player).track;
+    fake_hal_add_directory_entry("/Album", "missing.mp3", false, false);
+    CHECK(!player_play_path(&player, "/Album/missing.mp3", 0, 7));
+    CHECK(!player_play_path(&player, "/Missing/no.mp3", 0, 7));
+    CHECK(strcmp(player_status(&player).file->path, "/Album/1.mp3") == 0);
+    CHECK_EQUAL(token, player_status(&player).track);
+    CHECK(strcmp(fake_hal_audio_queued_path(), "/Album/2.mp3") == 0);
+    player_skip(&player, 1);
+    CHECK(strcmp(fake_hal_audio_playing_path(), "/Album/2.mp3") == 0);
+}
+
+static void missing_files_do_not_block_gapless_or_manual_navigation(void)
+{
+    setup();
+    add("/Gaps", "1.mp3", "/Gaps/1.mp3");
+    fake_hal_add_directory_entry("/Gaps", "2.mp3", false, false);
+    add("/Gaps", "3.mp3", "/Gaps/3.mp3");
+    CHECK(player_play_path(&player, "/Gaps/1.mp3", 0, 7));
+    CHECK(!player_play_path(&player, "/Gaps/2.mp3", 0, 7));
+    CHECK(strcmp(fake_hal_audio_queued_path(), "/Gaps/3.mp3") == 0);
+    fake_hal_audio_finish_track();
+    player_update(&player, 100);
+    CHECK(strcmp(player_status(&player).file->path, "/Gaps/3.mp3") == 0);
+    player_skip(&player, -1);
+    CHECK(strcmp(player_status(&player).file->path, "/Gaps/1.mp3") == 0);
+    player_skip(&player, 1);
+    CHECK(strcmp(player_status(&player).file->path, "/Gaps/3.mp3") == 0);
+    player_skip(&player, -1);
+    fake_hal_audio_fail_track();
+    player_update(&player, 200);
+    CHECK(strcmp(player_status(&player).file->path, "/Gaps/3.mp3") == 0);
+}
+
+static void missing_remaining_files_terminate_lookahead_and_navigation(void)
+{
+    setup();
+    add("/Gaps", "1.mp3", "/Gaps/1.mp3");
+    fake_hal_add_directory_entry("/Gaps", "2.mp3", false, false);
+    fake_hal_add_directory_entry("/Gaps", "3.mp3", false, false);
+    CHECK(player_play_path(&player, "/Gaps/1.mp3", 0, 7));
     CHECK(fake_hal_audio_queued_path() == NULL);
-    CHECK_EQUAL(1, fake_hal_audio_play_count());
+    player_skip(&player, 1);
+    CHECK(strcmp(player_status(&player).file->path, "/Gaps/1.mp3") == 0);
+    player_set_repeat(&player, REPEAT_ALL);
+    CHECK(strcmp(fake_hal_audio_queued_path(), "/Gaps/1.mp3") == 0);
 }
 
-static void the_end_of_the_queue_stops_playback(void)
+static void shuffled_navigation_skips_an_unreadable_fat_entry(void)
 {
-    Player *started = playing(1);
+    bool found = false;
+    FileTrack later;
+    for (uint32_t seed = 0; seed < 256; seed++) {
+        setup();
+        add("/Gaps", "1.mp3", "/Gaps/1.mp3");
+        fake_hal_add_directory_entry("/Gaps", "2.mp3", false, false);
+        add("/Gaps", "3.mp3", "/Gaps/3.mp3");
+        CHECK(player_play_path(&player, "/Gaps/1.mp3", 0, seed));
+        player_set_shuffle(&player, SHUFFLE_SONGS, seed);
+        PlayQueueCursor missing, next;
+        FileTrack unavailable;
+        if (play_queue_neighbor(&player.queue, 1, false, &missing) &&
+            !play_queue_track_at(&player.queue, missing, &unavailable) &&
+            play_queue_step(&player.queue, missing, 1, false, &next) &&
+            play_queue_track_at(&player.queue, next, &later)) {
+            found = true;
+            break;
+        }
+    }
+    CHECK(found);
+    CHECK(strcmp(later.path, "/Gaps/3.mp3") == 0);
+    CHECK(strcmp(fake_hal_audio_queued_path(), later.path) == 0);
+    player_skip(&player, 1);
+    CHECK(strcmp(player_status(&player).file->path, later.path) == 0);
+}
+
+static void missing_playlist_entry_is_skipped_but_not_selected_explicitly(void)
+{
+    static const uint8_t entries[] = "1.mp3\nmissing.mp3\n2.mp3\n";
+    setup();
+    fake_hal_add_file("/Album/gaps.m3u", entries, sizeof entries - 1);
+    CHECK(player_play_entry(&player, "/Album/gaps.m3u", 0, 7));
+    CHECK(!player_play_entry(&player, "/Album/gaps.m3u", 1, 7));
+    CHECK(strcmp(player_status(&player).file->path, "/Album/1.mp3") == 0);
+    CHECK(strcmp(fake_hal_audio_queued_path(), "/Album/2.mp3") == 0);
     fake_hal_audio_finish_track();
-    player_update(started, 100);
-    CHECK_EQUAL(PLAYER_IDLE, player_status(started).state);
+    player_update(&player, 100);
+    CHECK(strcmp(player_status(&player).file->path, "/Album/2.mp3") == 0);
+    player_skip(&player, -1);
+    CHECK(strcmp(player_status(&player).file->path, "/Album/1.mp3") == 0);
 }
 
-static void repeat_one_queues_the_same_track(void)
+static void unicode_paths_and_shuffle_keep_the_selected_file(void)
 {
-    Player *started = playing(0);
-    player_set_repeat(started, REPEAT_ONE);
-    CHECK(path_is(fake_hal_audio_queued_path(), HELLS_BELLS_PATH));
+    setup();
+    add("/Bj\xc3\xb6rk", "J\xc3\xb3ga.mp3", "/Bj\xc3\xb6rk/J\xc3\xb3ga.mp3");
+    CHECK(player_play_path(&player, "/Bj\xc3\xb6rk/J\xc3\xb3ga.mp3", 500, 7));
+    CHECK(strcmp(player_status(&player).file->path, "/Bj\xc3\xb6rk/J\xc3\xb3ga.mp3") == 0);
+    CHECK_EQUAL(500, player_status(&player).position_ms);
+    CHECK(player_play_path(&player, "/Album/2.mp3", 0, 7));
+    uint32_t token = player_status(&player).track;
+    int plays = fake_hal_audio_play_count();
+    player_set_shuffle(&player, SHUFFLE_SONGS, 17);
+    CHECK_EQUAL(token, player_status(&player).track);
+    CHECK_EQUAL(plays, fake_hal_audio_play_count());
+    CHECK(strcmp(player_status(&player).file->path, "/Album/2.mp3") == 0);
+    CHECK(fake_hal_audio_queued_path() != NULL);
+    player_set_shuffle(&player, SHUFFLE_OFF, 17);
+    CHECK(strcmp(fake_hal_audio_queued_path(), "/Album/image.mp3") == 0);
 }
 
-static void repeat_all_wraps_back_to_the_first_track(void)
+static void previous_restart_and_paused_skip_keep_their_positions(void)
 {
-    Player *started = playing(1);
-    player_set_repeat(started, REPEAT_ALL);
-    CHECK(path_is(fake_hal_audio_queued_path(), HELLS_BELLS_PATH));
-}
-
-static void starting_a_track_hands_its_replay_gain_to_the_audio_driver(void)
-{
-    hal_audio_set_replay_gain(9, 9, true);
-    Player *started = playing(0);
-    FakeReplayGain gain = fake_hal_audio_replay_gain();
-    CHECK_EQUAL(0, gain.track);
-    CHECK(!gain.album_known);
-    hal_audio_set_replay_gain(9, 9, true);
-    player_skip(started, 1);
-    CHECK_EQUAL(0, fake_hal_audio_replay_gain().track);
-}
-
-static void skipping_forward_plays_the_next_track(void)
-{
-    Player *started = playing(0);
-    player_skip(started, 1);
-    CHECK(path_is(fake_hal_audio_playing_path(), SHOOT_TO_THRILL_PATH));
-    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
-}
-
-static void skipping_while_paused_stays_paused_on_the_next_track(void)
-{
-    Player *started = playing(0);
-    player_toggle_pause(started);
-    player_skip(started, 1);
-    PlayerStatus status = player_status(started);
-    CHECK_EQUAL(PLAYER_PAUSED, status.state);
-    CHECK_EQUAL(SHOOT_TO_THRILL, status.track);
-    CHECK_EQUAL(0, status.position_ms);
-    CHECK_EQUAL(1, fake_hal_audio_play_count());
-    player_toggle_pause(started);
-    CHECK_EQUAL(PLAYER_PLAYING, player_status(started).state);
-    CHECK(path_is(fake_hal_audio_playing_path(), SHOOT_TO_THRILL_PATH));
-    CHECK_EQUAL(2, fake_hal_audio_play_count());
-}
-
-static void skipping_back_while_paused_stays_paused(void)
-{
-    Player *started = playing(1);
-    player_toggle_pause(started);
-    fake_hal_audio_set_position(EARLY_IN_TRACK_MS);
-    player_skip(started, -1);
-    CHECK_EQUAL(PLAYER_PAUSED, player_status(started).state);
-    CHECK_EQUAL(HELLS_BELLS, player_status(started).track);
-    player_skip(started, 1);
-    CHECK_EQUAL(PLAYER_PAUSED, player_status(started).state);
-    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
-    CHECK_EQUAL(1, fake_hal_audio_play_count());
-}
-
-static void skipping_back_early_plays_the_previous_track(void)
-{
-    Player *started = playing(1);
-    fake_hal_audio_set_position(EARLY_IN_TRACK_MS);
-    player_skip(started, -1);
-    CHECK(path_is(fake_hal_audio_playing_path(), HELLS_BELLS_PATH));
-}
-
-static void skipping_back_late_restarts_the_track(void)
-{
-    Player *started = playing(1);
-    fake_hal_audio_set_position(LATE_IN_TRACK_MS);
-    player_skip(started, -1);
-    CHECK_EQUAL(1, fake_hal_audio_seek_count());
+    start();
+    player_skip(&player, 1);
+    fake_hal_audio_set_position(5000);
+    player_skip(&player, -1);
     CHECK_EQUAL(0, fake_hal_audio_last_seek());
-    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
-}
-
-static void skipping_back_from_the_first_track_restarts_it(void)
-{
-    Player *started = playing(0);
-    player_skip(started, -1);
-    CHECK_EQUAL(1, fake_hal_audio_seek_count());
-    CHECK_EQUAL(HELLS_BELLS, player_status(started).track);
-}
-
-static void seeking_moves_the_playing_track(void)
-{
-    Player *started = playing(0);
-    player_seek(started, 42000);
-    CHECK_EQUAL(1, fake_hal_audio_seek_count());
-    CHECK_EQUAL(42000, fake_hal_audio_last_seek());
-    CHECK_EQUAL(42000, player_status(started).position_ms);
-}
-
-static void seeking_a_resumed_track_moves_where_it_will_start(void)
-{
-    Player *started = playing(1);
-    CHECK(player_save(started));
-    Player resumed;
-    player_init(&resumed, &fixture.library);
-    CHECK(player_restore(&resumed));
-    player_seek(&resumed, 9000);
-    CHECK_EQUAL(9000, player_status(&resumed).position_ms);
-    player_toggle_pause(&resumed);
+    fake_hal_audio_set_position(1000);
+    player_toggle_pause(&player);
+    player_skip(&player, -1);
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&player).state);
+    CHECK(strcmp(player_status(&player).file->path, "/Album/1.mp3") == 0);
+    player_seek(&player, 9000);
+    player_toggle_pause(&player);
     CHECK_EQUAL(9000, fake_hal_audio_play_start());
 }
 
-static void seeking_while_paused_survives_a_restart(void)
+static void repeat_changes_preserve_a_taken_next_track(void)
 {
-    Player *started = playing(1);
-    player_toggle_pause(started);
-    player_flush_save(started);
-    Player resumed;
-    player_init(&resumed, &fixture.library);
-    CHECK(player_restore(&resumed));
-    player_seek(&resumed, 29000);
-    player_flush_save(&resumed);
-    Player restarted;
-    player_init(&restarted, &fixture.library);
-    CHECK(player_restore(&restarted));
-    CHECK_EQUAL(PLAYER_PAUSED, player_status(&restarted).state);
-    CHECK_EQUAL(29000, player_status(&restarted).position_ms);
-}
-
-static void folder_playback_advances_and_stops_at_the_folder_end(void)
-{
-    Player *started = fresh_player();
-    CHECK(player_play_path(started, HELLS_BELLS_PATH, 0, SEED));
-    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
+    start();
+    fake_hal_audio_take_next();
+    player_set_repeat(&player, REPEAT_ONE);
     fake_hal_audio_finish_track();
-    player_update(started, 100);
-    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
-    CHECK(fake_hal_audio_queued_path() == NULL);
-    fake_hal_audio_finish_track();
-    player_update(started, 200);
-    CHECK_EQUAL(PLAYER_IDLE, player_status(started).state);
-}
-
-static void album_shuffle_cannot_leave_a_folder_queue(void)
-{
-    Player *started = fresh_player();
-    player_set_shuffle(started, SHUFFLE_ALBUMS, SEED);
-    CHECK(player_play_path(started, HELLS_BELLS_PATH, 0, SEED));
-    CHECK_EQUAL(2, player_status(started).place.total);
-    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
-    player_set_shuffle(started, SHUFFLE_OFF, SEED);
-    player_set_shuffle(started, SHUFFLE_ALBUMS, SEED);
-    CHECK_EQUAL(2, player_status(started).place.total);
-    fake_hal_audio_finish_track();
-    player_update(started, 100);
-    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
-    CHECK(fake_hal_audio_queued_path() == NULL);
-}
-
-typedef struct CountedSource {
-    ByteSource source;
-    uint32_t reads;
-} CountedSource;
-
-static bool counted_read(void *context, uint32_t offset, void *buffer, uint32_t length)
-{
-    CountedSource *counted = context;
-    counted->reads++;
-    return counted->source.read(counted->source.context, offset, buffer, length);
-}
-
-static void opening_a_file_does_not_read_the_whole_library(void)
-{
-    BigLibrary big;
-    Library *library = big_library_open(&big, 512, 16);
-    CountedSource counted = {.source = library->source};
-    BlockCache cache;
-    ByteSource source = {.read = counted_read, .context = &counted};
-    block_cache_init(&cache, source, big.size);
-    library->source = block_cache_source(&cache);
-    fake_hal_reset();
-    player_init(&player, library);
-    block_cache_init(&cache, source, big.size);
-    counted.reads = 0;
-    const char *path = "/Artist 00031/Album 00031/00511.mp3";
-    bool played = player_play_path(&player, path, 0, SEED);
-    bool correct_path = path_is(fake_hal_audio_playing_path(), path);
-    uint32_t total = player_status(&player).place.total;
-    big_library_close(&big);
-    CHECK(played);
-    CHECK(correct_path);
-    CHECK_EQUAL(16, total);
-    CHECK(counted.reads <= 64);
-}
-
-static void unicode_paths_open_the_exact_file(void)
-{
-    Player *started = fresh_player();
-    const char *path = "/Björk/Homogenic/02 - Jóga.flac";
-    CHECK(player_play_path(started, path, 1234, SEED));
-    CHECK(path_is(fake_hal_audio_playing_path(), path));
-    CHECK_EQUAL(1234, player_status(started).position_ms);
-    CHECK_EQUAL(2, player_status(started).place.total);
-}
-
-static void invalid_folder_links_keep_playback_and_pending_tracks(void)
-{
-    Player *started = playing(0);
-    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_play_next(started, HELP));
-    uint32_t root = fixture.library.sections[LIBRARY_FOLDERS].offset;
-    memset(fixture.bytes + root + 8, 0xff, 4);
-    CHECK(!player_play_path(started, SHOOT_TO_THRILL_PATH, 0, SEED));
-    CHECK(path_is(fake_hal_audio_playing_path(), HELLS_BELLS_PATH));
-    CHECK_EQUAL(1, started->up_next.count);
-}
-
-static void selecting_a_file_replaces_pending_tracks_from_another_book(void)
-{
-    Player *started = playing(0);
-    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_play_next(started, HELP));
-    CHECK(player_play_path(started, HELLS_BELLS_PATH, 0, SEED));
-    CHECK_EQUAL(0, started->up_next.count);
-    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
-    CHECK(player_save(started));
-    Player restored;
-    player_init(&restored, &fixture.library);
-    CHECK(player_restore(&restored));
-    CHECK_EQUAL(0, restored.up_next.count);
-}
-
-static void pausing_and_resuming_follow_the_toggle(void)
-{
-    Player *started = playing(0);
-    player_toggle_pause(started);
-    CHECK_EQUAL(HAL_AUDIO_PAUSED, fake_hal_audio_state());
-    CHECK_EQUAL(PLAYER_PAUSED, player_status(started).state);
-    player_toggle_pause(started);
-    CHECK_EQUAL(HAL_AUDIO_PLAYING, fake_hal_audio_state());
-    CHECK_EQUAL(PLAYER_PLAYING, player_status(started).state);
-}
-
-static void an_unplayable_track_is_skipped(void)
-{
-    Player *started = playing(0);
-    fake_hal_audio_fail_track();
-    player_update(started, 100);
-    CHECK(path_is(fake_hal_audio_playing_path(), SHOOT_TO_THRILL_PATH));
-    CHECK_EQUAL(PLAYER_PLAYING, player_status(started).state);
-}
-
-static void a_chosen_track_that_cannot_open_is_skipped(void)
-{
-    Player *started = fresh_player();
-    fake_hal_audio_refuse_plays(1);
-    CHECK(player_play_list(started, back_in_black(), 0, SEED));
-    CHECK(path_is(fake_hal_audio_playing_path(), SHOOT_TO_THRILL_PATH));
-    CHECK_EQUAL(PLAYER_PLAYING, player_status(started).state);
-}
-
-static void a_next_track_that_cannot_open_is_skipped_around_with_repeat_all(void)
-{
-    Player *started = fresh_player();
-    player_set_repeat(started, REPEAT_ALL);
-    CHECK(player_play_list(started, back_in_black(), 0, SEED));
-    fake_hal_audio_fail_track();
-    fake_hal_audio_refuse_plays(1);
-    player_update(started, 100);
-    CHECK(path_is(fake_hal_audio_playing_path(), HELLS_BELLS_PATH));
-    CHECK_EQUAL(PLAYER_PLAYING, player_status(started).state);
-}
-
-static void the_player_stops_when_no_track_can_play(void)
-{
-    Player *started = fresh_player();
-    player_set_repeat(started, REPEAT_ALL);
-    fake_hal_audio_refuse_plays(100);
-    CHECK(!player_play_list(started, back_in_black(), 0, SEED));
-    CHECK_EQUAL(PLAYER_IDLE, player_status(started).state);
-    CHECK(fake_hal_audio_play_count() <= 3);
-}
-
-static void each_refused_track_is_counted_with_its_reason(void)
-{
-    Player *started = fresh_player();
-    fake_hal_audio_set_refusal(
-        (HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_RATE, .sample_rate = 192000});
-    fake_hal_audio_refuse_plays(1);
-    CHECK(player_play_list(started, back_in_black(), 0, SEED));
-    CHECK_EQUAL(1u, started->refusal_count);
-    CHECK_EQUAL(HAL_AUDIO_PROBLEM_RATE, started->refusal.problem);
-    CHECK_EQUAL(192000u, started->refusal.sample_rate);
-}
-
-static void refusals_explain_themselves(void)
-{
-    char text[48];
-    player_refusal_text((HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_RATE, .sample_rate = 192000},
-                        text, sizeof text);
-    CHECK(path_is(text, "192 kHz isn't supported yet"));
-    player_refusal_text((HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_RATE, .sample_rate = 384000},
-                        text, sizeof text);
-    CHECK(path_is(text, "384 kHz isn't supported yet"));
-    player_refusal_text((HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_FORMAT}, text, sizeof text);
-    CHECK(path_is(text, "This file type isn't supported yet"));
-    player_refusal_text((HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_UNREADABLE}, text,
-                        sizeof text);
-    CHECK(path_is(text, "Couldn't read the track"));
-}
-
-static void pulling_the_headphones_out_pauses_playback(void)
-{
-    Player *started = playing(0);
-    fake_hal_audio_set_jack(HAL_AUDIO_JACK_NONE);
-    player_update(started, 100);
-    CHECK_EQUAL(PLAYER_PAUSED, player_status(started).state);
-    CHECK_EQUAL(HAL_AUDIO_PAUSED, fake_hal_audio_state());
-}
-
-static void plugging_the_headphones_back_in_does_not_resume(void)
-{
-    Player *started = playing(0);
-    fake_hal_audio_set_jack(HAL_AUDIO_JACK_NONE);
-    player_update(started, 100);
-    fake_hal_audio_set_jack(HAL_AUDIO_JACK_SINGLE_ENDED);
-    player_update(started, 200);
-    CHECK_EQUAL(PLAYER_PAUSED, player_status(started).state);
-}
-
-static void switching_from_one_jack_to_the_other_keeps_playing(void)
-{
-    Player *started = playing(0);
-    fake_hal_audio_set_jack(HAL_AUDIO_JACK_BALANCED);
-    player_update(started, 100);
-    CHECK_EQUAL(PLAYER_PLAYING, player_status(started).state);
-}
-
-static void starting_with_nothing_plugged_in_still_plays(void)
-{
-    fake_hal_reset();
-    fake_hal_audio_set_jack(HAL_AUDIO_JACK_NONE);
-    player_init(&player, fixture_library_open(&fixture));
-    CHECK(player_play_list(&player, back_in_black(), 0, SEED));
     player_update(&player, 100);
-    CHECK_EQUAL(PLAYER_PLAYING, player_status(&player).state);
+    CHECK(strcmp(player_status(&player).file->path, "/Album/2.mp3") == 0);
+    CHECK(strcmp(fake_hal_audio_queued_path(), "/Album/2.mp3") == 0);
 }
 
-static void volume_changes_are_clamped_and_sent(void)
+static void shuffle_changes_preserve_a_taken_next_track(void)
 {
-    Player *started = playing(0);
-    CHECK_EQUAL(PLAYER_DEFAULT_VOLUME, player_status(started).volume);
-    player_change_volume(started, 100);
-    CHECK_EQUAL(HAL_AUDIO_VOLUME_MAX, player_status(started).volume);
-    CHECK_EQUAL(HAL_AUDIO_VOLUME_MAX, fake_hal_audio_volume());
-    player_change_volume(started, -100);
-    CHECK_EQUAL(0, fake_hal_audio_volume());
+    start();
+    fake_hal_audio_take_next();
+    player_set_shuffle(&player, SHUFFLE_SONGS, 17);
+    fake_hal_audio_finish_track();
+    player_update(&player, 100);
+    CHECK(strcmp(player_status(&player).file->path, "/Album/2.mp3") == 0);
+    CHECK_EQUAL(SHUFFLE_SONGS, player_status(&player).shuffle);
+    CHECK_EQUAL(SHUFFLE_SONGS, player.queue.shuffle);
 }
 
-static void changing_shuffle_keeps_the_current_track_playing(void)
+static void failed_shuffle_changes_keep_the_prepared_successor(void)
 {
-    Player *started = playing(0);
-    player_set_shuffle(started, SHUFFLE_SONGS, SEED);
+    for (unsigned disable = 0; disable < 2; disable++) {
+        start();
+        if (disable) {
+            player_set_shuffle(&player, SHUFFLE_SONGS, 17);
+        }
+        char next[PLAYER_PATH_CAPACITY];
+        strcpy(next, fake_hal_audio_queued_path());
+        ShuffleMode before = player.queue.shuffle;
+        ShuffleMode wanted = disable ? SHUFFLE_OFF : SHUFFLE_SONGS;
+        uint32_t token = player_status(&player).track;
+        fake_hal_set_empty_card(true);
+        player_set_shuffle(&player, wanted, 23);
+        CHECK_EQUAL(before, player.queue.shuffle);
+        CHECK_EQUAL(token, player_status(&player).track);
+        CHECK(strcmp(next, fake_hal_audio_queued_path()) == 0);
+        fake_hal_set_empty_card(false);
+        fake_hal_audio_finish_track();
+        player_update(&player, 100);
+        CHECK(strcmp(next, player_status(&player).file->path) == 0);
+        CHECK_EQUAL(wanted, player.queue.shuffle);
+        CHECK_EQUAL(1, fake_hal_audio_play_count());
+    }
+}
+
+static void shuffle_preparation_preserves_a_successor_that_becomes_current(void)
+{
+    start();
+    uint32_t token = player_status(&player).track;
+    fake_hal_audio_finish_on_service();
+    player_set_shuffle(&player, SHUFFLE_SONGS, 17);
+    PlayerStatus status = player_status(&player);
+    CHECK(strcmp(status.file->path, "/Album/2.mp3") == 0);
+    CHECK(strcmp(fake_hal_audio_playing_path(), "/Album/2.mp3") == 0);
+    CHECK(token != status.track);
+    CHECK_EQUAL(SHUFFLE_SONGS, player.queue.shuffle);
     CHECK_EQUAL(1, fake_hal_audio_play_count());
-    CHECK_EQUAL(HELLS_BELLS, player_status(started).track);
-    CHECK_EQUAL(SHUFFLE_SONGS, player_status(started).shuffle);
-    CHECK(fake_hal_audio_queued_path() != NULL);
 }
 
-static void a_saved_session_resumes_paused_at_its_position(void)
+static void eof_resets_replay_and_saved_positions(void)
 {
-    Player *started = playing(1);
-    fake_hal_audio_set_position(42000);
-    CHECK(player_save(started));
-    int plays_before = fake_hal_audio_play_count();
-    Player resumed;
-    player_init(&resumed, &fixture.library);
-    CHECK(player_restore(&resumed));
-    PlayerStatus status = player_status(&resumed);
-    CHECK_EQUAL(PLAYER_PAUSED, status.state);
-    CHECK_EQUAL(SHOOT_TO_THRILL, status.track);
-    CHECK_EQUAL(42000, status.position_ms);
-    CHECK_EQUAL(plays_before, fake_hal_audio_play_count());
-    player_toggle_pause(&resumed);
-    CHECK(path_is(fake_hal_audio_playing_path(), SHOOT_TO_THRILL_PATH));
-    CHECK_EQUAL(42000, fake_hal_audio_play_start());
+    static const PlaybackLocation cases[] = {
+        {.path = "/Other/3.mp3", .position_ms = 500},
+        {.path = "/Album/image.mp3", .source = "/Album/album.cue", .position_ms = 766, .entry = 2}};
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        setup();
+        CHECK(player_play_location(&player, &cases[i], 7, false));
+        CHECK(fake_hal_audio_queued_path() == NULL);
+        fake_hal_audio_finish_track();
+        player_update(&player, 100);
+        CHECK_EQUAL(PLAYER_IDLE, player_status(&player).state);
+        CHECK_EQUAL(0, player_status(&player).position_ms);
+        CHECK(player_save(&player));
+        Player restored;
+        player_init(&restored);
+        CHECK(player_restore(&restored));
+        CHECK_EQUAL(0, player_status(&restored).position_ms);
+        CHECK_EQUAL(cases[i].entry, player_status(&restored).entry);
+        player_toggle_pause(&player);
+        CHECK_EQUAL(0, fake_hal_audio_play_start());
+        CHECK_EQUAL(PLAYER_PLAYING, player_status(&player).state);
+    }
 }
 
-static void a_session_from_another_library_is_ignored(void)
+static void shuffled_gapless_handover_keeps_the_source_ordinal(void)
 {
-    fresh_player();
-    ResumeState foreign = {.library_fingerprint = 1, .plan = {.source = back_in_black()}};
-    uint8_t bytes[RESUME_STATE_SIZE];
-    resume_state_encode(&foreign, bytes);
-    hal_file_write("/.echo/resume.bin", bytes, sizeof bytes);
-    CHECK(!player_restore(&player));
+    bool found = false;
+    for (uint32_t seed = 0; seed < 256; seed++) {
+        start();
+        player_set_shuffle(&player, SHUFFLE_SONGS, seed);
+        if (player.queue.shuffle_offset != 0 && fake_hal_audio_queued_path()) {
+            found = true;
+            break;
+        }
+    }
+    CHECK(found);
+    char selected[PLAYER_PATH_CAPACITY];
+    strcpy(selected, fake_hal_audio_queued_path());
+    fake_hal_audio_finish_track();
+    player_update(&player, 100);
+    CHECK(strcmp(player_status(&player).file->path, selected) == 0);
+    player_set_shuffle(&player, SHUFFLE_OFF, 0);
+    if (strcmp(selected, "/Album/2.mp3") == 0) {
+        CHECK(strcmp(fake_hal_audio_queued_path(), "/Album/image.mp3") == 0);
+    } else {
+        CHECK(strcmp(selected, "/Album/image.mp3") == 0);
+        CHECK(fake_hal_audio_queued_path() == NULL);
+    }
+}
+
+static void jumping_past_a_paused_spoken_file_keeps_the_next_file_paused(void)
+{
+    setup();
+    add("/Audiobooks/Book", "1.mp3", "/Audiobooks/Book/1.mp3");
+    add("/Audiobooks/Book", "2.mp3", "/Audiobooks/Book/2.mp3");
+    CHECK(player_play_path(&player, "/Audiobooks/Book/1.mp3", 0, 7));
+    CHECK(player_status(&player).spoken);
+    player_toggle_pause(&player);
+    player_jump(&player, 30000);
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&player).state);
+    CHECK(strcmp(player_status(&player).file->path, "/Audiobooks/Book/2.mp3") == 0);
+    CHECK_EQUAL(1, fake_hal_audio_play_count());
+    player_toggle_pause(&player);
+    CHECK(strcmp(fake_hal_audio_playing_path(), "/Audiobooks/Book/2.mp3") == 0);
+}
+
+static void pause_seek_queue_jump_and_repeat_obey_folder_order(void)
+{
+    start();
+    player_toggle_pause(&player);
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&player).state);
+    CHECK_EQUAL(HAL_AUDIO_PAUSED, fake_hal_audio_state());
+    CHECK(player_jump_to_queue(&player, (PlayQueueCursor){.position = 1}));
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&player).state);
+    CHECK(strcmp(player_status(&player).file->path, "/Album/2.mp3") == 0);
+    CHECK_EQUAL(1, fake_hal_audio_play_count());
+    player_seek(&player, 900);
+    player_toggle_pause(&player);
+    CHECK_EQUAL(PLAYER_PLAYING, player_status(&player).state);
+    CHECK_EQUAL(900, fake_hal_audio_play_start());
+    player_set_repeat(&player, REPEAT_ONE);
+    CHECK(strcmp(fake_hal_audio_queued_path(), "/Album/2.mp3") == 0);
+    player_set_repeat(&player, REPEAT_ALL);
+    CHECK(player_jump_to_queue(&player, (PlayQueueCursor){.position = 2}));
+    CHECK(strcmp(fake_hal_audio_queued_path(), "/Album/1.mp3") == 0);
+    player_set_repeat(&player, REPEAT_OFF);
+    CHECK(fake_hal_audio_queued_path() == NULL);
+    fake_hal_audio_finish_track();
+    player_update(&player, 100);
     CHECK_EQUAL(PLAYER_IDLE, player_status(&player).state);
 }
 
-static void a_same_length_path_replacement_invalidates_numeric_resume(void)
+static void queue_jumps_skip_refused_files_and_obey_repeat(void)
 {
-    Player *started = playing(0);
-    fake_hal_audio_set_position(42000);
-    CHECK(player_save(started));
-    LibraryTrack track;
-    CHECK(library_read_track(&fixture.library, started->track, &track));
-    uint32_t path = fixture.library.sections[LIBRARY_STRINGS].offset + track.path;
-    fixture.bytes[path] = 'Z';
-    Player resumed;
-    player_init(&resumed, &fixture.library);
-    CHECK(!player_restore(&resumed));
-    CHECK(!player_status(&resumed).has_track);
-}
-
-static void a_failed_fingerprint_neither_reuses_nor_overwrites_zero_id_saves(void)
-{
-    Player *started = playing(0);
-    CHECK(started->fingerprint_valid);
-    started->fingerprint = 0;
-    fake_hal_audio_set_position(42000);
-    CHECK(player_save(started));
-    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_play_next(started, HELP));
-    Player resumed;
-    player_init(&resumed, &fixture.library);
-    resumed.fingerprint = 0;
-    CHECK(player_restore(&resumed));
-    CHECK_EQUAL(42000, player_status(&resumed).position_ms);
-    CHECK_EQUAL(1, resumed.up_next.count);
-
-    fixture.memory.failing = true;
-    player_init(&resumed, &fixture.library);
-    fixture.memory.failing = false;
-    CHECK(!resumed.fingerprint_valid);
-    CHECK(!player_restore(&resumed));
-    CHECK(!player_status(&resumed).has_track);
-    CHECK_EQUAL(0, resumed.up_next.count);
-
-    fake_hal_add_file(HELLS_BELLS_PATH, NULL, 0);
-    int writes = fake_hal_write_attempts();
-    CHECK(player_restore_path(&resumed, HELLS_BELLS_PATH, 9000, SEED));
-    CHECK_EQUAL(PLAYER_PAUSED, player_status(&resumed).state);
-    CHECK_EQUAL(9000, player_status(&resumed).position_ms);
-    CHECK(!player_save(&resumed));
-    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_add_to_up_next(&resumed, ARMY_OF_ME));
-    CHECK_EQUAL(writes, fake_hal_write_attempts());
-
-    player_init(&resumed, &fixture.library);
-    resumed.fingerprint = 0;
-    CHECK(player_restore(&resumed));
-    CHECK_EQUAL(42000, player_status(&resumed).position_ms);
-    player_toggle_pause(&resumed);
-    player_skip(&resumed, 1);
-    CHECK_EQUAL(HELP, player_status(&resumed).track);
-}
-
-static void the_session_is_saved_regularly_while_playing(void)
-{
-    Player *started = playing(0);
-    player_update(started, 1000);
-    player_flush_save(started);
-    int writes = fake_hal_write_count();
-    player_update(started, 1000 + PLAYER_SAVE_INTERVAL_MS);
-    player_flush_save(started);
-    CHECK_EQUAL(writes + 1, fake_hal_write_count());
-}
-
-static void pausing_writes_the_session_only_when_it_is_flushed(void)
-{
-    Player *started = playing(0);
-    player_flush_save(started);
-    int writes = fake_hal_write_count();
-    player_toggle_pause(started);
-    CHECK_EQUAL(writes, fake_hal_write_count());
-    player_flush_save(started);
-    CHECK_EQUAL(writes + 1, fake_hal_write_count());
-    player_flush_save(started);
-    CHECK_EQUAL(writes + 1, fake_hal_write_count());
-}
-
-static void saving_at_once_clears_the_pending_save(void)
-{
-    Player *started = playing(0);
-    CHECK(player_save(started));
-    int writes = fake_hal_write_count();
-    player_flush_save(started);
-    CHECK_EQUAL(writes, fake_hal_write_count());
-}
-
-static void a_failed_paused_save_retries_without_spinning(void)
-{
-    Player *started = playing(0);
-    player_flush_save(started);
-    fake_hal_audio_set_position(42000);
-    player_toggle_pause(started);
-    fake_hal_fail_writes(1);
-    fake_hal_set_milliseconds(UINT32_MAX - 500);
-    player_flush_save(started);
-    CHECK(started->save_pending);
-    CHECK(started->save_failed);
-    int attempts = fake_hal_write_attempts();
-    fake_hal_set_milliseconds(498);
-    player_flush_save(started);
-    CHECK_EQUAL(attempts, fake_hal_write_attempts());
-    fake_hal_set_milliseconds(499);
-    player_flush_save(started);
-    CHECK_EQUAL(attempts + 1, fake_hal_write_attempts());
-    CHECK(!started->save_pending);
-    CHECK(!started->save_failed);
-    Player resumed;
-    player_init(&resumed, &fixture.library);
-    CHECK(player_restore(&resumed));
-    CHECK_EQUAL(42000, player_status(&resumed).position_ms);
-}
-
-static void an_explicit_save_retries_before_the_background_deadline(void)
-{
-    Player *started = playing(0);
-    fake_hal_fail_writes(1);
-    CHECK(!player_save(started));
-    CHECK(started->save_pending);
-    CHECK(player_save(started));
-    CHECK(!started->save_pending);
-}
-
-static void finish_playing(Player *started)
-{
-    fake_hal_audio_finish_track();
-    player_update(started, 100);
-}
-
-static void an_added_song_plays_after_the_current_track(void)
-{
-    Player *started = playing(0);
-    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_add_to_up_next(started, HELP));
-    CHECK(path_is(fake_hal_audio_queued_path(), HELP_PATH));
-    finish_playing(started);
-    CHECK_EQUAL(HELP, player_status(started).track);
-    CHECK_EQUAL(0, started->up_next.count);
-    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
-    finish_playing(started);
-    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
-}
-
-static void play_next_goes_before_earlier_added_songs(void)
-{
-    Player *started = playing(0);
-    player_add_to_up_next(started, HELP);
-    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_play_next(started, ARMY_OF_ME));
-    CHECK(path_is(fake_hal_audio_queued_path(), ARMY_OF_ME_PATH));
-    finish_playing(started);
-    CHECK_EQUAL(ARMY_OF_ME, player_status(started).track);
-    CHECK(path_is(fake_hal_audio_queued_path(), HELP_PATH));
-}
-
-static void skipping_forward_takes_the_next_added_song(void)
-{
-    Player *started = playing(0);
-    player_add_to_up_next(started, HELP);
-    player_skip(started, 1);
-    CHECK(path_is(fake_hal_audio_playing_path(), HELP_PATH));
-    player_skip(started, 1);
-    CHECK(path_is(fake_hal_audio_playing_path(), SHOOT_TO_THRILL_PATH));
-}
-
-static void skipping_back_from_an_added_song_returns_to_the_list(void)
-{
-    Player *started = playing(0);
-    player_add_to_up_next(started, HELP);
-    player_skip(started, 1);
-    fake_hal_audio_set_position(EARLY_IN_TRACK_MS);
-    player_skip(started, -1);
-    CHECK(path_is(fake_hal_audio_playing_path(), HELLS_BELLS_PATH));
-    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
-}
-
-static void adding_with_nothing_playing_starts_the_song(void)
-{
-    Player *idle = fresh_player();
-    CHECK_EQUAL(PLAYER_UP_NEXT_STARTED, player_add_to_up_next(idle, HELP));
-    CHECK(path_is(fake_hal_audio_playing_path(), HELP_PATH));
-    CHECK_EQUAL(PLAYER_PLAYING, player_status(idle).state);
-    finish_playing(idle);
-    CHECK_EQUAL(PLAYER_IDLE, player_status(idle).state);
-}
-
-static void a_full_up_next_refuses_more(void)
-{
-    Player *started = playing(0);
-    for (int index = 0; index < UP_NEXT_CAPACITY; index++) {
-        CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_add_to_up_next(started, HELP));
+    static const struct {
+        uint16_t position;
+        RepeatMode repeat;
+        bool started;
+        const char *path;
+    } cases[] = {{1, REPEAT_OFF, true, "/Album/image.mp3"},
+                 {2, REPEAT_OFF, false, "/Album/image.mp3"},
+                 {2, REPEAT_ALL, true, "/Album/1.mp3"}};
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        start();
+        player_set_repeat(&player, cases[i].repeat);
+        fake_hal_audio_refuse_plays(1);
+        CHECK_EQUAL(
+            cases[i].started,
+            player_jump_to_queue(&player, (PlayQueueCursor){.position = cases[i].position}));
+        PlayerStatus status = player_status(&player);
+        CHECK_EQUAL(cases[i].started ? PLAYER_PLAYING : PLAYER_IDLE, status.state);
+        CHECK(strcmp(status.file->path, cases[i].path) == 0);
+        CHECK_EQUAL(1, player.refusal_count);
     }
-    CHECK_EQUAL(PLAYER_UP_NEXT_FULL, player_add_to_up_next(started, ARMY_OF_ME));
-    CHECK_EQUAL(PLAYER_UP_NEXT_FULL, player_play_next(started, ARMY_OF_ME));
 }
 
-static void a_new_list_keeps_up_next(void)
+static void format_belongs_only_to_the_current_audio_token(void)
 {
-    Player *started = playing(0);
-    player_add_to_up_next(started, HELP);
-    CHECK(player_play_list(started, back_in_black(), 1, SEED));
-    CHECK(path_is(fake_hal_audio_playing_path(), SHOOT_TO_THRILL_PATH));
-    CHECK(path_is(fake_hal_audio_queued_path(), HELP_PATH));
+    start();
+    HalAudioFormat format = {.codec = HAL_AUDIO_CODEC_FLAC,
+                             .sample_rate = 96000,
+                             .bits_per_sample = 24,
+                             .channels = 2,
+                             .bitrate_kbps = 2304};
+    fake_hal_audio_set_format(format);
+    PlayerStatus status = player_status(&player);
+    CHECK_EQUAL(HAL_AUDIO_CODEC_FLAC, status.format.codec);
+    CHECK_EQUAL(96000, status.format.sample_rate);
+    CHECK_EQUAL(24, status.format.bits_per_sample);
+    CHECK_EQUAL(2304, status.format.bitrate_kbps);
+    fake_hal_audio_set_token(status.track + 100);
+    CHECK_EQUAL(HAL_AUDIO_CODEC_UNKNOWN, player_status(&player).format.codec);
 }
 
-static void repeat_one_repeats_an_added_song(void)
+static void browsing_another_folder_does_not_change_playback_neighbors(void)
 {
-    Player *started = playing(0);
-    player_add_to_up_next(started, HELP);
-    player_skip(started, 1);
-    player_set_repeat(started, REPEAT_ONE);
-    CHECK(path_is(fake_hal_audio_queued_path(), HELP_PATH));
-    finish_playing(started);
-    CHECK_EQUAL(HELP, player_status(started).track);
-    CHECK(path_is(fake_hal_audio_queued_path(), HELP_PATH));
+    start();
+    HalDir dir;
+    HalDirEntry entry;
+    CHECK(hal_dir_open(&dir, "/Other"));
+    CHECK(hal_dir_next(&dir, &entry));
+    hal_dir_close(&dir);
+    player_skip(&player, 1);
+    CHECK(strcmp(player_status(&player).file->path, "/Album/2.mp3") == 0);
+    player_skip(&player, -1);
+    CHECK(strcmp(player_status(&player).file->path, "/Album/1.mp3") == 0);
 }
 
-static void jumping_to_an_added_song_skips_the_ones_before_it(void)
+static void failed_tracks_are_skipped_and_exhaustion_stops(void)
 {
-    Player *started = playing(0);
-    player_add_to_up_next(started, HELP);
-    player_add_to_up_next(started, ARMY_OF_ME);
-    CHECK(player_jump_to_up_next(started, 1));
-    CHECK(path_is(fake_hal_audio_playing_path(), ARMY_OF_ME_PATH));
-    CHECK_EQUAL(0, started->up_next.count);
-    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
+    start();
+    fake_hal_audio_fail_track();
+    player_update(&player, 100);
+    CHECK_EQUAL(PLAYER_PLAYING, player_status(&player).state);
+    CHECK(strcmp(player_status(&player).file->path, "/Album/2.mp3") == 0);
+    player_set_repeat(&player, REPEAT_ALL);
+    fake_hal_audio_fail_track();
+    fake_hal_audio_refuse_plays(10);
+    player_update(&player, 200);
+    CHECK_EQUAL(PLAYER_IDLE, player_status(&player).state);
+    CHECK_EQUAL(3, player.refusal_count);
 }
 
-static void jumping_into_the_list_clears_up_next(void)
+static void cue_ranges_survive_pause_seek_repeat_and_handover(void)
 {
-    Player *started = playing(0);
-    player_add_to_up_next(started, HELP);
-    CHECK(player_jump_to_queue(started, (PlayQueueCursor){1, 0}));
-    CHECK(path_is(fake_hal_audio_playing_path(), SHOOT_TO_THRILL_PATH));
-    CHECK_EQUAL(0, started->up_next.count);
-}
-
-static void up_next_survives_a_restart(void)
-{
-    Player *started = playing(0);
-    player_add_to_up_next(started, HELP);
-    player_add_to_up_next(started, ARMY_OF_ME);
-    player_flush_save(started);
-    Player resumed;
-    player_init(&resumed, &fixture.library);
-    CHECK(player_restore(&resumed));
-    CHECK_EQUAL(2, resumed.up_next.count);
-    CHECK_EQUAL(HELP, resumed.up_next.tracks[0]);
-    CHECK_EQUAL(ARMY_OF_ME, resumed.up_next.tracks[1]);
-}
-
-static void a_session_resumes_inside_an_added_song(void)
-{
-    Player *started = playing(0);
-    player_add_to_up_next(started, HELP);
-    player_skip(started, 1);
-    fake_hal_audio_set_position(42000);
-    CHECK(player_save(started));
-    Player resumed;
-    player_init(&resumed, &fixture.library);
-    CHECK(player_restore(&resumed));
-    CHECK_EQUAL(HELP, player_status(&resumed).track);
-    player_toggle_pause(&resumed);
-    CHECK(path_is(fake_hal_audio_playing_path(), HELP_PATH));
-    CHECK_EQUAL(42000, fake_hal_audio_play_start());
-    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
-}
-
-static void releasing_the_output_pauses_where_the_track_was(void)
-{
-    Player *started = playing(0);
-    fake_hal_audio_set_position(42000);
-    int writes = fake_hal_write_attempts();
-    player_release_output(started);
-    CHECK_EQUAL(writes, fake_hal_write_attempts());
-    PlayerStatus status = player_status(started);
-    CHECK_EQUAL(PLAYER_PAUSED, status.state);
-    CHECK_EQUAL(42000, status.position_ms);
-    CHECK_EQUAL(HELLS_BELLS, status.track);
-}
-
-static void play_after_a_release_starts_the_output_again(void)
-{
-    Player *started = playing(0);
-    fake_hal_audio_set_position(42000);
-    player_release_output(started);
-    player_toggle_pause(started);
-    CHECK_EQUAL(2, fake_hal_audio_play_count());
-    CHECK_EQUAL(42000, fake_hal_audio_play_start());
-    CHECK(path_is(fake_hal_audio_playing_path(), HELLS_BELLS_PATH));
-    CHECK_EQUAL(PLAYER_PLAYING, player_status(started).state);
-}
-
-static void a_repeat_change_after_the_next_track_was_taken_still_moves_on_to_it(void)
-{
-    Player *started = playing(0);
-    fake_hal_audio_take_next();
-    player_set_repeat(started, REPEAT_ONE);
-    finish_playing(started);
-    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
-    CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
-}
-
-static void a_shuffle_change_after_the_next_track_was_taken_still_moves_on_to_it(void)
-{
-    Player *started = playing(0);
-    fake_hal_audio_take_next();
-    player_set_shuffle(started, SHUFFLE_SONGS, SEED);
-    finish_playing(started);
-    CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
-    CHECK_EQUAL(SHUFFLE_SONGS, player_status(started).shuffle);
-}
-
-static void play_next_after_an_added_song_was_taken_goes_behind_it(void)
-{
-    Player *started = playing(0);
-    player_add_to_up_next(started, HELP);
-    fake_hal_audio_take_next();
-    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_play_next(started, ARMY_OF_ME));
-    finish_playing(started);
-    CHECK_EQUAL(HELP, player_status(started).track);
-    CHECK(path_is(fake_hal_audio_queued_path(), ARMY_OF_ME_PATH));
-    CHECK_EQUAL(1, started->up_next.count);
-}
-
-static BrowseQuery cue_player(void)
-{
-    fake_hal_reset();
-    player_init(&player, fixture_cue_library_open(&fixture));
-    BrowseQuery query;
-    CHECK(browse_cue_query(player.library, "CUE/album.cue", &query));
-    return query;
-}
-
-static void cue_tracks_keep_their_bounds_through_seek_repeat_and_skip(void)
-{
-    BrowseQuery query = cue_player();
-    CHECK(player_play_list(&player, query, 0, SEED));
-    CHECK(path_is(fake_hal_audio_playing_path(), "/CUE/album.wav"));
-    CHECK_EQUAL(1000, player_status(&player).duration_ms);
-    CHECK_EQUAL(1, fake_hal_audio_playing_range().start_cd_frame);
-    CHECK_EQUAL(76, fake_hal_audio_playing_range().end_cd_frame);
-    CHECK_EQUAL(76, fake_hal_audio_queued_range().start_cd_frame);
-    CHECK_EQUAL(151, fake_hal_audio_queued_range().end_cd_frame);
+    setup();
+    CHECK(player_play_entry(&player, "/Album/album.cue", 0, 7));
+    CHECK_EQUAL(333, player_status(&player).duration_ms);
+    CHECK_EQUAL(0, fake_hal_audio_playing_range().start_cd_frame);
+    CHECK_EQUAL(25, fake_hal_audio_playing_range().end_cd_frame);
+    CHECK_EQUAL(25, fake_hal_audio_queued_range().start_cd_frame);
+    CHECK_EQUAL(50, fake_hal_audio_queued_range().end_cd_frame);
     player_seek(&player, 250);
     CHECK_EQUAL(250, player_status(&player).position_ms);
     player_toggle_pause(&player);
     player_skip(&player, 1);
     CHECK_EQUAL(PLAYER_PAUSED, player_status(&player).state);
     CHECK_EQUAL(0, player_status(&player).position_ms);
+    CHECK(strcmp(player_status(&player).file->title, "Second") == 0);
     player_toggle_pause(&player);
-    CHECK_EQUAL(76, fake_hal_audio_playing_range().start_cd_frame);
-    CHECK_EQUAL(151, fake_hal_audio_playing_range().end_cd_frame);
+    CHECK_EQUAL(25, fake_hal_audio_playing_range().start_cd_frame);
+    CHECK_EQUAL(50, fake_hal_audio_playing_range().end_cd_frame);
     player_set_repeat(&player, REPEAT_ONE);
-    CHECK_EQUAL(76, fake_hal_audio_queued_range().start_cd_frame);
-    CHECK_EQUAL(151, fake_hal_audio_queued_range().end_cd_frame);
+    CHECK_EQUAL(25, fake_hal_audio_queued_range().start_cd_frame);
+    CHECK_EQUAL(50, fake_hal_audio_queued_range().end_cd_frame);
     player_set_repeat(&player, REPEAT_OFF);
     fake_hal_audio_finish_track();
     player_update(&player, 100);
-    CHECK_EQUAL(151, fake_hal_audio_playing_range().start_cd_frame);
-    CHECK_EQUAL(0, fake_hal_audio_playing_range().end_cd_frame);
+    CHECK_EQUAL(50, fake_hal_audio_playing_range().start_cd_frame);
     CHECK_EQUAL(3, player_status(&player).place.number);
-    CHECK_EQUAL(0, player_status(&player).position_ms);
+    CHECK(strcmp(player_status(&player).file->title, "Third") == 0);
 }
 
-static void cue_session_restores_the_logical_track_and_relative_position(void)
+static void cue_entry_seek_and_resume_keep_the_absolute_location(void)
 {
-    BrowseQuery query = cue_player();
-    CHECK(player_play_list(&player, query, 1, SEED));
+    setup();
+    CHECK(player_play_entry(&player, "/Album/album.cue", 1, 7));
+    CHECK_EQUAL(25, fake_hal_audio_playing_range().start_cd_frame);
     player_seek(&player, 234);
-    uint16_t track = player_status(&player).track;
     CHECK(player_save(&player));
-    Player resumed;
-    player_init(&resumed, player.library);
-    CHECK(player_restore(&resumed));
-    CHECK_EQUAL(track, player_status(&resumed).track);
-    CHECK_EQUAL(234, player_status(&resumed).position_ms);
-    CHECK_EQUAL(1000, player_status(&resumed).duration_ms);
-    CHECK_EQUAL(PLAYER_PAUSED, player_status(&resumed).state);
-    player_toggle_pause(&resumed);
+    Player restored;
+    player_init(&restored);
+    restored.folder_order = FOLDER_ORDER_NAMES;
+    CHECK(player_restore(&restored));
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&restored).state);
+    CHECK_EQUAL(234, player_status(&restored).position_ms);
+    CHECK_EQUAL(1, player_status(&restored).entry);
+    player_toggle_pause(&restored);
     CHECK_EQUAL(234, fake_hal_audio_play_start());
-    CHECK_EQUAL(76, fake_hal_audio_playing_range().start_cd_frame);
-    CHECK_EQUAL(151, fake_hal_audio_playing_range().end_cd_frame);
+    CHECK_EQUAL(25, fake_hal_audio_playing_range().start_cd_frame);
 }
 
-static void absolute_image_positions_select_the_containing_cue_track(void)
+static void changed_playlist_never_restores_the_wrong_file(void)
 {
-    static const struct {
-        uint32_t absolute_ms;
-        uint32_t start_cd_frame;
-        uint32_t relative_ms;
-    } cases[] = {{0, 1, 0},       {13, 1, 0},     {1012, 1, 999}, {1013, 76, 0},
-                 {1247, 76, 234}, {2013, 151, 0}, {3013, 151, 0}};
-    for (unsigned order = 0; order < 4; order++) {
-        for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
-            cue_player();
-            if ((order & 1) != 0) {
-                LibrarySectionInfo table = player.library->sections[LIBRARY_TRACKS];
-                uint8_t *first = fixture.bytes + table.offset;
-                uint8_t *second = first + table.record_size;
-                for (uint16_t byte = 0; byte < table.record_size; byte++) {
-                    uint8_t saved = first[byte];
-                    first[byte] = second[byte];
-                    second[byte] = saved;
-                }
-            }
-            if ((order & 2) != 0) {
-                LibraryTrack track;
-                LibraryFolder folder;
-                CHECK(library_read_track(player.library, 0, &track));
-                CHECK(library_read_folder(player.library, track.folder, &folder));
-                uint32_t links = player.library->sections[LIBRARY_LINKS].offset +
-                                 2 * (folder.first_link + folder.subfolder_count);
-                for (uint32_t byte = 0; byte < 2; byte++) {
-                    uint8_t saved = fixture.bytes[links + byte];
-                    fixture.bytes[links + byte] = fixture.bytes[links + 4 + byte];
-                    fixture.bytes[links + 4 + byte] = saved;
-                }
-            }
-            CHECK(player_play_path(&player, "/CUE/album.wav", cases[index].absolute_ms, SEED));
-            CHECK_EQUAL(BROWSE_PLAYLIST_TRACKS, player.queue.plan.source.kind);
-            CHECK_EQUAL(3, player_status(&player).place.total);
-            CHECK_EQUAL(cases[index].start_cd_frame, fake_hal_audio_playing_range().start_cd_frame);
-            CHECK_EQUAL(cases[index].relative_ms, player_status(&player).position_ms);
-        }
-    }
+    setup();
+    PlaybackLocation location = {
+        .path = "/Album/1.mp3", .source = "/Album/list.m3u", .position_ms = 234, .entry = 1};
+    CHECK(player_play_location(&player, &location, 7, true));
+    CHECK(strcmp(player_status(&player).file->path, "/Album/1.mp3") == 0);
+    CHECK_EQUAL(234, player_status(&player).position_ms);
+}
+
+static void save_failure_keeps_the_previous_bank_and_retries(void)
+{
+    start();
+    fake_hal_audio_set_position(100);
+    CHECK(player_save(&player));
+    fake_hal_audio_set_position(900);
+    fake_hal_fail_writes(1);
+    fake_hal_set_milliseconds(UINT32_MAX - 500);
+    CHECK(!player_save(&player));
+    Player restored;
+    player_init(&restored);
+    CHECK(player_restore(&restored));
+    CHECK_EQUAL(100, player_status(&restored).position_ms);
+    int attempts = fake_hal_write_attempts();
+    fake_hal_set_milliseconds(498);
+    player_flush_save(&player);
+    CHECK_EQUAL(attempts, fake_hal_write_attempts());
+    fake_hal_set_milliseconds(499);
+    player_flush_save(&player);
+    CHECK_EQUAL(attempts + 1, fake_hal_write_attempts());
+    player_init(&restored);
+    CHECK(player_restore(&restored));
+    CHECK_EQUAL(900, player_status(&restored).position_ms);
+}
+
+static void paused_seek_survives_another_restore(void)
+{
+    start();
+    fake_hal_audio_set_position(500);
+    player_toggle_pause(&player);
+    CHECK(player_save(&player));
+    Player restored;
+    player_init(&restored);
+    CHECK(player_restore(&restored));
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&restored).state);
+    player_seek(&restored, 900);
+    CHECK(player_save(&restored));
+    Player restarted;
+    player_init(&restarted);
+    CHECK(player_restore(&restarted));
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&restarted).state);
+    CHECK_EQUAL(900, player_status(&restarted).position_ms);
+    player_toggle_pause(&restarted);
+    CHECK_EQUAL(900, fake_hal_audio_play_start());
+    CHECK(strcmp(fake_hal_audio_playing_path(), "/Album/1.mp3") == 0);
+}
+
+static void periodic_and_paused_saves_wait_for_flush(void)
+{
+    start();
+    player_flush_save(&player);
+    int writes = fake_hal_write_attempts();
+    fake_hal_audio_set_position(200);
+    player_toggle_pause(&player);
+    CHECK_EQUAL(writes, fake_hal_write_attempts());
+    player_flush_save(&player);
+    CHECK_EQUAL(writes + 1, fake_hal_write_attempts());
+    player_flush_save(&player);
+    CHECK_EQUAL(writes + 1, fake_hal_write_attempts());
+    player_toggle_pause(&player);
+    fake_hal_audio_set_position(400);
+    player_update(&player, PLAYER_SAVE_INTERVAL_MS);
+    player_flush_save(&player);
+    CHECK_EQUAL(writes + 2, fake_hal_write_attempts());
+    Player restored;
+    player_init(&restored);
+    CHECK(player_restore(&restored));
+    CHECK_EQUAL(400, player_status(&restored).position_ms);
+}
+
+static void release_and_jack_unplug_pause_without_writing(void)
+{
+    start();
+    uint32_t token = player_status(&player).track;
+    player_toggle_pause(&player);
+    CHECK_EQUAL(token, player_status(&player).track);
+    player_toggle_pause(&player);
+    CHECK_EQUAL(token, player_status(&player).track);
+    fake_hal_audio_set_position(42000);
+    int writes = fake_hal_write_attempts();
+    player_release_output(&player);
+    CHECK_EQUAL(writes, fake_hal_write_attempts());
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&player).state);
+    CHECK_EQUAL(42000, player_status(&player).position_ms);
+    CHECK_EQUAL(token, player_status(&player).track);
+    player_toggle_pause(&player);
+    CHECK_EQUAL(42000, fake_hal_audio_play_start());
+    CHECK_EQUAL(token, player_status(&player).track);
+    fake_hal_audio_set_jack(HAL_AUDIO_JACK_NONE);
+    player_update(&player, 100);
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&player).state);
+    fake_hal_audio_set_jack(HAL_AUDIO_JACK_SINGLE_ENDED);
+    player_update(&player, 200);
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&player).state);
+}
+
+static void refused_files_and_volume_clamping_are_reported(void)
+{
+    setup();
+    fake_hal_audio_set_refusal((HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_FORMAT});
+    fake_hal_audio_refuse_plays(1);
+    CHECK(!player_play_path(&player, "/Album/1.mp3", 0, 7));
+    CHECK_EQUAL(1, player.refusal_count);
+    CHECK_EQUAL(HAL_AUDIO_PROBLEM_FORMAT, player.refusal.problem);
+    player_change_volume(&player, 100);
+    CHECK_EQUAL(HAL_AUDIO_VOLUME_MAX, fake_hal_audio_volume());
+    player_change_volume(&player, -100);
+    CHECK_EQUAL(0, fake_hal_audio_volume());
+}
+
+static void jack_switching_and_starting_unplugged_do_not_pause(void)
+{
+    start();
+    fake_hal_audio_set_jack(HAL_AUDIO_JACK_BALANCED);
+    player_update(&player, 100);
+    CHECK_EQUAL(PLAYER_PLAYING, player_status(&player).state);
+    setup();
+    fake_hal_audio_set_jack(HAL_AUDIO_JACK_NONE);
+    player_init(&player);
+    CHECK(player_play_path(&player, "/Album/1.mp3", 0, 7));
+    player_update(&player, 100);
+    CHECK_EQUAL(PLAYER_PLAYING, player_status(&player).state);
+}
+
+static void refusal_messages_explain_the_problem(void)
+{
+    char text[48];
+    player_refusal_text((HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_RATE, .sample_rate = 192000},
+                        text, sizeof text);
+    CHECK(strcmp(text, "192 kHz isn't supported yet") == 0);
+    player_refusal_text((HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_FORMAT}, text, sizeof text);
+    CHECK(strcmp(text, "This file type isn't supported yet") == 0);
+    player_refusal_text((HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_UNREADABLE}, text,
+                        sizeof text);
+    CHECK(strcmp(text, "Couldn't read the track") == 0);
 }
 
 int main(void)
 {
     static const TestCase cases[] = {
-        TEST_CASE(opening_a_file_does_not_read_the_whole_library),
-        TEST_CASE(unicode_paths_open_the_exact_file),
-        TEST_CASE(invalid_folder_links_keep_playback_and_pending_tracks),
-        TEST_CASE(cue_tracks_keep_their_bounds_through_seek_repeat_and_skip),
-        TEST_CASE(cue_session_restores_the_logical_track_and_relative_position),
-        TEST_CASE(absolute_image_positions_select_the_containing_cue_track),
-        TEST_CASE(playing_a_list_starts_the_selected_track),
-        TEST_CASE(the_status_carries_the_playing_tracks_format),
-        TEST_CASE(the_format_waits_for_the_audio_to_reach_the_track),
-        TEST_CASE(the_status_counts_the_place_in_the_queue),
-        TEST_CASE(the_following_track_is_queued_for_gapless_playback),
-        TEST_CASE(a_finished_track_moves_the_queue_on),
-        TEST_CASE(the_end_of_the_queue_stops_playback),
-        TEST_CASE(repeat_one_queues_the_same_track),
-        TEST_CASE(repeat_all_wraps_back_to_the_first_track),
-        TEST_CASE(skipping_forward_plays_the_next_track),
-        TEST_CASE(starting_a_track_hands_its_replay_gain_to_the_audio_driver),
-        TEST_CASE(skipping_while_paused_stays_paused_on_the_next_track),
-        TEST_CASE(skipping_back_while_paused_stays_paused),
-        TEST_CASE(skipping_back_early_plays_the_previous_track),
-        TEST_CASE(skipping_back_late_restarts_the_track),
-        TEST_CASE(skipping_back_from_the_first_track_restarts_it),
-        TEST_CASE(seeking_moves_the_playing_track),
-        TEST_CASE(seeking_a_resumed_track_moves_where_it_will_start),
-        TEST_CASE(seeking_while_paused_survives_a_restart),
-        TEST_CASE(folder_playback_advances_and_stops_at_the_folder_end),
-        TEST_CASE(album_shuffle_cannot_leave_a_folder_queue),
-        TEST_CASE(selecting_a_file_replaces_pending_tracks_from_another_book),
-        TEST_CASE(pausing_and_resuming_follow_the_toggle),
-        TEST_CASE(an_unplayable_track_is_skipped),
-        TEST_CASE(a_chosen_track_that_cannot_open_is_skipped),
-        TEST_CASE(a_next_track_that_cannot_open_is_skipped_around_with_repeat_all),
-        TEST_CASE(the_player_stops_when_no_track_can_play),
-        TEST_CASE(each_refused_track_is_counted_with_its_reason),
-        TEST_CASE(refusals_explain_themselves),
-        TEST_CASE(pulling_the_headphones_out_pauses_playback),
-        TEST_CASE(plugging_the_headphones_back_in_does_not_resume),
-        TEST_CASE(switching_from_one_jack_to_the_other_keeps_playing),
-        TEST_CASE(starting_with_nothing_plugged_in_still_plays),
-        TEST_CASE(volume_changes_are_clamped_and_sent),
-        TEST_CASE(changing_shuffle_keeps_the_current_track_playing),
-        TEST_CASE(a_saved_session_resumes_paused_at_its_position),
-        TEST_CASE(a_session_from_another_library_is_ignored),
-        TEST_CASE(a_same_length_path_replacement_invalidates_numeric_resume),
-        TEST_CASE(a_failed_fingerprint_neither_reuses_nor_overwrites_zero_id_saves),
-        TEST_CASE(the_session_is_saved_regularly_while_playing),
-        TEST_CASE(pausing_writes_the_session_only_when_it_is_flushed),
-        TEST_CASE(saving_at_once_clears_the_pending_save),
-        TEST_CASE(a_failed_paused_save_retries_without_spinning),
-        TEST_CASE(an_explicit_save_retries_before_the_background_deadline),
-        TEST_CASE(an_added_song_plays_after_the_current_track),
-        TEST_CASE(play_next_goes_before_earlier_added_songs),
-        TEST_CASE(skipping_forward_takes_the_next_added_song),
-        TEST_CASE(skipping_back_from_an_added_song_returns_to_the_list),
-        TEST_CASE(adding_with_nothing_playing_starts_the_song),
-        TEST_CASE(a_full_up_next_refuses_more),
-        TEST_CASE(a_new_list_keeps_up_next),
-        TEST_CASE(repeat_one_repeats_an_added_song),
-        TEST_CASE(jumping_to_an_added_song_skips_the_ones_before_it),
-        TEST_CASE(jumping_into_the_list_clears_up_next),
-        TEST_CASE(up_next_survives_a_restart),
-        TEST_CASE(a_session_resumes_inside_an_added_song),
-        TEST_CASE(releasing_the_output_pauses_where_the_track_was),
-        TEST_CASE(play_after_a_release_starts_the_output_again),
-        TEST_CASE(a_repeat_change_after_the_next_track_was_taken_still_moves_on_to_it),
-        TEST_CASE(a_shuffle_change_after_the_next_track_was_taken_still_moves_on_to_it),
-        TEST_CASE(play_next_after_an_added_song_was_taken_goes_behind_it),
+        TEST_CASE(direct_playback_uses_folder_and_gapless_handover),
+        TEST_CASE(failed_selection_preserves_the_active_queue),
+        TEST_CASE(missing_files_do_not_block_gapless_or_manual_navigation),
+        TEST_CASE(missing_remaining_files_terminate_lookahead_and_navigation),
+        TEST_CASE(shuffled_navigation_skips_an_unreadable_fat_entry),
+        TEST_CASE(missing_playlist_entry_is_skipped_but_not_selected_explicitly),
+        TEST_CASE(unicode_paths_and_shuffle_keep_the_selected_file),
+        TEST_CASE(previous_restart_and_paused_skip_keep_their_positions),
+        TEST_CASE(repeat_changes_preserve_a_taken_next_track),
+        TEST_CASE(shuffle_changes_preserve_a_taken_next_track),
+        TEST_CASE(failed_shuffle_changes_keep_the_prepared_successor),
+        TEST_CASE(shuffle_preparation_preserves_a_successor_that_becomes_current),
+        TEST_CASE(eof_resets_replay_and_saved_positions),
+        TEST_CASE(shuffled_gapless_handover_keeps_the_source_ordinal),
+        TEST_CASE(jumping_past_a_paused_spoken_file_keeps_the_next_file_paused),
+        TEST_CASE(cue_entry_seek_and_resume_keep_the_absolute_location),
+        TEST_CASE(pause_seek_queue_jump_and_repeat_obey_folder_order),
+        TEST_CASE(queue_jumps_skip_refused_files_and_obey_repeat),
+        TEST_CASE(format_belongs_only_to_the_current_audio_token),
+        TEST_CASE(browsing_another_folder_does_not_change_playback_neighbors),
+        TEST_CASE(failed_tracks_are_skipped_and_exhaustion_stops),
+        TEST_CASE(cue_ranges_survive_pause_seek_repeat_and_handover),
+        TEST_CASE(changed_playlist_never_restores_the_wrong_file),
+        TEST_CASE(save_failure_keeps_the_previous_bank_and_retries),
+        TEST_CASE(release_and_jack_unplug_pause_without_writing),
+        TEST_CASE(paused_seek_survives_another_restore),
+        TEST_CASE(periodic_and_paused_saves_wait_for_flush),
+        TEST_CASE(refused_files_and_volume_clamping_are_reported),
+        TEST_CASE(jack_switching_and_starting_unplugged_do_not_pause),
+        TEST_CASE(refusal_messages_explain_the_problem),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

@@ -3,7 +3,6 @@
 #include "check.h"
 #include "default_theme.h"
 #include "fake_hal.h"
-#include "fixture_library.h"
 #include "screens/now_playing_screen.h"
 #include "settings/settings.h"
 
@@ -282,11 +281,15 @@ static void controls_follow_the_saved_options(void)
 static void player_layout_keeps_track_details_and_progress_separate(void)
 {
     static CoverCache covers;
+    static FileTrack file = {.path = "/album/track.flac"};
+    memcpy(covers.path, file.path, sizeof file.path);
     covers.full_state = COVER_LOADED;
     Theme theme = {0};
     theme.metrics.padding = 8;
     theme.metrics.header_height = 28;
-    NowPlayingScreen player = {.config = {.theme = &theme, .covers = &covers}, .has_text = true};
+    NowPlayingScreen player = {.config = {.theme = &theme, .covers = &covers},
+                               .status = {.has_track = true, .file = &file},
+                               .has_text = true};
     for (int size = 0; size < 4; size++) {
         bool portrait = size % 2 != 0;
         int short_side = size < 2 ? 170 : 240;
@@ -320,24 +323,28 @@ static void player_layout_keeps_track_details_and_progress_separate(void)
 
 static void cue_lyrics_follow_the_album_time_while_progress_stays_relative(void)
 {
-    static FixtureLibrary fixture;
+    static const uint8_t audio[] = {0};
+    static const uint8_t cue[] = "FILE \"album.flac\" WAVE\n"
+                                 "  TRACK 01 AUDIO\n    TITLE \"First\"\n    INDEX 01 00:00:00\n"
+                                 "  TRACK 02 AUDIO\n    TITLE \"Second\"\n    INDEX 01 00:01:00\n"
+                                 "  TRACK 03 AUDIO\n    TITLE \"Last\"\n    INDEX 01 00:02:00\n";
     static const uint8_t text[] =
         "[00:00.00]First\n[00:01.00]Second\n[00:01.50]Middle\n[00:02.00]Last\n";
     fake_hal_reset();
-    Library *library = fixture_cue_library_open(&fixture);
+    fake_hal_add_file("/CUE/album.flac", audio, sizeof audio);
+    fake_hal_add_file("/CUE/album.cue", cue, sizeof cue - 1);
+    fake_hal_add_directory_entry("/CUE", "album.flac", false, false);
+    fake_hal_add_directory_entry("/CUE", "album.cue", false, false);
     Player player;
-    player_init(&player, library);
-    BrowseQuery query;
-    CHECK(browse_cue_query(library, "CUE/album.cue", &query));
-    CHECK(player_play_list(&player, query, 1, 42));
+    player_init(&player);
+    CHECK(player_play_entry(&player, "/CUE/album.cue", 1, 42));
     fake_hal_add_file("/CUE/album.lrc", text, sizeof text - 1);
     uint8_t options[SETTINGS_OPTION_COUNT] = {0};
     options[OPTION_LYRICS] = LYRICS_ON;
     NowPlayingScreen screen;
-    Screen *view = now_playing_screen_init(&screen, (NowPlayingConfig){.player = &player,
-                                                                       .library = library,
-                                                                       .theme = &DEFAULT_THEME,
-                                                                       .options = options});
+    Screen *view = now_playing_screen_init(
+        &screen,
+        (NowPlayingConfig){.player = &player, .theme = &DEFAULT_THEME, .options = options});
     view->enter(view->context, 0);
     view->update(view->context, 0);
     const char *line = now_playing_lyric(&screen);

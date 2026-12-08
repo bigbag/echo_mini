@@ -15,78 +15,31 @@ enum {
     CHAPTER_NUMBER_CAPACITY = 8
 };
 
-typedef enum RowKind {
-    ROW_PLAYING,
-    ROW_ADDED,
-    ROW_QUEUE
-} RowKind;
-
-typedef struct QueueWalk {
-    PlayQueueCursor cursor;
-    int steps;
-} QueueWalk;
-
 static int min_of(int first, int second)
 {
     return first < second ? first : second;
 }
 
-static RowKind kind_of(const UpNextScreen *up_next, int index)
-{
-    if (index == 0) {
-        return ROW_PLAYING;
-    }
-    return index <= up_next->added ? ROW_ADDED : ROW_QUEUE;
-}
-
-static bool wraps(const Player *player)
-{
-    return player->repeat == REPEAT_ALL;
-}
-
-static bool walk_to(const Player *player, QueueWalk *walk, int steps)
-{
-    while (walk->steps < steps) {
-        PlayQueueCursor next;
-        if (!play_queue_step(&player->queue, walk->cursor, 1, wraps(player), &next)) {
-            return false;
-        }
-        walk->cursor = next;
-        walk->steps++;
-    }
-    return true;
-}
-
-static QueueWalk start_walk(const Player *player)
-{
-    return (QueueWalk){.cursor = player->queue.cursor, .steps = 0};
-}
-
-static int count_queue_rows(const Player *player)
-{
-    QueueWalk walk = start_walk(player);
-    PlayQueueCursor start = walk.cursor;
-    int rows = 0;
-    while (rows < UP_NEXT_QUEUE_ROWS && walk_to(player, &walk, rows + 1)) {
-        if (walk.cursor.position == start.position &&
-            walk.cursor.album_track == start.album_track) {
-            break;
-        }
-        rows++;
-    }
-    return rows;
-}
-
 static void count_rows(UpNextScreen *up_next)
 {
     const Player *player = up_next->config.player;
+    PlayerStatus status = player_status(player);
     up_next->chapters = player->has_track && player->chapters.count > 0;
-    up_next->chapter_track = player->track;
-    up_next->added = player->up_next.count;
+    up_next->chapter_track = status.track;
+    up_next->queue_position = player->queue.cursor.position;
+    up_next->queue_count = player->queue.count;
+    up_next->queue_seed = player->queue.seed;
+    up_next->repeat = player->repeat;
+    up_next->shuffle = player->shuffle;
+    up_next->state = player->state;
     if (up_next->chapters) {
         up_next->count = player->chapters.count;
+    } else if (!player->has_track || player->queue.count == 0) {
+        up_next->count = 0;
     } else {
-        up_next->count = player->has_track ? 1 + up_next->added + count_queue_rows(player) : 0;
+        up_next->count = player->repeat == REPEAT_ALL
+                             ? player->queue.count
+                             : player->queue.count - player->queue.cursor.position;
     }
     up_next->rows_first = -1;
 }
@@ -94,29 +47,21 @@ static void count_rows(UpNextScreen *up_next)
 static bool chapters_changed(const UpNextScreen *up_next)
 {
     const Player *player = up_next->config.player;
+    PlayerStatus status = player_status(player);
     bool chapters = player->has_track && player->chapters.count > 0;
-    if (chapters != up_next->chapters) {
-        return true;
-    }
-    return chapters &&
-           (player->track != up_next->chapter_track || player->chapters.count != up_next->count);
+    return chapters != up_next->chapters || status.track != up_next->chapter_track ||
+           (chapters && player->chapters.count != up_next->count) ||
+           player->queue.cursor.position != up_next->queue_position ||
+           player->queue.count != up_next->queue_count ||
+           player->queue.seed != up_next->queue_seed || player->repeat != up_next->repeat ||
+           player->shuffle != up_next->shuffle || player->state != up_next->state;
 }
 
-static bool track_at(const UpNextScreen *up_next, int index, QueueWalk *walk, uint16_t *track)
+static PlayQueueCursor cursor_at(const UpNextScreen *up_next, int index)
 {
-    const Player *player = up_next->config.player;
-    switch (kind_of(up_next, index)) {
-    case ROW_PLAYING:
-        *track = player->track;
-        return true;
-    case ROW_ADDED:
-        *track = player->up_next.tracks[index - 1];
-        return true;
-    case ROW_QUEUE:
-        break;
-    }
-    return walk_to(player, walk, index - up_next->added) &&
-           play_queue_track_at(&player->queue, walk->cursor, track);
+    const PlayQueue *queue = &up_next->config.player->queue;
+    return (PlayQueueCursor){.position =
+                                 (uint16_t)((queue->cursor.position + index) % queue->count)};
 }
 
 static const char *state_text(const Player *player)
@@ -146,34 +91,30 @@ static void load_chapter_row(UpNextScreen *up_next, int row, int index)
                     UP_NEXT_DETAIL_CAPACITY);
 }
 
-static void load_row(UpNextScreen *up_next, int row, int index, QueueWalk *walk)
+static void load_row(UpNextScreen *up_next, int row, int index)
 {
     if (up_next->chapters) {
         load_chapter_row(up_next, row, index);
         return;
     }
-    const Library *library = up_next->config.library;
     char *label = up_next->labels[row];
     char *detail = up_next->details[row];
     label[0] = '\0';
     detail[0] = '\0';
-    uint16_t track_index = 0;
-    LibraryTrack track;
-    if (!track_at(up_next, index, walk, &track_index) ||
-        !library_read_track(library, track_index, &track)) {
+    const Player *player = up_next->config.player;
+    FileTrack track;
+    const FileTrack *file = index == 0 ? play_queue_current(&player->queue) : &track;
+    if (file == NULL ||
+        (index != 0 && !play_queue_track_at(&player->queue, cursor_at(up_next, index), &track))) {
         return;
     }
-    library_read_string(library, track.title, label, UP_NEXT_LABEL_CAPACITY);
-    if (index == 0) {
-        StringBuilder builder = string_builder_make(detail, UP_NEXT_DETAIL_CAPACITY);
-        string_builder_append(&builder, lyrics_ready(up_next) ? i18n_text(STR_SETTINGS_LYRICS)
-                                                              : state_text(up_next->config.player));
-        return;
-    }
-    LibraryGroup artist;
-    if (library_read_group(library, LIBRARY_ARTISTS, track.artist, &artist)) {
-        library_read_string(library, artist.name, detail, UP_NEXT_DETAIL_CAPACITY);
-    }
+    StringBuilder title = string_builder_make(label, UP_NEXT_LABEL_CAPACITY);
+    string_builder_append(&title, file->title);
+    StringBuilder text = string_builder_make(detail, UP_NEXT_DETAIL_CAPACITY);
+    string_builder_append(
+        &text, index == 0
+                   ? (lyrics_ready(up_next) ? i18n_text(STR_SETTINGS_LYRICS) : state_text(player))
+                   : file->artist);
 }
 
 static void refresh_rows(UpNextScreen *up_next)
@@ -183,9 +124,8 @@ static void refresh_rows(UpNextScreen *up_next)
     if (up_next->rows_first == top && up_next->rows_count >= count) {
         return;
     }
-    QueueWalk walk = start_walk(up_next->config.player);
     for (int row = 0; row < count; row++) {
-        load_row(up_next, row, top + row, &walk);
+        load_row(up_next, row, top + row);
     }
     up_next->rows_first = top;
     up_next->rows_count = count;
@@ -221,27 +161,19 @@ static ScreenAction select_row(void *context, int index)
 {
     UpNextScreen *up_next = context;
     Player *player = up_next->config.player;
-    QueueWalk walk = start_walk(player);
-    if (up_next->chapters) {
-        if (!chapters_changed(up_next) && index < player->chapters.count) {
-            player_seek(player, mp4_chapter_start_ms(&player->chapters, (uint16_t)index));
-        }
+    if (index < 0 || index >= up_next->count || chapters_changed(up_next)) {
         return screen_action_pop();
     }
-    switch (kind_of(up_next, index)) {
-    case ROW_PLAYING:
+    if (up_next->chapters) {
+        player_seek(player, mp4_chapter_start_ms(&player->chapters, (uint16_t)index));
+        return screen_action_pop();
+    }
+    if (index == 0) {
         if (lyrics_ready(up_next)) {
             now_playing_toggle_lyrics(up_next->config.now_playing);
         }
-        break;
-    case ROW_ADDED:
-        player_jump_to_up_next(player, (uint16_t)(index - 1));
-        break;
-    case ROW_QUEUE:
-        if (walk_to(player, &walk, index - up_next->added)) {
-            player_jump_to_queue(player, walk.cursor);
-        }
-        break;
+    } else {
+        player_jump_to_queue(player, cursor_at(up_next, index));
     }
     return screen_action_pop();
 }
@@ -300,7 +232,6 @@ Screen *up_next_screen_init(UpNextScreen *up_next, UpNextConfig config)
 {
     up_next->config = config;
     up_next->count = 0;
-    up_next->added = 0;
     up_next->chapters = false;
     up_next->rows_first = -1;
     up_next->rows_count = 0;

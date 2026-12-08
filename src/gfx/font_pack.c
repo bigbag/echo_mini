@@ -34,6 +34,17 @@ static PackState *state;
 static PackSlot *slots;
 static uint32_t slot_count;
 static uint32_t victim;
+static bool (*access_gate)(void);
+
+void font_pack_set_gate(bool (*gate)(void))
+{
+    access_gate = gate;
+}
+
+static bool access_ready(void)
+{
+    return access_gate == NULL || access_gate();
+}
 
 static uint32_t le16(const uint8_t *bytes)
 {
@@ -47,6 +58,9 @@ static uint32_t le32(const uint8_t *bytes)
 
 uint32_t font_pack_attach(FontPackReader reader, void *memory, size_t bytes)
 {
+    if (!access_ready()) {
+        return 0;
+    }
     font_pack_detach();
     size_t set_bytes = FONT_PACK_WAYS * sizeof(PackSlot);
     if (reader.read == NULL || memory == NULL || bytes < sizeof(PackState) + set_bytes) {
@@ -70,6 +84,9 @@ void font_pack_detach(void)
 
 void font_pack_forget(void)
 {
+    if (!access_ready()) {
+        return;
+    }
     if (state == NULL) {
         return;
     }
@@ -197,6 +214,9 @@ static uint32_t set_of(uint32_t key)
 
 const Glyph *font_pack_find(uint32_t face, uint32_t codepoint)
 {
+    if (!access_ready()) {
+        return NULL;
+    }
     if (state == NULL || face >= FONT_PACK_FACES || codepoint > MAX_CODEPOINT) {
         return NULL;
     }
@@ -216,6 +236,9 @@ const Glyph *font_pack_find(uint32_t face, uint32_t codepoint)
 
 const uint8_t *font_pack_bitmap(const Glyph *glyph)
 {
+    if (!access_ready()) {
+        return NULL;
+    }
     const uint8_t *address = (const uint8_t *)glyph;
     const uint8_t *start = (const uint8_t *)slots;
     if (slots == NULL || address < start || address >= start + slot_count * sizeof(PackSlot)) {

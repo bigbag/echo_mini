@@ -28,6 +28,14 @@ class AppRenderer
     void invalidate() noexcept;
     RenderSample render(const Theme &theme, FrameDrawer drawer, bool paints_every_pixel,
                         int strip_height) noexcept;
+    void *scratch() noexcept
+    {
+        return strip_pixels_;
+    }
+    uint32_t scratch_size() const noexcept
+    {
+        return sizeof strip_pixels_;
+    }
 
   private:
     static void write(void *context, Rect area, const Color *pixels) noexcept;

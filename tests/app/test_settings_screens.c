@@ -18,7 +18,7 @@ static SettingsScreens screens;
 
 static const char *const TOP[SETTINGS_TOP_COUNT] = {
     "Shuffle", "Repeat",  "Bluetooth", "Equalizer", "Sleep timer",
-    "Sound",   "Display", "Library",   "Buttons",   "System"};
+    "Sound",   "Display", "Playback",  "Buttons",   "System"};
 
 static const char *const SOUND[] = {"Gain",    "Output",          "Filter",
                                     "Balance", "Bluetooth level", "ReplayGain"};
@@ -33,8 +33,7 @@ static const char *const DISPLAY[] = {"Theme",
                                       "Portrait status bar",
                                       "Clock",
                                       "Shuffle and repeat icons"};
-static const char *const LIBRARY[] = {"Music folders", "Rescan library", "Start screen",
-                                      "Lyrics",        "Listen history", "Folder order"};
+static const char *const PLAYBACK[] = {"Start screen", "Lyrics", "Listen history", "Folder order"};
 static const char *const BUTTONS[] = {"Volume buttons", "Swap volume buttons", "Menu button",
                                       "Power on"};
 static const char *const SYSTEM[] = {"Date & time", "Auto off", "USB mode", "Ask when connected"};
@@ -48,7 +47,7 @@ typedef struct GroupRows {
 static const GroupRows GROUPS[SETTINGS_GROUP_COUNT] = {
     {"Sound", SOUND, (int)(sizeof SOUND / sizeof SOUND[0])},
     {"Display", DISPLAY, (int)(sizeof DISPLAY / sizeof DISPLAY[0])},
-    {"Library", LIBRARY, (int)(sizeof LIBRARY / sizeof LIBRARY[0])},
+    {"Playback", PLAYBACK, (int)(sizeof PLAYBACK / sizeof PLAYBACK[0])},
     {"Buttons", BUTTONS, (int)(sizeof BUTTONS / sizeof BUTTONS[0])},
     {"System", SYSTEM, (int)(sizeof SYSTEM / sizeof SYSTEM[0])},
 };
@@ -76,8 +75,7 @@ static void the_top_level_lists_the_quick_settings_then_the_groups(void)
     Screen *top = start();
     CHECK_EQUAL(0, strcmp("Settings", top->title));
     CHECK_EQUAL(SETTINGS_MENU_COUNT, screens.menu.config.item_count);
-    CHECK_EQUAL(0, strcmp("Music", screens.items[SETTINGS_TOP_COUNT].label));
-    CHECK_EQUAL(0, strcmp("Diagnostics", screens.items[SETTINGS_TOP_COUNT + 1].label));
+    CHECK_EQUAL(0, strcmp("Diagnostics", screens.items[SETTINGS_TOP_COUNT].label));
     for (int index = 0; index < SETTINGS_TOP_COUNT; index++) {
         CHECK_EQUAL(0, strcmp(TOP[index], screens.items[index].label));
         CHECK(screens.items[index].opens);
@@ -101,14 +99,13 @@ static void each_group_lists_its_rows_in_order(void)
     }
 }
 
-static void every_row_but_rescan_opens_a_screen(void)
+static void every_row_opens_a_screen(void)
 {
     start();
     for (int group = 0; group < SETTINGS_GROUP_COUNT; group++) {
         open_group((SettingsGroup)group);
         for (int row = 0; row < GROUPS[group].count; row++) {
-            bool rescan = strcmp("Rescan library", screens.rows[row].label) == 0;
-            CHECK_EQUAL(!rescan, screens.rows[row].opens);
+            CHECK(screens.rows[row].opens);
         }
     }
 }
@@ -118,12 +115,12 @@ static void a_group_remembers_its_selected_row(void)
     start();
     open_group(SETTINGS_DISPLAY);
     list_view_select(&screens.group.list, 5, 0);
-    open_group(SETTINGS_LIBRARY);
+    open_group(SETTINGS_PLAYBACK);
     CHECK_EQUAL(0, screens.group.list.selected);
     list_view_select(&screens.group.list, 2, 0);
     open_group(SETTINGS_DISPLAY);
     CHECK_EQUAL(5, screens.group.list.selected);
-    open_group(SETTINGS_LIBRARY);
+    open_group(SETTINGS_PLAYBACK);
     CHECK_EQUAL(2, screens.group.list.selected);
 }
 
@@ -368,12 +365,33 @@ static void hidden_rows_leave_the_other_display_rows_in_place(void)
     CHECK(shown_display_row_is(2, "Brightness"));
 }
 
+static void legacy_start_shows_now_playing_and_can_select_main_menu(void)
+{
+    SettingsStore store;
+    start_with_theme(&store, THEME_DARK);
+    store.settings.start_screen = START_MAIN_MENU;
+    open_group(SETTINGS_PLAYBACK);
+    screens.rows[0].select(screens.rows[0].context);
+    Screen *choice = &screens.choice.screen;
+    choice->enter(choice->context, 0);
+    CHECK_EQUAL(1, screens.choice.list.selected);
+    CHECK(strcmp("Now Playing", screens.choice.model.label(&screens.choice, 1)) == 0);
+    CHECK(screens.choice.model.detail(&screens.choice, 1) != NULL);
+    CHECK(screens.choice.model.detail(&screens.choice, 0) == NULL);
+    list_view_select(&screens.choice.list, 0, 0);
+    KeyEvent event = {.key = KEY_PLAY, .gesture = KEY_GESTURE_PRESS};
+    CHECK_EQUAL(SCREEN_ACTION_POP, choice->handle_key(choice->context, event, 0).type);
+    CHECK_EQUAL(START_VIEWS, store.settings.start_screen);
+    CHECK(screens.choice.model.detail(&screens.choice, 0) != NULL);
+    CHECK(screens.choice.model.detail(&screens.choice, 1) == NULL);
+}
+
 static void folder_order_choices_can_be_selected_and_saved(void)
 {
     SettingsStore store;
     start_with_theme(&store, THEME_DARK);
-    open_group(SETTINGS_LIBRARY);
-    screens.rows[5].select(screens.rows[5].context);
+    open_group(SETTINGS_PLAYBACK);
+    screens.rows[3].select(screens.rows[3].context);
     static const char *const labels[] = {"File names", "Disc / Track", "Title", "Newest first"};
     CHECK_EQUAL(4, screens.choice.model.count(&screens.choice));
     for (int mode = 0; mode < 4; mode++) {
@@ -383,6 +401,7 @@ static void folder_order_choices_can_be_selected_and_saved(void)
         uint8_t bytes[SETTINGS_FILE_SIZE];
         Settings decoded;
         settings_encode(&store.settings, bytes);
+        CHECK_EQUAL(FOLDER_ORDER_NAMES + mode, screens.context.player->folder_order);
         CHECK(settings_decode(bytes, sizeof bytes, &decoded));
         CHECK_EQUAL(mode, decoded.options[OPTION_FOLDER_ORDER]);
     }
@@ -393,7 +412,7 @@ int main(void)
     const TestCase cases[] = {
         TEST_CASE(the_top_level_lists_the_quick_settings_then_the_groups),
         TEST_CASE(each_group_lists_its_rows_in_order),
-        TEST_CASE(every_row_but_rescan_opens_a_screen),
+        TEST_CASE(every_row_opens_a_screen),
         TEST_CASE(a_group_remembers_its_selected_row),
         TEST_CASE(starting_again_forgets_the_selected_rows),
         TEST_CASE(the_theme_choice_lists_every_theme_in_stored_order),
@@ -407,6 +426,7 @@ int main(void)
         TEST_CASE(the_highlight_row_shows_only_on_gradient_themes),
         TEST_CASE(the_accent_choice_lists_the_accents_the_theme_offers),
         TEST_CASE(hidden_rows_leave_the_other_display_rows_in_place),
+        TEST_CASE(legacy_start_shows_now_playing_and_can_select_main_menu),
         TEST_CASE(folder_order_choices_can_be_selected_and_saved),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

@@ -50,7 +50,7 @@ static void a_missing_folder_does_not_open(void)
     sim_storage_configure(ECHO_FIXTURE_DIR, NULL);
     HalDir dir;
     CHECK(!hal_dir_open(&dir, "/no such folder"));
-    CHECK(!hal_dir_open(&dir, "/small_library.db"));
+    CHECK(!hal_dir_open(&dir, "/flac/big_blocks_16.flac"));
 }
 
 static void a_read_after_an_overwrite_sees_the_new_bytes(void)

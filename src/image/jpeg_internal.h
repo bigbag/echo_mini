@@ -61,6 +61,8 @@ typedef enum JpegBlockKind {
 typedef struct JpegDecoder {
     ImageReader *reader;
     CoverGrid *grid;
+    void *samples;
+    void (*service)(void);
     JpegBits bits;
     JpegHuffman dc[JPEG_TABLES];
     JpegHuffman ac[JPEG_TABLES];

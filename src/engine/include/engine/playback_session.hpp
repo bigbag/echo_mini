@@ -15,7 +15,6 @@ struct SessionControls {
 };
 
 enum class CheckpointReason {
-    Rescan,
     Usb,
     Shutdown
 };
@@ -35,13 +34,12 @@ class PlaybackSession
     PlaybackSession(PlaybackSession &&) = delete;
     PlaybackSession &operator=(PlaybackSession &&) = delete;
 
-    void reopen(const Library &library, const SettingsStore &settings, const WallClock &clock,
-                uint32_t seed, SessionControls controls) noexcept;
+    void reopen(const SettingsStore &settings, const WallClock &clock, uint32_t seed,
+                SessionControls controls) noexcept;
     PlayerStatus step(uint32_t now_ms, bool history_enabled) noexcept;
     PlayerStatus status() const noexcept;
     CheckpointStatus checkpoint(CheckpointReason reason, uint32_t now_ms,
                                 bool history_enabled) noexcept;
-    void invalidate_library() noexcept;
     void flush_resume(bool writes_permitted) noexcept;
     Player &player() noexcept;
     const SpokenStore &spoken() const noexcept;

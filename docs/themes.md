@@ -462,7 +462,7 @@ rows = [
 ]
 ```
 
-The wallpaper appears in lists, menus, Settings, messages, and standard Now Playing. Now Playing scenes control their backgrounds, and the charging screen keeps its own. This fork has no Cover Flow or Home artwork panel. After USB or a rescan, the player reads the wallpaper again, so keep the theme file in `Themes`.
+The wallpaper appears in lists, menus, Settings, messages, and standard Now Playing. Now Playing scenes control their backgrounds. The charging screen keeps its own. After USB, the player reads the wallpaper again. Keep the theme file in `Themes`.
 
 In the editor, the Wallpaper section takes an image file for each screen, with a **Fade** slider and a **Repeat a small picture** box, and shows the 16-colour result.
 
@@ -507,7 +507,7 @@ chevron = [
 - `battery` and `battery_level` come together and at the same size. Draw the level as the battery looks when full: the player shows it from the left as far as the charge goes, so a level made of separate blocks works too.
 - The upright screen has taller status icons. With no large icon the small one is used there, centred.
 - The Now Playing faces (Cassette, VU meters and so on) keep their own icons.
-- This fork's icon Home uses built-in shapes for Played, Recent, File manager, and Settings. It does not use the `home_*` theme icons. Audiobooks and Podcasts are under Settings → Music.
+- Icon Home uses built-in shapes for Played, Recent, File manager, and Settings. It does not use the `home_*` theme icons. Open audiobook and podcast folders in File manager.
 - The colours, shapes and icons of a theme share 3,072 bytes. An icon takes half a byte for each pixel, so six 24 x 24 tile icons take 1,728; with every other icon redrawn too, make the tile icons 16 x 16 or smaller.
 
 In the editor, the Icons section has a grid for each one: drag to paint, Shift-drag or right-drag to erase, set how solid the brush is, or fill the grid from an image file (its transparency becomes the shape; a picture without transparency is read as dark ink on light paper). The six Home tile icons each have a ready-made one to start from, at whatever size you set; starting Home from Tiles, or adding the ready-made tiles, puts them in for you.

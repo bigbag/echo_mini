@@ -5,12 +5,7 @@ add_library(echo_engine STATIC
     cover_cache.c
     equalizer_files.c
     equalizer_store.c
-    favorites_store.c
-    folders_store.c
-    library_rescan.c
-    library_store.c
     listen_history.c
-    music_check.c
     playback_session.cpp
     player.c
     recent_store.c
@@ -27,3 +22,4 @@ target_link_libraries(echo_engine
     PUBLIC echo_core echo_gfx echo_ui echo_library echo_playback echo_settings echo_sound echo_hal
     PRIVATE echo_options echo_compact echo_lto
 )
+target_include_directories(echo_engine PRIVATE ${PROJECT_SOURCE_DIR}/src/library)

@@ -1036,6 +1036,28 @@ static void an_opus_track_opened_part_way_starts_on_the_sample(void)
     CHECK_EQUAL(4800u, first);
 }
 
+static void opus_120ms_packets_stream_and_trim_across_output_slots(void)
+{
+    uint32_t first = UINT32_MAX;
+    CHECK(opus_plays_closely("opus/mono_120ms_speech", 1, BIG_RING_BYTES, 0, &first));
+    CHECK_EQUAL(0u, first);
+    CHECK(opus_plays_closely("opus/stereo_120ms", 2, FULL_RING_BYTES, 0, &first));
+    CHECK_EQUAL(0u, first);
+    CHECK(opus_plays_closely("opus/stereo_120ms", 2, 4096, 0, &first));
+    CHECK_EQUAL(0u, first);
+}
+
+static void opus_120ms_packets_seek_to_the_sample_and_restart_cleanly(void)
+{
+    uint32_t first = UINT32_MAX;
+    CHECK(opus_plays_closely("opus/mono_120ms_speech", 1, SMALL_RING_BYTES, 100, &first));
+    CHECK_EQUAL(4800u, first);
+    CHECK(opus_plays_closely("opus/stereo_120ms", 2, SMALL_RING_BYTES, 300, &first));
+    CHECK_EQUAL(14400u, first);
+    CHECK(opus_plays_closely("opus/stereo_small_pages", 2, BIG_RING_BYTES, 0, &first));
+    CHECK_EQUAL(0u, first);
+}
+
 static void opus_leaves_the_top_of_the_ring_to_its_decoder(void)
 {
     uint32_t first = 0;
@@ -1313,6 +1335,8 @@ int main(void)
         TEST_CASE(an_aac_track_describes_its_stream),
         TEST_CASE(an_opus_track_streams_through_core_1_like_libopus_decodes_it),
         TEST_CASE(an_opus_track_opened_part_way_starts_on_the_sample),
+        TEST_CASE(opus_120ms_packets_stream_and_trim_across_output_slots),
+        TEST_CASE(opus_120ms_packets_seek_to_the_sample_and_restart_cleanly),
         TEST_CASE(an_opus_track_describes_its_stream),
         TEST_CASE(opus_leaves_the_top_of_the_ring_to_its_decoder),
         TEST_CASE(a_qoa_track_streams_through_core_1_like_the_reference_decoder),

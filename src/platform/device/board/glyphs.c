@@ -6,6 +6,7 @@
 #include "emmc.h"
 #include "gfx/font_pack.h"
 #include "hal/system.h"
+#include "overlay.h"
 #include "settings/settings.h"
 
 #define GLYPH_TABLE_OFFSET 0x2C0000u
@@ -29,6 +30,13 @@ static uint32_t sector_lba;
 static uint32_t slot_1;
 static uint32_t face_count;
 static uint32_t entry_count;
+
+static bool glyphs_access_ready(void)
+{
+    int state = board_metadata_forget();
+    return state == 0 || state == 2 ||
+           (state == 1 && board_glyphs_start() && board_metadata_forget() == 0);
+}
 
 static bool read_sector(uint32_t lba)
 {
@@ -80,17 +88,26 @@ static bool read_face(void *context, uint32_t face, uint32_t offset, void *buffe
 
 uint32_t hal_system_builtin_theme_size(uint32_t theme)
 {
+    if (!glyphs_access_ready()) {
+        return 0;
+    }
     uint32_t entry = FIRST_THEME_ENTRY + theme;
     return theme < BUILTIN_THEMES && entry < entry_count ? table[3 + 2 * entry] : 0;
 }
 
 bool hal_system_builtin_theme_read(uint32_t theme, uint32_t offset, void *target, uint32_t length)
 {
+    if (!glyphs_access_ready()) {
+        return false;
+    }
     return theme < BUILTIN_THEMES && read_entry(FIRST_THEME_ENTRY + theme, offset, target, length);
 }
 
 bool board_glyphs_entry(uint32_t entry, uint32_t *offset, uint32_t *size)
 {
+    if (!glyphs_access_ready()) {
+        return false;
+    }
     if (entry >= entry_count) {
         return false;
     }
@@ -101,22 +118,29 @@ bool board_glyphs_entry(uint32_t entry, uint32_t *offset, uint32_t *size)
 
 bool board_glyphs_start(void)
 {
+    if (!board_metadata_recovery_begin()) {
+        return false;
+    }
     EmmcInfo info;
     font_pack_detach();
     face_count = 0;
     entry_count = 0;
     sector_lba = NO_SECTOR;
     if (!board_resident_load()) {
+        board_metadata_recovery_end(false);
         return false;
     }
     if (!emmc_start(&info) ||
         !emmc_read(NULL, info.layout.slot_1 + GLYPH_TABLE_OFFSET / SECTOR_BYTES, 1, table) ||
         table[0] != GLYPH_TABLE_MAGIC) {
+        board_metadata_recovery_end(false);
         return true;
     }
     slot_1 = info.layout.slot_1;
     entry_count = table[1] < MAX_ENTRIES ? table[1] : MAX_ENTRIES;
     face_count = table[1] < FONT_PACK_FACES ? table[1] : FONT_PACK_FACES;
-    font_pack_attach((FontPackReader){read_face, NULL}, cache, sizeof cache);
+    bool attached = font_pack_attach((FontPackReader){read_face, NULL}, cache, sizeof cache) != 0;
+    font_pack_set_gate(glyphs_access_ready);
+    board_metadata_recovery_end(attached && entry_count != 0);
     return true;
 }

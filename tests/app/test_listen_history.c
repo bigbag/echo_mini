@@ -1,15 +1,13 @@
+#include <stdio.h>
 #include <string.h>
 
 #include "check.h"
 #include "engine/listen_history.h"
 #include "engine/player.h"
 #include "fake_hal.h"
-#include "fixture_library.h"
 #include "hal/storage.h"
-#include "spoken_library.h"
 
 enum {
-    BACK_IN_BLACK = 0,
     HELLS_BELLS_MS = 60000,
     SEED = 7,
     SMALL_RING_SLOTS = 4,
@@ -17,13 +15,27 @@ enum {
     SECOND_MS = 1000
 };
 
-static FixtureLibrary fixture;
-static SpokenLibrary spoken;
-static Library *library;
 static Player player;
 static ListenHistory history;
 static uint8_t ring[RING_SLOTS * HISTORY_SLOT_BYTES];
 static uint32_t now_ms;
+static const char FIRST[] = "/Music/Back In Black/01 - Hells Bells.wav";
+static const char SECOND[] = "/Music/Back In Black/02 - Shoot to Thrill.wav";
+static const char BOOK[] = "/Audiobooks/Book/01.wav";
+static const uint8_t WAV[480044] = {'R', 'I', 'F',  'F',  0x24, 0x53, 0x07, 0,    'W',  'A',  'V',
+                                    'E', 'f', 'm',  't',  ' ',  16,   0,    0,    0,    1,    0,
+                                    1,   0,   0x40, 0x1f, 0,    0,    0x40, 0x1f, 0,    0,    1,
+                                    0,   8,   0,    'd',  'a',  't',  'a',  0,    0x53, 0x07, 0};
+
+static void files(void)
+{
+    fake_hal_add_file(FIRST, WAV, sizeof WAV);
+    fake_hal_add_file(SECOND, WAV, sizeof WAV);
+    fake_hal_add_file(BOOK, WAV, sizeof WAV);
+    fake_hal_add_directory_entry("/Music/Back In Black", "01 - Hells Bells.wav", false, false);
+    fake_hal_add_directory_entry("/Music/Back In Black", "02 - Shoot to Thrill.wav", false, false);
+    fake_hal_add_directory_entry("/Audiobooks/Book", "01.wav", false, false);
+}
 
 static void start_with_ring(uint32_t slots)
 {
@@ -31,8 +43,9 @@ static void start_with_ring(uint32_t slots)
     memset(ring, 0, sizeof ring);
     fake_hal_add_file(LISTEN_HISTORY_PATH, ring, slots * HISTORY_SLOT_BYTES);
     history = (ListenHistory){.open = false};
-    library = fixture_library_open(&fixture);
-    player_init(&player, library);
+    files();
+    player = (Player){0};
+    player_init(&player);
     now_ms = 5000;
 }
 
@@ -44,7 +57,7 @@ static void start(void)
 static void follow(void)
 {
     PlayerStatus status = player_status(&player);
-    listen_history_follow(&history, library, &status, now_ms);
+    listen_history_follow(&history, &status, now_ms);
 }
 
 static void wait(uint32_t milliseconds)
@@ -57,11 +70,7 @@ static void wait(uint32_t milliseconds)
 
 static void play_album(uint32_t position)
 {
-    BrowseQuery album = {.kind = BROWSE_ALBUM_TRACKS,
-                         .group = LIBRARY_ARTISTS,
-                         .subject = BACK_IN_BLACK,
-                         .artist = LIBRARY_NONE};
-    CHECK(player_play_list(&player, album, position, SEED));
+    CHECK(player_play_path(&player, position == 0 ? FIRST : SECOND, 0, SEED));
     follow();
 }
 
@@ -153,10 +162,33 @@ static void a_played_song_is_recorded_with_its_names(void)
     CHECK_EQUAL(HELLS_BELLS_MS, record.duration_ms);
     CHECK_EQUAL(0, record.start_position_ms);
     CHECK_EQUAL(40 * SECOND_MS, record.end_position_ms);
-    CHECK(strcmp(text_of(0, 0), "AC/DC") == 0);
+    CHECK(strcmp(text_of(0, 0), "Unknown Artist") == 0);
     CHECK(strcmp(text_of(0, 1), "Back In Black") == 0);
     CHECK(strcmp(text_of(0, 2), "Hells Bells") == 0);
     CHECK(slot_empty(1));
+}
+
+static void tagged_audio_writes_its_actual_text_to_the_history_slot(void)
+{
+    static uint8_t tagged[40000];
+    FILE *file = fopen(ECHO_FIXTURE_DIR "/tags/tagged.wav", "rb");
+    CHECK(file != NULL);
+    size_t size = fread(tagged, 1, sizeof tagged, file);
+    CHECK(!ferror(file) && feof(file));
+    fclose(file);
+    start();
+    fake_hal_add_file("/Tagged/song.wav", tagged, (uint32_t)size);
+    fake_hal_add_directory_entry("/Tagged", "song.wav", false, false);
+    CHECK(player_play_path(&player, "/Tagged/song.wav", 0, SEED));
+    follow();
+    wait(1000);
+    listen_history_close(&history, now_ms);
+    HistoryRecord record = record_at(0);
+    CHECK_EQUAL(4, record.number);
+    CHECK_EQUAL(1000, record.duration_ms);
+    CHECK(strcmp(text_of(0, 0), "Sigur R\xc3\xb3s") == 0);
+    CHECK(strcmp(text_of(0, 1), "\xc3\x81g\xc3\xa6tis byrjun") == 0);
+    CHECK(strcmp(text_of(0, 2), "Svefn-g-englar \xe2\x9c\x93") == 0);
 }
 
 static void paused_time_does_not_count(void)
@@ -305,21 +337,12 @@ static void closing_twice_records_once(void)
 static void audiobooks_and_podcasts_are_left_out(void)
 {
     start();
-    library = spoken_library_open(&spoken);
-    player_init(&player, library);
-    BrowseQuery folder = browse_root_query(BROWSE_FOLDER);
-    LibraryTrack record;
-    uint16_t chapter = spoken_library_track(library, SPOKEN_CHAPTER_ONE_PATH);
-    CHECK(library_read_track(library, chapter, &record));
-    CHECK(browse_child(folder, (BrowseItem){.kind = BROWSE_ITEM_FOLDER, .index = record.folder},
-                       &folder));
-    CHECK(player_play_list(&player, folder, 0, SEED));
+    CHECK(player_play_path(&player, BOOK, 0, SEED));
     CHECK(player_status(&player).spoken);
     follow();
     wait(400 * SECOND_MS);
     listen_history_close(&history, now_ms);
     CHECK(slot_empty(0));
-    spoken_library_close(&spoken);
 }
 
 static void store_three_plays(void)
@@ -410,8 +433,10 @@ static void a_missing_file_records_nothing(void)
 {
     fake_hal_reset();
     history = (ListenHistory){.open = false};
-    library = fixture_library_open(&fixture);
-    player_init(&player, library);
+    files();
+    player = (Player){0};
+    player_init(&player);
+    now_ms = 5000;
     play_album(0);
     wait(30 * SECOND_MS);
     listen_history_close(&history, now_ms);
@@ -445,6 +470,7 @@ static void a_known_clock_with_a_zone_dates_each_record(void)
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(tagged_audio_writes_its_actual_text_to_the_history_slot),
         TEST_CASE(a_record_survives_encoding),
         TEST_CASE(a_known_clock_with_a_zone_dates_each_record),
         TEST_CASE(a_damaged_record_is_refused),

@@ -19,7 +19,13 @@ static uint16_t rgb565(uint32_t red, uint32_t green, uint32_t blue)
 
 static CoverGrid *new_grid(uint32_t width, uint32_t height)
 {
-    CoverGrid *grid = malloc(sizeof *grid);
+    typedef struct FullGrid {
+        CoverGrid grid;
+        CoverGridAccum accum;
+    } FullGrid;
+    FullGrid *storage = malloc(sizeof *storage);
+    CoverGrid *grid = &storage->grid;
+    grid->accum = &storage->accum;
     CHECK(cover_grid_init(grid, width, height));
     return grid;
 }
@@ -181,6 +187,34 @@ static void rectangles_outside_the_crop_do_not_touch_it(void)
     free(grid);
 }
 
+static void compact_samples_keep_signed_progressive_refinement(void)
+{
+    static int16_t samples[COVER_GRID_CELLS * COVER_GRID_CHANNELS];
+    CoverGrid *grid = malloc(sizeof *grid);
+    CHECK(cover_grid_init_samples(grid, 112, 112, samples, false));
+    CoverRect rect = {0, 0, 1, 1};
+    cover_grid_add(grid, 0, rect, -20);
+    cover_grid_add(grid, 0, rect, 120);
+    cover_grid_add(grid, 1, rect, 150);
+    cover_grid_add(grid, 2, rect, 200);
+    cover_grid_render(grid, COVER_COLOR_RGB, (uint16_t *)samples, NULL);
+    CHECK_EQUAL(rgb565(100, 150, 200), (uint16_t)samples[0]);
+    free(grid);
+}
+
+static void compact_samples_report_overflow_without_wrapping(void)
+{
+    static int16_t samples[COVER_GRID_CELLS * COVER_GRID_CHANNELS];
+    CoverGrid grid;
+    CHECK(cover_grid_init_samples(&grid, 112, 112, samples, false));
+    CoverRect rect = {0, 0, 1, 1};
+    cover_grid_add(&grid, 0, rect, INT16_MAX);
+    CHECK(!grid.failed);
+    cover_grid_add(&grid, 0, rect, 1);
+    CHECK(grid.failed);
+    CHECK_EQUAL(INT16_MAX, samples[0]);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -191,6 +225,8 @@ int main(void)
         TEST_CASE(a_small_image_is_scaled_up_by_repeating_pixels),
         TEST_CASE(half_resolution_chroma_converts_to_rgb),
         TEST_CASE(rectangles_outside_the_crop_do_not_touch_it),
+        TEST_CASE(compact_samples_keep_signed_progressive_refinement),
+        TEST_CASE(compact_samples_report_overflow_without_wrapping),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

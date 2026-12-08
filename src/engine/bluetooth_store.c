@@ -95,7 +95,7 @@ static void load_list(const uint8_t *record, uint32_t size, BluetoothSaved *save
 
 void bluetooth_store_load(BluetoothSaved *saved)
 {
-    static uint8_t record[RECORD_SIZE];
+    uint8_t record[RECORD_SIZE];
     *saved = (BluetoothSaved){.enabled = false, .count = 0};
     uint32_t size = read_record(record);
     if (size == 0) {
@@ -110,7 +110,7 @@ void bluetooth_store_load(BluetoothSaved *saved)
 
 void bluetooth_store_save(const BluetoothSaved *saved)
 {
-    static uint8_t record[RECORD_SIZE];
+    uint8_t record[RECORD_SIZE];
     for (size_t index = 0; index < RECORD_SIZE; index++) {
         record[index] = 0;
     }

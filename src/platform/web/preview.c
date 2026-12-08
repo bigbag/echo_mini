@@ -20,12 +20,8 @@ enum {
     GLYPH_CACHE_WORDS = 13 * 1024,
     PIXELS = HAL_DISPLAY_LONG_SIDE * HAL_DISPLAY_LONG_SIDE,
     START_MS = 1000,
-    SCRATCH_FILE_BYTES = 16 * 1024 * 1024,
     BATTERY_PERCENT = 80,
     BATTERY_MILLIVOLTS = 3900,
-    SAMPLE_RATE = 44100,
-    SAMPLE_BITS = 16,
-    BITRATE_KBPS = 912,
     RED_SHIFT = 11,
     GREEN_SHIFT = 5,
     RED_MASK = 0x1F,
@@ -132,11 +128,20 @@ void preview_start(int orientation, int face, int accent)
     fake_hal_reset();
     fake_hal_set_battery(
         (HalBattery){.known = true, .percent = BATTERY_PERCENT, .millivolts = BATTERY_MILLIVOLTS});
+    fake_hal_set_time(
+        (HalTime){.present = true, .valid = true, .year = 2026, .month = 12, .day = 8});
+    fake_hal_add_directory_entry("/", "A", true, false);
+    fake_hal_add_directory_entry("/", "B", true, false);
+    fake_hal_add_directory_entry("/", "C", true, false);
+    fake_hal_add_directory_entry("/A", "cover.jpg", false, false);
+    fake_hal_add_directory_entry("/A", "song.wav", false, false);
+    fake_hal_add_directory_entry("/B", "song.lrc", false, false);
+    fake_hal_add_directory_entry("/B", "song.wav", false, false);
+    fake_hal_add_directory_entry("/C", "song.wav", false, false);
     for (int index = 0; index < file_count; index++) {
         fake_hal_add_file(files[index].path, files[index].bytes, files[index].size);
     }
     fake_hal_add_file("/.echo/settings.bin", settings_bytes, sizeof settings_bytes);
-    fake_hal_add_file("/.echo/build.tmp", NULL, SCRATCH_FILE_BYTES);
     fake_hal_add_file(THEME_PATH, theme_bytes, sizeof theme_bytes);
     fake_hal_set_milliseconds(now_ms);
     position_ms = 0;
@@ -148,11 +153,11 @@ void preview_start(int orientation, int face, int accent)
 
 static void describe_stream(void)
 {
-    fake_hal_audio_set_format((HalAudioFormat){.codec = HAL_AUDIO_CODEC_FLAC,
-                                               .sample_rate = SAMPLE_RATE,
-                                               .bits_per_sample = SAMPLE_BITS,
-                                               .channels = 2,
-                                               .bitrate_kbps = BITRATE_KBPS});
+    fake_hal_audio_set_format((HalAudioFormat){.codec = HAL_AUDIO_CODEC_WAV,
+                                               .sample_rate = 8000,
+                                               .bits_per_sample = 8,
+                                               .channels = 1,
+                                               .bitrate_kbps = 64});
 }
 
 static void follow_playback(uint32_t elapsed_ms)

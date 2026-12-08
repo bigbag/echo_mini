@@ -26,6 +26,11 @@ echo_add_unit_test(NAME test_language_packs SOURCES core/test_language_packs.c L
 target_compile_definitions(test_language_packs PRIVATE ECHO_LANGUAGE_PACK_PATH="${ECHO_LANGUAGE_PACK_FILE}")
 echo_add_unit_test(NAME test_board_dmac_stop SOURCES device/test_board_dmac_stop.c LIBRARIES echo_device_logic)
 echo_add_unit_test(NAME test_board_core1_stop SOURCES device/test_board_core1_stop.c LIBRARIES echo_device_logic)
+echo_add_unit_test(NAME test_libc_strings
+    SOURCES device/test_libc_strings.c ${PROJECT_SOURCE_DIR}/src/platform/libc_string.c)
+target_compile_options(test_libc_strings PRIVATE -fno-builtin)
+echo_add_unit_test(NAME test_metadata_ownership
+    SOURCES device/test_metadata_ownership.c LIBRARIES echo_hal)
 echo_add_unit_test(NAME test_board_glyphs SOURCES device/test_board_glyphs.c
     LIBRARIES echo_device_logic echo_gfx echo_settings)
 echo_add_unit_test(NAME test_board_high_ram SOURCES device/test_board_high_ram.c
@@ -55,25 +60,30 @@ echo_add_unit_test(NAME test_text SOURCES gfx/test_text.c gfx/tiny_font.c LIBRAR
 echo_add_unit_test(NAME test_font_pack SOURCES gfx/test_font_pack.c gfx/tiny_font.c LIBRARIES echo_gfx)
 echo_add_unit_test(NAME test_fonts SOURCES fonts/test_fonts.c LIBRARIES echo_fonts)
 
-add_library(echo_library_fixtures STATIC
-    library/memory_source.c
-    library/mp4_book.c
-    library/fixture_library.c
-    library/big_library.c
-    library/spoken_library.c
-)
-target_include_directories(echo_library_fixtures PUBLIC library)
-target_compile_definitions(echo_library_fixtures PRIVATE
-    ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
-)
-target_link_libraries(echo_library_fixtures PUBLIC echo_library echo_library_scan PRIVATE echo_options)
+add_library(echo_media_fixtures STATIC library/memory_source.c library/mp4_book.c)
+target_include_directories(echo_media_fixtures PUBLIC library)
+target_link_libraries(echo_media_fixtures PUBLIC echo_library PRIVATE echo_options)
 
-foreach(playback_test play_queue resume_state up_next bookmarks spoken lyrics)
+foreach(playback_test resume_state bookmarks spoken lyrics)
     echo_add_unit_test(NAME test_${playback_test}
         SOURCES playback/test_${playback_test}.c
-        LIBRARIES echo_playback echo_library_fixtures
+        LIBRARIES echo_playback echo_media_fixtures
     )
 endforeach()
+foreach(file_test play_queue file_track)
+    echo_add_unit_test(NAME test_${file_test}
+        SOURCES playback/test_${file_test}.c app/fake_hal.c
+        LIBRARIES echo_app echo_media_fixtures
+        PRIVATE_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/app
+    )
+    target_compile_definitions(test_${file_test} PRIVATE
+        ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()
+target_include_directories(test_file_track PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+echo_add_unit_test(NAME test_play_queue_large
+    SOURCES playback/test_play_queue_large.c
+    LIBRARIES echo_playback
+)
 
 echo_add_unit_test(NAME test_settings SOURCES settings/test_settings.c LIBRARIES echo_settings)
 echo_add_unit_test(NAME test_rocker SOURCES settings/test_rocker.c LIBRARIES echo_settings)
@@ -84,42 +94,18 @@ echo_add_unit_test(NAME test_equalizer
 echo_add_unit_test(NAME test_equalizer_file SOURCES sound/test_equalizer_file.c LIBRARIES echo_sound)
 echo_add_unit_test(NAME test_equalizer_text SOURCES sound/test_equalizer_text.c LIBRARIES echo_sound)
 
-foreach(library_test block_cache library library_browse favorites covers sort_key track_fields playlist_reader cue_reader music_fingerprint music_folders mp4_chapters)
+foreach(library_test sort_key track_fields playlist_reader cue_reader mp4_chapters)
     echo_add_unit_test(NAME test_${library_test}
         SOURCES library/test_${library_test}.c
-        LIBRARIES echo_library_fixtures
+        LIBRARIES echo_media_fixtures
     )
 endforeach()
-add_library(echo_reference_builder STATIC
-    library/reference/reference_builder.c
-    library/reference/reference_builder_encode.c
-    library/reference/reference_builder_model.c
-    library/reference/reference_builder_paths.c
-)
-target_include_directories(echo_reference_builder PUBLIC library/reference)
-target_link_libraries(echo_reference_builder PUBLIC echo_library_scan PRIVATE echo_options)
-
-add_library(echo_library_checks STATIC library/library_compare.c library/random_library.c)
-target_include_directories(echo_library_checks PUBLIC library)
-target_link_libraries(echo_library_checks PUBLIC echo_library_scan PRIVATE echo_options)
-
-echo_add_unit_test(NAME test_library_builder
-    SOURCES library/test_library_builder.c
-    LIBRARIES echo_library_fixtures echo_library_checks echo_reference_builder
-)
-set_tests_properties(test_library_builder PROPERTIES TIMEOUT 600)
-target_compile_definitions(test_library_builder PRIVATE ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 echo_add_unit_test(NAME test_track_tags
     SOURCES library/test_track_tags.c
-    LIBRARIES echo_library_fixtures
+    LIBRARIES echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/library
 )
 target_compile_definitions(test_track_tags PRIVATE ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-echo_add_unit_test(NAME test_cover_build
-    SOURCES library/test_cover_build.c
-    LIBRARIES echo_library_scan
-)
-target_compile_definitions(test_cover_build PRIVATE ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 echo_add_unit_test(NAME test_screen_stack SOURCES ui/test_screen_stack.c LIBRARIES echo_ui)
 echo_add_unit_test(NAME test_navigation SOURCES ui/test_navigation.c LIBRARIES echo_ui)
@@ -182,20 +168,20 @@ echo_add_unit_test(NAME test_face_text
 )
 echo_add_unit_test(NAME test_app
     SOURCES app/test_app.c app/fake_hal.c app/theme_fixture.c
-    LIBRARIES echo_app echo_library_fixtures m
+    LIBRARIES echo_app echo_media_fixtures m
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 target_compile_definitions(test_app PRIVATE ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     ECHO_THEME_PACKS="${PROJECT_SOURCE_DIR}/src/themes/packs")
 echo_add_unit_test(NAME test_app_renderer
     SOURCES app/test_app_renderer.cpp app/fake_hal.c
-    LIBRARIES echo_app echo_library_scan
+    LIBRARIES echo_app echo_library
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_release_diagnostics
     SOURCES app/test_release_diagnostics.c ${PROJECT_SOURCE_DIR}/src/app/diagnostics_menu_release.c
         app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_draw_profile
@@ -205,125 +191,105 @@ echo_add_unit_test(NAME test_draw_profile
 )
 echo_add_unit_test(NAME test_player
     SOURCES app/test_player.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_playback_session
     SOURCES app/test_playback_session.cpp app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_listen_history
     SOURCES app/test_listen_history.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_scrobbler_log
     SOURCES app/test_scrobbler_log.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 target_compile_definitions(test_scrobbler_log PRIVATE ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 echo_add_unit_test(NAME test_spoken_word
     SOURCES app/test_spoken_word.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_cover_cache
     SOURCES app/test_cover_cache.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
-    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
-)
-echo_add_unit_test(NAME test_home_art
-    SOURCES app/test_home_art.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_stores
     SOURCES app/test_stores.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_update_record
     SOURCES app/test_update_record.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
-    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
-)
-echo_add_unit_test(NAME test_browse_screen
-    SOURCES app/test_browse_screen.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_up_next_screen
     SOURCES app/test_up_next_screen.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
-    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
-)
-echo_add_unit_test(NAME test_cover_flow_order
-    SOURCES app/test_cover_flow_order.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_equalizer_files
     SOURCES app/test_equalizer_files.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_equalizer_screen
     SOURCES app/test_equalizer_screen.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_scan
+    LIBRARIES echo_app echo_library
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_now_playing_screen
     SOURCES app/test_now_playing_screen.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_diagnostics_values
     SOURCES app/test_diagnostics_values.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_scan
+    LIBRARIES echo_app echo_library
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_bluetooth_link
     SOURCES app/test_bluetooth_link.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_fixtures
+    LIBRARIES echo_app echo_media_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_bluetooth_screen
     SOURCES app/test_bluetooth_screen.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_scan
+    LIBRARIES echo_app echo_library
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_stopwatch_screen
     SOURCES app/test_stopwatch_screen.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_scan
+    LIBRARIES echo_app echo_library
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_clock_store
     SOURCES app/test_clock_store.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_scan
+    LIBRARIES echo_app echo_library
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_date_time_screen
     SOURCES app/test_date_time_screen.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_scan
+    LIBRARIES echo_app echo_library
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 echo_add_unit_test(NAME test_settings_screens
     SOURCES app/test_settings_screens.c app/fake_hal.c app/theme_fixture.c
-    LIBRARIES echo_app echo_library_scan
+    LIBRARIES echo_app echo_library
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 target_compile_definitions(test_settings_screens PRIVATE
     ECHO_THEME_PACKS="${PROJECT_SOURCE_DIR}/src/themes/packs")
-echo_add_unit_test(NAME test_folders_screen
-    SOURCES app/test_folders_screen.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_scan
-    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
-)
 echo_add_unit_test(NAME test_test_pattern_screen
     SOURCES app/test_test_pattern_screen.c app/fake_hal.c
-    LIBRARIES echo_app echo_library_scan
+    LIBRARIES echo_app echo_library
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
 
@@ -512,26 +478,6 @@ if(ECHO_BUILD_SIM)
         ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
         ECHO_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}"
     )
-    echo_add_unit_test(NAME test_library_scan
-        SOURCES library/test_library_scan.c
-        LIBRARIES echo_library_scan echo_sim_storage echo_library_checks
-    )
-    target_compile_definitions(test_library_scan PRIVATE
-        ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
-    )
-    add_executable(cover_build_tool library/cover_build_tool.c)
-    target_link_libraries(cover_build_tool PRIVATE echo_library_scan echo_sim_storage
-        echo_options)
-    if(EXISTS ${PROJECT_SOURCE_DIR}/.venv/bin/python)
-        add_test(NAME cover_build_matches_reference
-            COMMAND ${PROJECT_SOURCE_DIR}/.venv/bin/python
-                ${PROJECT_SOURCE_DIR}/tools/check_cover_build.py
-                --tool $<TARGET_FILE:cover_build_tool>
-                --fixtures ${CMAKE_CURRENT_SOURCE_DIR}/fixtures
-                --work ${CMAKE_CURRENT_BINARY_DIR}/cover_build
-        )
-        set_tests_properties(cover_build_matches_reference PROPERTIES TIMEOUT 600)
-    endif()
     add_test(NAME sim_headless_smoke
         COMMAND echo_sim --headless --frames 30 --screenshot ${CMAKE_BINARY_DIR}/sim_smoke.bmp
     )
@@ -644,65 +590,10 @@ if(EXISTS ${ECHO_TOOLS_PYTHON})
             --output ${PROJECT_SOURCE_DIR}/src/themes/packs
             --check
     )
-    add_test(NAME cover_fixture_up_to_date
-        COMMAND ${ECHO_TOOLS_PYTHON} ${PROJECT_SOURCE_DIR}/tools/cover_fixture.py
-            --output ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/small_covers.bin
-            --check
-    )
-    add_test(NAME tags_library_up_to_date
-        COMMAND ${CMAKE_COMMAND}
-            -DPYTHON=${ECHO_TOOLS_PYTHON}
-            -DINDEXER=${PROJECT_SOURCE_DIR}/tools/library_index.py
-            -DMUSIC=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tags
-            -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tags_library.db
-            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/tags_library.db
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_library_index.cmake
-    )
-    add_test(NAME scan_music_up_to_date
-        COMMAND ${CMAKE_COMMAND}
-            -DPYTHON=${ECHO_TOOLS_PYTHON}
-            -DINDEXER=${PROJECT_SOURCE_DIR}/tools/library_index.py
-            -DMUSIC=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/scan_music
-            -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/scan_music.db
-            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/scan_music.db
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_library_index.cmake
-    )
-    add_test(NAME scan_music_folders_up_to_date
-        COMMAND ${CMAKE_COMMAND}
-            -DPYTHON=${ECHO_TOOLS_PYTHON}
-            -DINDEXER=${PROJECT_SOURCE_DIR}/tools/library_index.py
-            -DMUSIC=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/scan_music
-            -DFOLDERS=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/scan_music_folders.bin
-            -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/scan_music_folders.db
-            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/scan_music_folders.db
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_library_index.cmake
-    )
-    add_test(NAME two_drives_up_to_date
-        COMMAND ${CMAKE_COMMAND}
-            -DPYTHON=${ECHO_TOOLS_PYTHON}
-            -DINDEXER=${PROJECT_SOURCE_DIR}/tools/library_index.py
-            -DMUSIC=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/scan_music
-            -DINTERNAL=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tags
-            -DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/two_drives.db
-            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/two_drives.db
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_library_index.cmake
-    )
-    add_test(NAME builder_fixture_up_to_date
-        COMMAND ${ECHO_TOOLS_PYTHON} ${PROJECT_SOURCE_DIR}/tools/builder_fixture.py
-            --output ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/builder_random
-            --check
-    )
     add_test(NAME sort_fold_up_to_date
         COMMAND ${ECHO_TOOLS_PYTHON} ${PROJECT_SOURCE_DIR}/tools/fold_table.py
             --output ${PROJECT_SOURCE_DIR}/src/library
             --style ${PROJECT_SOURCE_DIR}/.clang-format
-            --check
-    )
-    add_test(NAME library_fixture_up_to_date
-        COMMAND ${ECHO_TOOLS_PYTHON} ${PROJECT_SOURCE_DIR}/tools/library_fixture.py
-            --output ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/small_library.db
-            --tracks-only-output ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/small_library_tracks.db
-            --cue-output ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/cue_library.db
             --check
     )
 else()
@@ -712,13 +603,18 @@ endif()
 foreach(terminal_test recent_store file_manager)
     echo_add_unit_test(NAME test_${terminal_test}
         SOURCES app/test_${terminal_test}.c app/fake_hal.c
-        LIBRARIES echo_app echo_library_fixtures
+        LIBRARIES echo_app echo_media_fixtures
         PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
     )
 endforeach()
+foreach(fixture_test test_player test_spoken_word test_cover_cache test_playback_session
+        test_recent_store test_listen_history test_stores)
+    target_compile_definitions(${fixture_test} PRIVATE
+        ECHO_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endforeach()
 
 set(ECHO_FAST_TESTS
-    test_hash test_settings test_library test_music_fingerprint test_player test_stores
+    test_hash test_settings test_play_queue test_file_track test_player test_stores
     test_playback_session test_app_renderer
     test_recent_store test_spoken_word test_listen_history test_app test_screen_stack
     test_navigation test_bluetooth_link test_audio_engine test_usb_connection

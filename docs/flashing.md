@@ -104,12 +104,12 @@ The commands below use the measured 8 GB layout: slot 1 at rockusb sector 0, slo
 
 ## What to check after an install
 
-- **Home screen:** Played, Recent, File manager, and Settings. Without a usable card, Home reports no card and settings do not persist. With a card but no library, the music lists stay empty.
+- **Home screen:** Played, Recent, File manager, and Settings. Without a usable card, Home reports no card and settings do not persist.
 - **Settings → Diagnostics → Firmware:** the commit you built.
 - **Keys:** Settings → Diagnostics → Key test.
 - **Power:** a tap turns the screen off and on. Holding Power for 2 s switches the player off. With a cable in, it shows the charge screen instead. Holding Power again turns the player back on.
 - **USB:** "Computer found" appears, and the drives mount within about 10 s.
-- **Card:** on the first start with a card, the player creates `/.echo` with its settings, resume, library and cover files. Then it scans the card and builds the covers. When the card has no room, it says "The card is full" and nothing is saved.
+- **Card:** on the first start with a card, the player creates `/.echo` for saved state, including settings, resume, Recent, bookmarks, and listening history. It does not build a library index or scan the card in the background. If the card has no room for a state file, it says "The card is full".
 
 ## When something goes wrong
 

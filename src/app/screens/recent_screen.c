@@ -44,11 +44,10 @@ static ScreenAction select_entry(void *context, int index)
 {
     RecentScreen *recent = context;
     RecentEntry entry = recent->config.store->entries[index];
-    if (player_play_path(recent->config.player, entry.path, entry.position_ms, recent->now_ms)) {
+    if (player_play_location(recent->config.player, &entry, recent->now_ms, false)) {
         return screen_action_push(recent->config.now_playing);
     }
-    toast_show(recent->config.toast, "File unavailable; check storage or rescan Music",
-               recent->now_ms);
+    toast_show(recent->config.toast, "File unavailable; check storage", recent->now_ms);
     return screen_action_none();
 }
 

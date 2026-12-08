@@ -6,12 +6,10 @@
 
 #include "core/path.h"
 #include "hal/audio.h"
-#include "library/library.h"
-#include "library/library_browse.h"
 #include "library/mp4_chapters.h"
+#include "playback/file_track.h"
 #include "playback/play_queue.h"
 #include "playback/player_status.h"
-#include "playback/up_next.h"
 
 enum {
     PLAYER_DEFAULT_VOLUME = 12,
@@ -20,40 +18,15 @@ enum {
     PLAYER_SAVE_RETRY_MS = 1000
 };
 
-typedef enum PlayerUpNextResult {
-    PLAYER_UP_NEXT_ADDED,
-    PLAYER_UP_NEXT_STARTED,
-    PLAYER_UP_NEXT_FULL,
-    PLAYER_UP_NEXT_FAILED
-} PlayerUpNextResult;
-
-typedef enum PlayerNextSource {
-    PLAYER_NEXT_FROM_QUEUE,
-    PLAYER_NEXT_FROM_UP_NEXT,
-    PLAYER_NEXT_SAME_SONG
-} PlayerNextSource;
-
 typedef struct PlayerResume {
-    uint32_t (*position_for)(void *context, uint16_t track);
+    uint32_t (*position_for)(void *context, const FileTrack *track);
     void *context;
 } PlayerResume;
 
-typedef struct PlayerListStart {
-    BrowseQuery source;
-    uint32_t position;
-    uint32_t seed;
-    bool in_order;
-    bool shuffled;
-    bool exact;
-} PlayerListStart;
-
 typedef struct Player {
-    const Library *library;
-    uint32_t fingerprint;
     PlayQueue queue;
-    UpNext up_next;
-    bool from_up_next;
-    bool fingerprint_valid;
+    FileTrack next_file;
+    FolderOrder folder_order;
     RepeatMode repeat;
     ShuffleMode shuffle;
     uint8_t volume;
@@ -61,14 +34,17 @@ typedef struct Player {
     bool has_track;
     bool loaded;
     bool cueing;
-    uint16_t track;
+    uint32_t resume_sequence;
+    uint8_t resume_bank;
     uint32_t paused_position_ms;
     uint32_t token_counter;
     uint32_t current_token;
+    uint32_t publication_token;
     bool has_next;
     uint32_t next_token;
+    bool shuffle_pending;
+    uint32_t shuffle_seed;
     PlayQueueCursor next_cursor;
-    PlayerNextSource next_source;
     uint32_t last_save_ms;
     bool save_pending;
     bool save_failed;
@@ -86,11 +62,11 @@ extern "C" {
 #endif
 
 extern const char PLAYER_RESUME_PATH[];
-extern const char PLAYER_UP_NEXT_PATH[];
 
-void player_init(Player *player, const Library *library);
-bool player_play_list(Player *player, BrowseQuery source, uint32_t position, uint32_t seed);
-bool player_play_from(Player *player, PlayerListStart start);
+void player_init(Player *player);
+bool player_play_entry(Player *player, const char *source, uint16_t entry, uint32_t seed);
+bool player_play_location(Player *player, const PlaybackLocation *location, uint32_t seed,
+                          bool paused);
 void player_set_resume(Player *player, PlayerResume resume);
 void player_jump(Player *player, int32_t delta_ms);
 void player_toggle_pause(Player *player);
@@ -99,9 +75,6 @@ void player_seek(Player *player, uint32_t position_ms);
 void player_change_volume(Player *player, int delta);
 void player_set_shuffle(Player *player, ShuffleMode shuffle, uint32_t seed);
 void player_set_repeat(Player *player, RepeatMode repeat);
-PlayerUpNextResult player_play_next(Player *player, uint16_t track);
-PlayerUpNextResult player_add_to_up_next(Player *player, uint16_t track);
-bool player_jump_to_up_next(Player *player, uint16_t index);
 bool player_jump_to_queue(Player *player, PlayQueueCursor cursor);
 void player_update(Player *player, uint32_t now_ms);
 void player_refusal_text(HalAudioRefusal refusal, char *text, size_t capacity);

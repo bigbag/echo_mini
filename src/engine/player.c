@@ -1,11 +1,8 @@
 #include "engine/player.h"
-#include "core/path.h"
-#include "core/resident.h"
-
-#include <stddef.h>
 
 #include "core/format.h"
 #include "core/i18n.h"
+#include "core/resident.h"
 #include "core/string_builder.h"
 #include "hal/clock.h"
 #include "hal/storage.h"
@@ -13,286 +10,124 @@
 #include "playback/spoken.h"
 
 const char PLAYER_RESUME_PATH[] = "/.echo/resume.bin";
-const char PLAYER_UP_NEXT_PATH[] = "/.echo/upnext.bin";
 
-static uint32_t current_position(const Player *player)
+static uint32_t position(const Player *player)
 {
     return player->loaded ? hal_audio_status().position_ms : player->paused_position_ms;
 }
 
-static void save_later(Player *player)
+static bool read_book(void *context, uint32_t offset, void *buffer, uint32_t length)
 {
-    player->save_pending = true;
+    return hal_file_read(*(HalFile *)context, offset, buffer, length);
 }
 
-static bool track_path(const Player *player, uint16_t track, char *buffer, size_t capacity,
-                       AudioRange *range)
+static void note_file(Player *player)
 {
-    LibraryTrack record;
-    char relative[PLAYER_PATH_CAPACITY];
-    if (!library_read_track(player->library, track, &record) ||
-        !library_read_string(player->library, record.path, relative, sizeof relative)) {
-        return false;
+    const FileTrack *file = play_queue_current(&player->queue);
+    player->spoken = file && spoken_kind_of(file->path) != SPOKEN_NONE;
+    player->chapters.count = 0;
+    HalFile book;
+    if (player->spoken && file->chapters && hal_file_open(&book, file->path)) {
+        (void)mp4_chapters_read(&player->chapters, (ByteSource){read_book, &book}, book.size);
+        if (player->chapters.count > MP4_CHAPTERS_KEPT) {
+            player->chapters.count = 0;
+        }
+        hal_file_close(&book);
     }
-    if (range != NULL) {
-        *range = record.range;
+}
+
+static bool queue_next(Player *player)
+{
+    PlayQueueCursor cursor;
+    FileTrack next;
+    bool found = false;
+    bool available = play_queue_upcoming(&player->queue, player->repeat, &cursor);
+    for (uint32_t tries = 0; available && tries < player->queue.count; tries++) {
+        if (play_queue_track_at(&player->queue, cursor, &next)) {
+            found = true;
+            break;
+        }
+        PlayQueueCursor target;
+        available =
+            play_queue_step(&player->queue, cursor, 1, player->repeat == REPEAT_ALL, &target);
+        if (available) {
+            cursor = target;
+        }
     }
-    StringBuilder builder = string_builder_make(buffer, capacity);
-    string_builder_append_char(&builder, '/');
-    string_builder_append(&builder, relative);
-    return !builder.overflowed;
-}
-
-static uint32_t new_token(Player *player)
-{
-    return ++player->token_counter;
-}
-
-static void become_idle(Player *player)
-{
-    player->state = PLAYER_IDLE;
-    player->loaded = false;
-    player->has_next = false;
-    player->paused_position_ms = 0;
-}
-
-static void save_up_next(const Player *player)
-{
-    if (!player->fingerprint_valid) {
-        return;
-    }
-    uint8_t bytes[UP_NEXT_STATE_SIZE];
-    up_next_encode(&player->up_next, player->fingerprint, bytes);
-    (void)hal_file_write(PLAYER_UP_NEXT_PATH, bytes, sizeof bytes);
-}
-
-static bool current_track(const Player *player, uint16_t *track)
-{
-    if (player->from_up_next) {
-        *track = player->track;
-        return true;
-    }
-    return play_queue_current(&player->queue, track);
-}
-
-static bool upcoming_track(Player *player, PlayQueueCursor *cursor, uint16_t *track)
-{
-    if (player->repeat == REPEAT_ONE && player->from_up_next) {
-        player->next_source = PLAYER_NEXT_SAME_SONG;
-        *track = player->track;
-        return true;
-    }
-    if (player->repeat != REPEAT_ONE && up_next_first(&player->up_next, track)) {
-        player->next_source = PLAYER_NEXT_FROM_UP_NEXT;
-        return true;
-    }
-    player->next_source = PLAYER_NEXT_FROM_QUEUE;
-    return play_queue_upcoming(&player->queue, player->repeat, cursor) &&
-           play_queue_track_at(&player->queue, *cursor, track);
-}
-
-static bool queue_upcoming(Player *player)
-{
-    char path[PLAYER_PATH_CAPACITY];
-    PlayQueueCursor upcoming = player->queue.cursor;
-    PlayerNextSource kept_source = player->next_source;
-    uint16_t track = 0;
-    AudioRange range = {0};
-    bool found = upcoming_track(player, &upcoming, &track) &&
-                 track_path(player, track, path, sizeof path, &range);
-    if (!hal_audio_queue_next(found ? path : NULL, player->token_counter + 1, range)) {
-        player->next_source = kept_source;
+    if (!hal_audio_queue_next(found ? next.path : NULL, player->token_counter + 1,
+                              found ? next.range : (AudioRange){0})) {
         return false;
     }
     player->has_next = found;
     if (found) {
-        player->next_cursor = upcoming;
-        player->next_token = new_token(player);
+        player->next_file = next;
+        player->next_cursor = cursor;
+        player->next_token = ++player->token_counter;
     }
     return true;
 }
 
-static bool read_book_file(void *context, uint32_t offset, void *buffer, uint32_t length)
+static bool start_current(Player *player, uint32_t start_ms, bool resume, bool new_track)
 {
-    return hal_file_read(*(const HalFile *)context, offset, buffer, length);
-}
-
-static bool open_book(const Player *player, uint16_t track, HalFile *file)
-{
-    char path[PLAYER_PATH_CAPACITY];
-    return track_path(player, track, path, sizeof path, NULL) && hal_file_open(file, path);
-}
-
-static void load_chapters(Player *player, uint16_t track)
-{
-    LibraryTrack record;
-    HalFile file;
-    player->chapters.count = 0;
-    if (!player->spoken || !library_read_track(player->library, track, &record) ||
-        record.chapters == 0 || !open_book(player, track, &file)) {
-        return;
-    }
-    (void)mp4_chapters_read(&player->chapters, (ByteSource){read_book_file, &file}, file.size);
-    if (player->chapters.count > MP4_CHAPTERS_KEPT) {
-        player->chapters.count = 0;
-    }
-    hal_file_close(&file);
-}
-
-static void note_spoken(Player *player, uint16_t track)
-{
-    char path[PLAYER_PATH_CAPACITY];
-    player->spoken =
-        track_path(player, track, path, sizeof path, NULL) && spoken_kind_of(path) != SPOKEN_NONE;
-    load_chapters(player, track);
-}
-
-static uint32_t resume_point(const Player *player, uint16_t track, uint32_t start_ms)
-{
-    if (start_ms != 0 || !player->spoken || player->resume.position_for == NULL) {
-        return start_ms;
-    }
-    return player->resume.position_for(player->resume.context, track);
-}
-
-static void apply_replay_gain(const Player *player)
-{
-    LibraryTrack track = {.replay_gain = 0};
-    LibraryAlbum album = {.replay_gain = LIBRARY_NONE};
-    if (library_read_track(player->library, player->track, &track)) {
-        (void)library_read_album(player->library, track.album, &album);
-    }
-    hal_audio_set_replay_gain(track.replay_gain, (int8_t)album.replay_gain,
-                              album.replay_gain != LIBRARY_NONE);
-}
-
-static bool start_current(Player *player, uint32_t start_ms)
-{
-    char path[PLAYER_PATH_CAPACITY];
-    uint16_t track = 0;
-    AudioRange range;
-    if (!current_track(player, &track) || !track_path(player, track, path, sizeof path, &range)) {
-        become_idle(player);
+    const FileTrack *file = play_queue_current(&player->queue);
+    if (!file) {
         return false;
     }
-    player->spoken = spoken_kind_of(path) != SPOKEN_NONE;
-    load_chapters(player, track);
-    start_ms = resume_point(player, track, start_ms);
-    player->track = track;
+    note_file(player);
+    if (resume && !start_ms && player->spoken && player->resume.position_for) {
+        start_ms = player->resume.position_for(player->resume.context, file);
+    }
     player->has_track = true;
-    player->current_token = new_token(player);
+    player->current_token = ++player->token_counter;
+    player->has_next = false;
     if (player->cueing) {
         player->loaded = false;
-        player->has_next = false;
         player->paused_position_ms = start_ms;
         player->state = PLAYER_PAUSED;
-        save_later(player);
-        return true;
-    }
-    apply_replay_gain(player);
-    player->loaded = hal_audio_play(path, start_ms, player->current_token, range);
-    if (!player->loaded) {
-        player->refusal = hal_audio_refusal();
-        player->refusal_count++;
-        become_idle(player);
-        return false;
-    }
-    player->state = PLAYER_PLAYING;
-    queue_upcoming(player);
-    return true;
-}
-
-static void restart_track(Player *player)
-{
-    if (player->loaded) {
-        hal_audio_seek(0);
     } else {
-        player->paused_position_ms = 0;
-    }
-}
-
-static bool start_playable(Player *player, uint32_t start_ms, int direction, bool wrap)
-{
-    if (start_current(player, start_ms)) {
-        return true;
-    }
-    for (uint16_t tries = 1; tries < player->queue.count; tries++) {
-        PlayQueueCursor target;
-        if (!play_queue_neighbor(&player->queue, direction, wrap, &target)) {
-            break;
+        hal_audio_set_replay_gain(file->track_gain, file->album_gain, file->album_gain_known);
+        player->loaded = hal_audio_play(file->path, start_ms, player->current_token, file->range);
+        if (!player->loaded) {
+            player->refusal = hal_audio_refusal();
+            player->refusal_count++;
+            player->state = PLAYER_IDLE;
+            return false;
         }
-        play_queue_move_to(&player->queue, target);
-        if (start_current(player, 0)) {
-            return true;
-        }
+        player->state = PLAYER_PLAYING;
+        (void)queue_next(player);
     }
-    become_idle(player);
-    return false;
-}
-
-static bool start_up_next(Player *player)
-{
-    uint16_t track = 0;
-    bool started = false;
-    while (!started && up_next_first(&player->up_next, &track)) {
-        up_next_drop(&player->up_next, 1);
-        player->from_up_next = true;
-        player->track = track;
-        started = start_current(player, 0);
+    if (new_track) {
+        player->publication_token++;
     }
-    if (!started) {
-        player->from_up_next = false;
-    }
-    save_up_next(player);
-    return started;
+    player->save_pending = true;
+    return true;
 }
 
 static bool move_and_start(Player *player, int direction, bool wrap)
 {
-    if (direction > 0 && player->up_next.count > 0 && start_up_next(player)) {
-        return true;
+    PlayQueueCursor cursor = player->queue.cursor;
+    for (uint32_t tries = 0; tries < player->queue.count; tries++) {
+        PlayQueueCursor target;
+        if (!play_queue_step(&player->queue, cursor, direction, wrap, &target)) {
+            return false;
+        }
+        cursor = target;
+        if (!play_queue_move_to(&player->queue, target)) {
+            continue;
+        }
+        if (start_current(player, 0, true, true)) {
+            return true;
+        }
     }
-    if (direction < 0 && player->from_up_next) {
-        player->from_up_next = false;
-        return start_playable(player, 0, direction, wrap);
-    }
-    PlayQueueCursor target;
-    if (!play_queue_neighbor(&player->queue, direction, wrap, &target)) {
-        return false;
-    }
-    player->from_up_next = false;
-    play_queue_move_to(&player->queue, target);
-    return start_playable(player, 0, direction, wrap);
+    return false;
 }
 
-void player_init(Player *player, const Library *library)
+void player_init(Player *player)
 {
-    player->library = library;
-    player->fingerprint = 0;
-    player->fingerprint_valid = library_fingerprint(library, &player->fingerprint);
-    player->queue.library = library;
-    player->queue.count = 0;
-    up_next_clear(&player->up_next);
-    player->from_up_next = false;
-    player->next_source = PLAYER_NEXT_FROM_QUEUE;
-    player->repeat = REPEAT_OFF;
-    player->shuffle = SHUFFLE_OFF;
+    *player = (Player){0};
     player->volume = PLAYER_DEFAULT_VOLUME;
-    player->has_track = false;
-    player->cueing = false;
-    player->track = 0;
-    player->token_counter = 0;
-    player->current_token = 0;
-    player->last_save_ms = 0;
-    player->save_pending = false;
-    player->save_failed = false;
-    player->last_save_attempt_ms = 0;
+    player->folder_order = FOLDER_ORDER_NAMES;
     player->jack = hal_audio_jack();
-    player->refusal_count = 0;
-    player->refusal = (HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_NONE};
-    player->spoken = false;
-    player->resume = (PlayerResume){.position_for = NULL, .context = NULL};
-    become_idle(player);
     hal_audio_set_volume(player->volume);
 }
 
@@ -301,109 +136,147 @@ void player_set_resume(Player *player, PlayerResume resume)
     player->resume = resume;
 }
 
-bool player_play_list(Player *player, BrowseQuery source, uint32_t position, uint32_t seed)
+static bool start_selection(Player *player, const PlayQueue *candidate, uint32_t start_ms,
+                            bool paused)
 {
-    PlayerListStart start = {
-        .source = source, .position = position, .seed = seed, .in_order = false};
-    return player_play_from(player, start);
+    if (player->loaded && player->has_next && hal_audio_status().token == player->next_token) {
+        player_update(player, hal_clock_milliseconds());
+    }
+    const FileTrack *file = play_queue_current(candidate);
+    uint32_t old_position = position(player);
+    uint32_t token = ++player->token_counter;
+    if (!paused) {
+        hal_audio_set_replay_gain(file->track_gain, file->album_gain, file->album_gain_known);
+        if (!hal_audio_play(file->path, start_ms, token, file->range)) {
+            player->refusal = hal_audio_refusal();
+            player->refusal_count++;
+            HalAudioStatus audio = hal_audio_status();
+            if (player->loaded &&
+                (audio.token != player->current_token || audio.state == HAL_AUDIO_STOPPED)) {
+                player->loaded = false;
+                player->has_next = false;
+                player->paused_position_ms = old_position;
+                player->state = PLAYER_PAUSED;
+            }
+            return false;
+        }
+    }
+    player->queue = *candidate;
+    player->has_track = true;
+    player->current_token = token;
+    player->publication_token++;
+    player->has_next = false;
+    player->shuffle_pending = false;
+    player->loaded = !paused;
+    player->paused_position_ms = start_ms;
+    player->state = paused ? PLAYER_PAUSED : PLAYER_PLAYING;
+    note_file(player);
+    if (!paused) {
+        (void)queue_next(player);
+    }
+    player->save_pending = true;
+    return true;
 }
 
-bool player_play_from(Player *player, PlayerListStart start)
+bool player_play_entry(Player *player, const char *source, uint16_t entry, uint32_t seed)
 {
-    BrowseItem item;
-    if (!browse_item(player->library, start.source, start.position, &item) ||
-        item.kind != BROWSE_ITEM_TRACK) {
+    PlayQueue candidate;
+    if (!play_queue_open(&candidate, source, entry, player->folder_order, player->shuffle, seed)) {
         return false;
     }
-    player->from_up_next = false;
-    PlayQueuePlan plan = {.source = start.source,
-                          .anchor_track = item.index,
-                          .shuffle = start.in_order   ? SHUFFLE_OFF
-                                     : start.shuffled ? SHUFFLE_SONGS
-                                                      : player->shuffle,
-                          .seed = start.seed,
-                          .anchor_position = start.position};
-    if (!play_queue_build(&player->queue, player->library, plan)) {
+    uint32_t start_ms = 0;
+    if (spoken_kind_of(candidate.current.path) != SPOKEN_NONE) {
+        (void)play_queue_set_shuffle(&candidate, SHUFFLE_OFF, seed);
+        if (player->resume.position_for) {
+            start_ms = player->resume.position_for(player->resume.context, &candidate.current);
+            if (candidate.current.duration_ms && start_ms >= candidate.current.duration_ms) {
+                start_ms = 0;
+            }
+        }
+    }
+    return start_selection(player, &candidate, start_ms, false);
+}
+
+static bool play_location(Player *player, const PlaybackLocation *location, uint32_t seed,
+                          bool paused, bool resume)
+{
+    if (!location || location->path[0] != '/') {
         return false;
     }
-    bool started = start.exact ? start_current(player, 0)
-                               : start_playable(player, 0, 1, player->repeat == REPEAT_ALL);
-    if (!started) {
+    PlayQueue candidate;
+    bool opened =
+        location->source[0] && play_queue_open(&candidate, location->source, location->entry,
+                                               player->folder_order, player->shuffle, seed);
+    const FileTrack *file = opened ? play_queue_current(&candidate) : NULL;
+    uint32_t base = file ? audio_cd_frames_ms(file->range.start_cd_frame) : 0;
+    if (!file || !path_equal(file->path, location->path) || location->position_ms < base ||
+        (file->range.end_cd_frame &&
+         location->position_ms >= audio_cd_frames_ms(file->range.end_cd_frame))) {
+        if (!play_queue_open(&candidate, location->path, 0, player->folder_order, player->shuffle,
+                             seed)) {
+            return false;
+        }
+        file = play_queue_current(&candidate);
+        if (!file || !path_equal(file->path, location->path)) {
+            return false;
+        }
+        base = audio_cd_frames_ms(file->range.start_cd_frame);
+    }
+    uint32_t relative = location->position_ms >= base ? location->position_ms - base : 0;
+    if (file->duration_ms && relative >= file->duration_ms) {
+        relative = 0;
+    }
+    if (spoken_kind_of(file->path) != SPOKEN_NONE) {
+        (void)play_queue_set_shuffle(&candidate, SHUFFLE_OFF, seed);
+        if (resume && relative == 0 && player->resume.position_for) {
+            relative = player->resume.position_for(player->resume.context, file);
+        }
+    }
+    if (file->duration_ms && relative >= file->duration_ms) {
+        relative = 0;
+    }
+    return start_selection(player, &candidate, relative, paused);
+}
+
+bool player_play_location(Player *player, const PlaybackLocation *location, uint32_t seed,
+                          bool paused)
+{
+    return play_location(player, location, seed, paused, false);
+}
+
+bool player_play_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed)
+{
+    PlaybackLocation location = {.position_ms = position_ms};
+    size_t length = path_length(path);
+    if (length >= sizeof location.path) {
         return false;
     }
-    save_later(player);
-    return true;
+    __builtin_memcpy(location.path, path, length + 1);
+    return play_location(player, &location, seed, false, position_ms == 0);
+}
+
+bool player_restore_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed)
+{
+    PlaybackLocation location = {.position_ms = position_ms};
+    size_t length = path_length(path);
+    if (length >= sizeof location.path) {
+        return false;
+    }
+    __builtin_memcpy(location.path, path, length + 1);
+    return player_play_location(player, &location, seed, true);
 }
 
 void player_toggle_pause(Player *player)
 {
-    switch (player->state) {
-    case PLAYER_PLAYING:
+    if (player->state == PLAYER_PLAYING) {
         hal_audio_pause();
         player->state = PLAYER_PAUSED;
-        save_later(player);
-        return;
-    case PLAYER_PAUSED:
-        if (player->loaded) {
-            hal_audio_resume();
-            player->state = PLAYER_PLAYING;
-            return;
-        }
-        start_current(player, player->paused_position_ms);
-        return;
-    case PLAYER_IDLE:
-        if (player->has_track) {
-            start_current(player, 0);
-        }
-        return;
-    }
-}
-
-static uint32_t track_duration(const Player *player)
-{
-    LibraryTrack record;
-    return library_read_track(player->library, player->track, &record) ? record.duration_ms : 0;
-}
-
-void player_jump(Player *player, int32_t delta_ms)
-{
-    if (!player->has_track) {
-        return;
-    }
-    uint32_t position = current_position(player);
-    uint32_t duration = track_duration(player);
-    if (delta_ms < 0) {
-        uint32_t back = (uint32_t)-delta_ms;
-        player_seek(player, position > back ? position - back : 0);
-        return;
-    }
-    uint32_t target = position + (uint32_t)delta_ms;
-    if (duration > 0 && target >= duration) {
-        move_and_start(player, 1, player->repeat != REPEAT_OFF);
-        return;
-    }
-    player_seek(player, target);
-}
-
-void player_skip(Player *player, int direction)
-{
-    if (!player->has_track) {
-        return;
-    }
-    if (player->spoken) {
-        player_jump(player, direction > 0 ? SPOKEN_JUMP_FORWARD_MS : -SPOKEN_JUMP_BACK_MS);
-        return;
-    }
-    if (direction < 0 && current_position(player) > PLAYER_RESTART_THRESHOLD_MS) {
-        restart_track(player);
-        return;
-    }
-    bool wrap = direction > 0 ? player->repeat != REPEAT_OFF : player->repeat == REPEAT_ALL;
-    player->cueing = player->state == PLAYER_PAUSED;
-    bool moved = move_and_start(player, direction, wrap);
-    player->cueing = false;
-    if (!moved && direction < 0) {
-        restart_track(player);
+        player->save_pending = true;
+    } else if (player->state == PLAYER_PAUSED && player->loaded) {
+        hal_audio_resume();
+        player->state = PLAYER_PLAYING;
+    } else if (player->has_track) {
+        (void)start_current(player, player->paused_position_ms, false, false);
     }
 }
 
@@ -417,7 +290,52 @@ void player_seek(Player *player, uint32_t position_ms)
     } else {
         player->paused_position_ms = position_ms;
     }
-    save_later(player);
+    player->save_pending = true;
+}
+
+void player_jump(Player *player, int32_t delta_ms)
+{
+    if (!player->has_track) {
+        return;
+    }
+    uint32_t current = position(player);
+    if (delta_ms < 0) {
+        uint32_t back = (uint32_t)(-(int64_t)delta_ms);
+        player_seek(player, current > back ? current - back : 0);
+    } else {
+        uint64_t target = (uint64_t)current + (uint32_t)delta_ms;
+        const FileTrack *file = play_queue_current(&player->queue);
+        if (file->duration_ms && target >= file->duration_ms) {
+            player->cueing = player->state == PLAYER_PAUSED;
+            (void)move_and_start(player, 1, player->repeat != REPEAT_OFF);
+            player->cueing = false;
+        } else {
+            player_seek(player, target > UINT32_MAX ? UINT32_MAX : (uint32_t)target);
+        }
+    }
+}
+
+void player_skip(Player *player, int direction)
+{
+    if (!player->has_track) {
+        return;
+    }
+    if (player->spoken) {
+        player_jump(player, direction > 0 ? SPOKEN_JUMP_FORWARD_MS : -SPOKEN_JUMP_BACK_MS);
+        return;
+    }
+    if (direction < 0 && position(player) > PLAYER_RESTART_THRESHOLD_MS) {
+        player_seek(player, 0);
+        return;
+    }
+    player->cueing = player->state == PLAYER_PAUSED;
+    bool moved =
+        move_and_start(player, direction,
+                       direction > 0 ? player->repeat != REPEAT_OFF : player->repeat == REPEAT_ALL);
+    player->cueing = false;
+    if (!moved && direction < 0) {
+        player_seek(player, 0);
+    }
 }
 
 void player_change_volume(Player *player, int delta)
@@ -435,130 +353,49 @@ void player_change_volume(Player *player, int delta)
 
 void player_set_shuffle(Player *player, ShuffleMode shuffle, uint32_t seed)
 {
-    player->shuffle = shuffle;
+    player->shuffle = shuffle == SHUFFLE_RETIRED_ALBUMS ? SHUFFLE_SONGS : shuffle;
+    player->shuffle_seed = seed;
     if (!player->has_track) {
         return;
     }
-    PlayQueuePlan plan = player->queue.plan;
-    bool taken = player->has_next && player->next_source == PLAYER_NEXT_FROM_QUEUE &&
-                 !hal_audio_queue_next(NULL, 0, (AudioRange){0});
-    PlayQueueCursor anchor = taken ? player->next_cursor : player->queue.cursor;
-    if (!play_queue_track_at(&player->queue, anchor, &plan.anchor_track)) {
-        plan.anchor_track = player->track;
+    PlayQueue candidate = player->queue;
+    if (!play_queue_set_shuffle(&candidate, player->spoken ? SHUFFLE_OFF : player->shuffle, seed)) {
+        player->shuffle_pending = true;
+    } else if (player->loaded && player->has_next &&
+               !hal_audio_queue_next(NULL, 0, (AudioRange){0})) {
+        player->shuffle_pending = true;
+    } else if (player->loaded && player->has_next &&
+               hal_audio_status().token == player->next_token) {
+        player->shuffle_pending = true;
+        player_update(player, hal_clock_milliseconds());
+    } else {
+        player->queue = candidate;
+        player->shuffle_pending = false;
+        if (player->loaded) {
+            (void)queue_next(player);
+        }
     }
-    plan.shuffle = player->spoken ? SHUFFLE_OFF : shuffle;
-    plan.seed = seed;
-    if (play_queue_build(&player->queue, player->library, plan) && player->loaded &&
-        !queue_upcoming(player) && taken) {
-        player->next_cursor = player->queue.cursor;
-    }
-    save_later(player);
+    player->save_pending = true;
 }
 
 void player_set_repeat(Player *player, RepeatMode repeat)
 {
     player->repeat = repeat;
     if (player->loaded) {
-        queue_upcoming(player);
+        (void)queue_next(player);
     }
-}
-
-static void take_next(Player *player)
-{
-    switch (player->next_source) {
-    case PLAYER_NEXT_FROM_UP_NEXT:
-        up_next_first(&player->up_next, &player->track);
-        up_next_drop(&player->up_next, 1);
-        player->from_up_next = true;
-        save_up_next(player);
-        return;
-    case PLAYER_NEXT_SAME_SONG:
-        return;
-    case PLAYER_NEXT_FROM_QUEUE:
-        break;
-    }
-    play_queue_move_to(&player->queue, player->next_cursor);
-    play_queue_current(&player->queue, &player->track);
-    player->from_up_next = false;
-}
-
-static void take_next_and_note(Player *player)
-{
-    take_next(player);
-    note_spoken(player, player->track);
-}
-
-static void advance_to_next(Player *player)
-{
-    take_next_and_note(player);
-    apply_replay_gain(player);
-    player->current_token = player->next_token;
-    player->has_next = false;
-    queue_upcoming(player);
-    save_later(player);
-}
-
-static void finish_track(Player *player, bool failed)
-{
-    if (failed && move_and_start(player, 1, player->repeat != REPEAT_OFF)) {
-        return;
-    }
-    become_idle(player);
-    save_later(player);
-}
-
-static PlayerUpNextResult enqueue(Player *player, uint16_t track, bool next)
-{
-    if (!player->has_track) {
-        player->from_up_next = true;
-        player->track = track;
-        return start_current(player, 0) ? PLAYER_UP_NEXT_STARTED : PLAYER_UP_NEXT_FAILED;
-    }
-    bool added =
-        next ? up_next_play_next(&player->up_next, track) : up_next_add(&player->up_next, track);
-    if (!added) {
-        return PLAYER_UP_NEXT_FULL;
-    }
-    if (player->loaded && !queue_upcoming(player) && next &&
-        player->next_source == PLAYER_NEXT_FROM_UP_NEXT) {
-        uint16_t *tracks = player->up_next.tracks;
-        tracks[0] = tracks[1];
-        tracks[1] = track;
-    }
-    save_up_next(player);
-    return PLAYER_UP_NEXT_ADDED;
-}
-
-PlayerUpNextResult player_play_next(Player *player, uint16_t track)
-{
-    return enqueue(player, track, true);
-}
-
-PlayerUpNextResult player_add_to_up_next(Player *player, uint16_t track)
-{
-    return enqueue(player, track, false);
-}
-
-bool player_jump_to_up_next(Player *player, uint16_t index)
-{
-    if (index >= player->up_next.count) {
-        return false;
-    }
-    up_next_drop(&player->up_next, index);
-    bool started = start_up_next(player);
-    save_later(player);
-    return started;
 }
 
 bool player_jump_to_queue(Player *player, PlayQueueCursor cursor)
 {
-    up_next_clear(&player->up_next);
-    save_up_next(player);
-    player->from_up_next = false;
-    play_queue_move_to(&player->queue, cursor);
-    bool started = start_playable(player, 0, 1, player->repeat == REPEAT_ALL);
-    save_later(player);
-    return started;
+    if (!play_queue_move_to(&player->queue, cursor)) {
+        return false;
+    }
+    player->cueing = player->state == PLAYER_PAUSED;
+    bool result = start_current(player, 0, true, true) ||
+                  move_and_start(player, 1, player->repeat != REPEAT_OFF);
+    player->cueing = false;
+    return result;
 }
 
 void player_release_output(Player *player)
@@ -574,16 +411,7 @@ void player_release_output(Player *player)
     }
 }
 
-static void save_periodically(Player *player, uint32_t now_ms)
-{
-    if (player->state == PLAYER_PLAYING &&
-        now_ms - player->last_save_ms >= PLAYER_SAVE_INTERVAL_MS) {
-        save_later(player);
-        player->last_save_ms = now_ms;
-    }
-}
-
-static void follow_jack(Player *player)
+void player_update(Player *player, uint32_t now_ms)
 {
     HalAudioJack jack = hal_audio_jack();
     bool unplugged = player->jack != HAL_AUDIO_JACK_NONE && jack == HAL_AUDIO_JACK_NONE;
@@ -591,21 +419,66 @@ static void follow_jack(Player *player)
     if (unplugged && player->state == PLAYER_PLAYING) {
         player_toggle_pause(player);
     }
-}
-
-void player_update(Player *player, uint32_t now_ms)
-{
-    follow_jack(player);
     if (!player->loaded) {
         return;
     }
-    HalAudioStatus status = hal_audio_status();
-    if (player->has_next && status.token == player->next_token) {
-        advance_to_next(player);
-    } else if (status.state == HAL_AUDIO_STOPPED && status.token == player->current_token) {
-        finish_track(player, status.failed);
+    HalAudioStatus audio = hal_audio_status();
+    if (player->has_next && audio.token == player->next_token) {
+        (void)play_queue_commit(&player->queue, player->next_cursor, &player->next_file);
+        player->current_token = player->next_token;
+        player->publication_token++;
+        player->has_next = false;
+        note_file(player);
+        const FileTrack *file = play_queue_current(&player->queue);
+        hal_audio_set_replay_gain(file->track_gain, file->album_gain, file->album_gain_known);
+        if (player->shuffle_pending) {
+            (void)play_queue_set_shuffle(&player->queue,
+                                         player->spoken ? SHUFFLE_OFF : player->shuffle,
+                                         player->shuffle_seed);
+            player->shuffle_pending = false;
+        }
+        (void)queue_next(player);
+        player->save_pending = true;
+    } else if (audio.state == HAL_AUDIO_STOPPED && audio.token == player->current_token) {
+        if (!audio.failed || !move_and_start(player, 1, player->repeat != REPEAT_OFF)) {
+            player->loaded = false;
+            player->has_next = false;
+            player->paused_position_ms = 0;
+            player->state = PLAYER_IDLE;
+            player->save_pending = true;
+        }
     }
-    save_periodically(player, now_ms);
+    if (player->state == PLAYER_PLAYING &&
+        now_ms - player->last_save_ms >= PLAYER_SAVE_INTERVAL_MS) {
+        player->save_pending = true;
+        player->last_save_ms = now_ms;
+    }
+}
+
+bool player_save(Player *player)
+{
+    if (!player->has_track) {
+        return false;
+    }
+    const FileTrack *file = play_queue_current(&player->queue);
+    ResumeState state = {.sequence = player->resume_sequence + 1};
+    __builtin_memcpy(state.location.path, file->path, sizeof state.location.path);
+    __builtin_memcpy(state.location.source, player->queue.source, sizeof state.location.source);
+    state.location.entry = player->queue.current_entry;
+    state.location.position_ms = audio_cd_frames_ms(file->range.start_cd_frame) + position(player);
+    uint8_t bytes[RESUME_STATE_SIZE];
+    resume_state_encode(&state, bytes);
+    uint8_t bank = player->resume_bank ^ 1;
+    player->last_save_attempt_ms = hal_clock_milliseconds();
+    bool saved = hal_file_write_at(PLAYER_RESUME_PATH, (uint32_t)bank * RESUME_STATE_SIZE, bytes,
+                                   sizeof bytes);
+    player->save_pending = !saved;
+    player->save_failed = !saved;
+    if (saved) {
+        player->resume_sequence = state.sequence;
+        player->resume_bank = bank;
+    }
+    return saved;
 }
 
 void player_flush_save(Player *player)
@@ -613,126 +486,66 @@ void player_flush_save(Player *player)
     if (player->save_pending &&
         (!player->save_failed ||
          hal_clock_milliseconds() - player->last_save_attempt_ms >= PLAYER_SAVE_RETRY_MS)) {
-        player_save(player);
-    }
-}
-
-bool player_save(Player *player)
-{
-    if (!player->has_track || !player->fingerprint_valid) {
-        player->save_pending = false;
-        player->save_failed = false;
-        return false;
-    }
-    ResumeState state = {
-        .library_fingerprint = player->fingerprint,
-        .plan = player->queue.plan,
-        .repeat = player->repeat,
-        .volume = player->volume,
-        .cursor = player->queue.cursor,
-        .track = player->track,
-        .position_ms = current_position(player),
-        .from_up_next = player->from_up_next,
-    };
-    uint8_t bytes[RESUME_STATE_SIZE];
-    resume_state_encode(&state, bytes);
-    player->last_save_attempt_ms = hal_clock_milliseconds();
-    bool saved = hal_file_write(PLAYER_RESUME_PATH, bytes, sizeof bytes);
-    player->save_pending = !saved;
-    player->save_failed = !saved;
-    return saved;
-}
-
-static bool read_resume_state(ResumeState *state)
-{
-    HalFile file;
-    uint8_t bytes[RESUME_STATE_SIZE];
-    if (!hal_file_open(&file, PLAYER_RESUME_PATH)) {
-        return false;
-    }
-    bool read = file.size >= RESUME_STATE_SIZE && hal_file_read(file, 0, bytes, sizeof bytes);
-    hal_file_close(&file);
-    return read && resume_state_decode(bytes, sizeof bytes, state);
-}
-
-static bool rebuild_queue(Player *player, const ResumeState *state)
-{
-    uint16_t track = 0;
-    if (!play_queue_build(&player->queue, player->library, state->plan)) {
-        return false;
-    }
-    play_queue_move_to(&player->queue, state->cursor);
-    return play_queue_current(&player->queue, &track) &&
-           (state->from_up_next || track == state->track);
-}
-
-static void load_up_next(Player *player)
-{
-    HalFile file;
-    uint8_t bytes[UP_NEXT_STATE_SIZE];
-    if (!hal_file_open(&file, PLAYER_UP_NEXT_PATH)) {
-        return;
-    }
-    bool read = file.size >= UP_NEXT_STATE_SIZE && hal_file_read(file, 0, bytes, sizeof bytes);
-    hal_file_close(&file);
-    if (!read || !up_next_decode(bytes, sizeof bytes, player->fingerprint, &player->up_next)) {
-        up_next_clear(&player->up_next);
+        (void)player_save(player);
     }
 }
 
 ECHO_STARTUP_CODE bool player_restore(Player *player)
 {
-    if (!player->fingerprint_valid) {
+    HalFile file;
+    if (!hal_file_open(&file, PLAYER_RESUME_PATH)) {
         return false;
     }
-    ResumeState state;
-    load_up_next(player);
-    if (!read_resume_state(&state) || state.library_fingerprint != player->fingerprint ||
-        !rebuild_queue(player, &state)) {
+    uint8_t bytes[RESUME_STATE_SIZE];
+    ResumeState latest = {0};
+    bool found = false;
+    for (uint8_t bank = 0; bank < 2; bank++) {
+        ResumeState state;
+        if (hal_file_read(file, (uint32_t)bank * RESUME_STATE_SIZE, bytes, sizeof bytes) &&
+            resume_state_decode(bytes, sizeof bytes, &state) &&
+            (!found || (int32_t)(state.sequence - latest.sequence) > 0)) {
+            latest = state;
+            player->resume_bank = bank;
+            found = true;
+        }
+    }
+    hal_file_close(&file);
+    if (!found) {
         return false;
     }
-    player->track = state.track;
-    player->from_up_next = state.from_up_next;
-    player->has_track = true;
-    player->repeat = state.repeat;
-    player->shuffle = state.plan.shuffle;
-    player->state = PLAYER_PAUSED;
-    player->paused_position_ms = state.position_ms;
-    note_spoken(player, player->track);
-    player_change_volume(player, (int)state.volume - (int)player->volume);
-    return true;
+    player->resume_sequence = latest.sequence;
+    return player_play_location(player, &latest.location, player->shuffle_seed, true);
 }
 
 PlayerStatus player_status(const Player *player)
 {
-    LibraryTrack record;
-    bool known = player->has_track && library_read_track(player->library, player->track, &record);
+    const FileTrack *file = player->has_track ? play_queue_current(&player->queue) : NULL;
     HalAudioFormat format = {.codec = HAL_AUDIO_CODEC_UNKNOWN};
-    uint32_t position_ms = player->paused_position_ms;
+    uint32_t at = player->paused_position_ms;
     if (player->loaded) {
         HalAudioStatus audio = hal_audio_status();
-        position_ms = audio.position_ms;
+        at = audio.position_ms;
         if (audio.token == player->current_token) {
             format = audio.format;
         }
     }
-    return (PlayerStatus){
-        .state = player->state,
-        .has_track = player->has_track,
-        .track = player->track,
-        .position_ms = position_ms,
-        .duration_ms = known ? record.duration_ms : 0,
-        .volume = player->volume,
-        .shuffle = player->shuffle,
-        .repeat = player->repeat,
-        .place = player->has_track ? play_queue_place(&player->queue) : (PlayQueuePlace){0, 0},
-        .format = format,
-        .spoken = player->has_track && player->spoken,
-        .chapters = player->has_track ? player->chapters.count : 0,
-        .chapter = player->has_track && player->chapters.count > 0
-                       ? mp4_chapter_at(&player->chapters, position_ms)
-                       : 0,
-    };
+    return (PlayerStatus){.state = player->state,
+                          .has_track = player->has_track,
+                          .track = player->publication_token,
+                          .file = file,
+                          .source = player->has_track ? player->queue.source : NULL,
+                          .entry = player->queue.current_entry,
+                          .position_ms = at,
+                          .duration_ms = file ? file->duration_ms : 0,
+                          .volume = player->volume,
+                          .shuffle = player->shuffle,
+                          .repeat = player->repeat,
+                          .place = file ? play_queue_place(&player->queue) : (PlayQueuePlace){0, 0},
+                          .format = format,
+                          .spoken = player->spoken,
+                          .chapters = player->chapters.count,
+                          .chapter =
+                              player->chapters.count ? mp4_chapter_at(&player->chapters, at) : 0};
 }
 
 void player_refusal_text(HalAudioRefusal refusal, char *text, size_t capacity)
@@ -754,159 +567,4 @@ void player_refusal_text(HalAudioRefusal refusal, char *text, size_t capacity)
         break;
     }
     string_builder_append(&builder, i18n_text(STR_PLAYER_UNREADABLE));
-}
-
-static bool path_folder(const Library *library, const char *path, LibraryFolder *folder, char *name)
-{
-    uint16_t subject = 0;
-    const char *part = path + 1;
-    for (;;) {
-        if (!library_read_folder(library, subject, folder)) {
-            return false;
-        }
-        uint32_t links = library_count(library, LIBRARY_LINKS);
-        if (folder->first_link > links ||
-            (uint32_t)folder->subfolder_count + folder->track_count > links - folder->first_link) {
-            return false;
-        }
-        const char *end = part;
-        while (*end != '\0' && *end != '/') {
-            end++;
-        }
-        if (*end == '\0') {
-            return true;
-        }
-        size_t length = (size_t)(end - part);
-        bool found = false;
-        for (uint32_t position = 0; position < folder->subfolder_count; position++) {
-            uint16_t child;
-            LibraryFolder candidate;
-            hal_audio_service();
-            if (!library_read_index(library, LIBRARY_LINKS, folder->first_link + position,
-                                    &child) ||
-                !library_read_folder(library, child, &candidate) ||
-                !library_read_string(library, candidate.name, name, PLAYER_PATH_CAPACITY)) {
-                continue;
-            }
-            size_t matched = 0;
-            while (matched < length && name[matched] == part[matched]) {
-                matched++;
-            }
-            if (matched == length && name[matched] == '\0') {
-                subject = child;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            return false;
-        }
-        part = end + 1;
-    }
-}
-
-ECHO_RESIDENT_CODE bool player_play_path(Player *player, const char *path, uint32_t position_ms,
-                                         uint32_t seed)
-{
-    if (path[0] != '/') {
-        return false;
-    }
-    const Library *library = player->library;
-    LibraryFolder directory;
-    uint32_t selected = LIBRARY_NONE;
-    uint32_t first = LIBRARY_NONE;
-    uint32_t first_ms = UINT32_MAX;
-    LibraryTrack track;
-    char candidate[PLAYER_PATH_CAPACITY];
-    if (!path_folder(library, path, &directory, candidate)) {
-        return false;
-    }
-    uint32_t count = directory.track_count;
-    bool whole_library = count == library_count(library, LIBRARY_TRACKS);
-    for (uint32_t position = 0; position < count; position++) {
-        uint32_t index = position;
-        if (!whole_library) {
-            uint16_t linked;
-            if (!library_read_index(library, LIBRARY_LINKS,
-                                    directory.first_link + directory.subfolder_count + position,
-                                    &linked)) {
-                continue;
-            }
-            index = linked;
-        }
-        hal_audio_service();
-        if (!library_read_track(library, index, &track) ||
-            !library_read_string(library, track.path, candidate, sizeof candidate) ||
-            !path_equal(candidate, path + 1)) {
-            continue;
-        }
-        uint32_t base_ms = audio_cd_frames_ms(track.range.start_cd_frame);
-        if (position_ms < base_ms) {
-            if (base_ms < first_ms) {
-                first = index;
-                first_ms = base_ms;
-            }
-            continue;
-        }
-        if (track.range.end_cd_frame != 0 &&
-            position_ms >= audio_cd_frames_ms(track.range.end_cd_frame)) {
-            continue;
-        }
-        selected = index;
-        break;
-    }
-    if (selected == LIBRARY_NONE) {
-        selected = first;
-        if (selected == LIBRARY_NONE || !library_read_track(library, selected, &track)) {
-            return false;
-        }
-    }
-    BrowseQuery folder = browse_root_query(BROWSE_FOLDER);
-    folder.subject = track.folder;
-    if (track.cue_path != 0) {
-        if (!library_read_string(library, track.cue_path, candidate, sizeof candidate) ||
-            !browse_cue_query(library, candidate, &folder)) {
-            return false;
-        }
-        uint32_t base_ms = audio_cd_frames_ms(track.range.start_cd_frame);
-        position_ms = position_ms > base_ms ? position_ms - base_ms : 0;
-    }
-    uint32_t tracks = browse_count(library, folder);
-    for (uint32_t position = 0; position < tracks; position++) {
-        BrowseItem item;
-        hal_audio_service();
-        if (browse_item(library, folder, position, &item) && item.kind == BROWSE_ITEM_TRACK &&
-            item.index == selected) {
-            PlayerListStart start = {
-                .source = folder, .position = position, .seed = seed, .exact = true};
-            UpNext previous = player->up_next;
-            up_next_clear(&player->up_next);
-            if (!player_play_from(player, start)) {
-                player->up_next = previous;
-                return false;
-            }
-            if (previous.count > 0) {
-                save_up_next(player);
-            }
-            if (track.duration_ms > 0 && position_ms >= track.duration_ms) {
-                position_ms = 0;
-            }
-            player_seek(player, position_ms);
-            return true;
-        }
-    }
-    return false;
-}
-
-bool player_restore_path(Player *player, const char *path, uint32_t position_ms, uint32_t seed)
-{
-    HalFile file;
-    if (!hal_file_open(&file, path)) {
-        return false;
-    }
-    hal_file_close(&file);
-    player->cueing = true;
-    bool restored = player_play_path(player, path, position_ms, seed);
-    player->cueing = false;
-    return restored;
 }

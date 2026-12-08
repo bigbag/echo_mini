@@ -4,22 +4,47 @@
 #include "core/hash.h"
 #include "engine/recent_store.h"
 #include "fake_hal.h"
-#include "fixture_library.h"
-
-static FixtureLibrary fixture;
 static RecentStore store;
 static Player player;
 static uint8_t disk[RECENT_FILE_BYTES];
-static const char FIRST[] = "/AC DC/Back In Black/1-01 - Hells Bells.flac";
-static const char SECOND[] = "/AC DC/Back In Black/1-02 - Shoot to Thrill.flac";
+static const char FIRST[] = "/Music/one.wav";
+static const char SECOND[] = "/Music/two.wav";
+static const uint8_t WAV[1440044] = {'R', 'I', 'F',  'F',  0x24, 0xf9, 0x15, 0,    'W',  'A',  'V',
+                                     'E', 'f', 'm',  't',  ' ',  16,   0,    0,    0,    1,    0,
+                                     1,   0,   0x40, 0x1f, 0,    0,    0x40, 0x1f, 0,    0,    1,
+                                     0,   8,   0,    'd',  'a',  't',  'a',  0,    0xf9, 0x15, 0};
+static const uint8_t CUE[] = "FILE \"album.wav\" WAVE\n"
+                             "  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"
+                             "  TRACK 02 AUDIO\n    INDEX 01 00:01:01\n";
+
+static void files(void)
+{
+    fake_hal_add_file(FIRST, WAV, sizeof WAV);
+    fake_hal_add_file(SECOND, WAV, sizeof WAV);
+    fake_hal_add_file("/CUE/album.wav", WAV, sizeof WAV);
+    fake_hal_add_file("/CUE/album.cue", CUE, sizeof CUE - 1);
+    fake_hal_add_directory_entry("/Music", "one.wav", false, false);
+    fake_hal_add_directory_entry("/Music", "two.wav", false, false);
+    fake_hal_add_directory_entry("/CUE", "album.wav", false, false);
+    fake_hal_add_directory_entry("/CUE", "album.cue", false, false);
+}
+
+static void put(const char *path, uint32_t position)
+{
+    PlaybackLocation location = {.position_ms = position};
+    size_t length = strlen(path);
+    memcpy(location.path, path, length < sizeof location.path ? length + 1 : sizeof location.path);
+    recent_store_put(&store, &location);
+}
 
 static void start(void)
 {
     fake_hal_reset();
     fake_hal_add_file(RECENT_STORE_PATH, NULL, RECENT_FILE_BYTES);
-    Library *library = fixture_library_open(&fixture);
-    player_init(&player, library);
-    recent_store_load(&store, library);
+    files();
+    player = (Player){0};
+    player_init(&player);
+    recent_store_load(&store);
 }
 
 static bool flush(uint32_t now_ms)
@@ -39,7 +64,8 @@ static void reload_disk(uint32_t length)
 {
     fake_hal_reset();
     fake_hal_add_file(RECENT_STORE_PATH, disk, length);
-    recent_store_load(&store, player.library);
+    files();
+    recent_store_load(&store);
 }
 
 static void recent_keeps_five_folders_and_moves_the_selected_folder_first(void)
@@ -48,11 +74,11 @@ static void recent_keeps_five_folders_and_moves_the_selected_folder_first(void)
     const char *paths[] = {"/one/a.mp3",  "/two/a.mp3",  "/three/a.mp3",
                            "/four/a.mp3", "/five/a.mp3", "/six/a.mp3"};
     for (unsigned index = 0; index < sizeof paths / sizeof paths[0]; index++) {
-        recent_store_put(&store, paths[index], index);
+        put(paths[index], index);
     }
     CHECK_EQUAL(5, store.count);
     CHECK(strcmp(store.entries[4].path, paths[1]) == 0);
-    recent_store_put(&store, "/four/b.flac", 123000);
+    put("/four/b.flac", 123000);
     CHECK_EQUAL(5, store.count);
     CHECK(strcmp(store.entries[0].path, "/four/b.flac") == 0);
     CHECK(strcmp(store.entries[1].path, paths[5]) == 0);
@@ -62,13 +88,13 @@ static void recent_keeps_five_folders_and_moves_the_selected_folder_first(void)
 static void roots_prefixes_unicode_and_internal_storage_are_distinct(void)
 {
     start();
-    recent_store_put(&store, "/song.mp3", 1);
-    recent_store_put(&store, "/other.flac", 2);
+    put("/song.mp3", 1);
+    put("/other.flac", 2);
     CHECK_EQUAL(1, store.count);
-    recent_store_put(&store, "/Music/a.mp3", 3);
-    recent_store_put(&store, "/Music 2/a.mp3", 4);
-    recent_store_put(&store, "/:internal/Music/a.mp3", 5);
-    recent_store_put(&store, "/Музыка/Трек.flac", 6);
+    put("/Music/a.mp3", 3);
+    put("/Music 2/a.mp3", 4);
+    put("/:internal/Music/a.mp3", 5);
+    put("/Музыка/Трек.flac", 6);
     CHECK_EQUAL(5, store.count);
     CHECK(!recent_same_folder("/Music/a.mp3", "/Music 2/a.mp3"));
     CHECK(!recent_same_folder("/Music/a.mp3", "/:internal/Music/a.mp3"));
@@ -82,16 +108,16 @@ static void roots_prefixes_unicode_and_internal_storage_are_distinct(void)
 static void invalid_and_overlong_paths_do_not_replace_a_valid_entry(void)
 {
     start();
-    recent_store_put(&store, FIRST, 1);
+    put(FIRST, 1);
     char long_path[PLAYER_PATH_CAPACITY + 1];
     memset(long_path, 'a', sizeof long_path);
     long_path[0] = '/';
     long_path[sizeof long_path - 1] = '\0';
-    recent_store_put(&store, long_path, 2);
-    recent_store_put(&store, "", 3);
-    recent_store_put(&store, "/", 4);
-    recent_store_put(&store, "relative.mp3", 5);
-    recent_store_put(&store, "/directory/", 6);
+    put(long_path, 2);
+    put("", 3);
+    put("/", 4);
+    put("relative.mp3", 5);
+    put("/directory/", 6);
     CHECK_EQUAL(1, store.count);
     CHECK(strcmp(store.entries[0].path, FIRST) == 0);
 }
@@ -99,9 +125,9 @@ static void invalid_and_overlong_paths_do_not_replace_a_valid_entry(void)
 static void two_banks_load_the_newest_complete_save(void)
 {
     start();
-    recent_store_put(&store, FIRST, 1000);
+    put(FIRST, 1000);
     CHECK(flush(1));
-    recent_store_put(&store, SECOND, 2000);
+    put(SECOND, 2000);
     CHECK(flush(2));
     capture();
     reload_disk(sizeof disk);
@@ -113,23 +139,30 @@ static void two_banks_load_the_newest_complete_save(void)
 static void corrupt_or_torn_new_bank_preserves_the_previous_save(void)
 {
     two_banks_load_the_newest_complete_save();
-    disk[RECENT_BANK_BYTES + 100] ^= 1;
+    disk[100] ^= 1;
     reload_disk(sizeof disk);
     CHECK_EQUAL(1, store.sequence);
     CHECK(strcmp(store.entries[0].path, FIRST) == 0);
     CHECK_EQUAL(1000, store.entries[0].position_ms);
-    reload_disk(RECENT_BANK_BYTES + 150);
-    CHECK_EQUAL(1, store.sequence);
-    CHECK_EQUAL(1, store.count);
-    disk[20] ^= 1;
+    disk[RECENT_BANK_BYTES + 20] ^= 1;
     reload_disk(sizeof disk);
     CHECK_EQUAL(0, store.count);
+
+    two_banks_load_the_newest_complete_save();
+    put(FIRST, 3000);
+    CHECK(flush(3));
+    capture();
+    reload_disk(RECENT_BANK_BYTES + 150);
+    CHECK_EQUAL(2, store.sequence);
+    CHECK_EQUAL(1, store.count);
+    CHECK(strcmp(store.entries[0].path, SECOND) == 0);
+    CHECK_EQUAL(2000, store.entries[0].position_ms);
 }
 
 static void failed_writes_keep_changes_and_retry_without_a_write_storm(void)
 {
     start();
-    recent_store_put(&store, FIRST, 1234);
+    put(FIRST, 1234);
     fake_hal_fail_writes(2);
     CHECK(!flush(100));
     CHECK(store.dirty && store.failed);
@@ -150,7 +183,7 @@ static void failed_writes_keep_changes_and_retry_without_a_write_storm(void)
 static void retry_timer_handles_clock_wrap(void)
 {
     start();
-    recent_store_put(&store, FIRST, 1);
+    put(FIRST, 1);
     fake_hal_fail_writes(1);
     CHECK(!flush(UINT32_MAX - 499));
     int attempts = fake_hal_write_attempts();
@@ -179,28 +212,16 @@ static void playback_updates_positions_and_pause_flushes_them(void)
     CHECK_EQUAL(5678, store.entries[0].position_ms);
 }
 
-static void recent_resume_resolves_paths_after_track_ids_change(void)
+static void recent_resume_preserves_the_exact_path_and_position(void)
 {
     start();
-    CHECK(player_play_path(&player, FIRST, 0, 42));
-    uint16_t first = player_status(&player).track;
-    CHECK(player_play_path(&player, SECOND, 0, 42));
-    uint16_t second = player_status(&player).track;
-    recent_store_put(&store, FIRST, 42000);
+    put(FIRST, 42000);
     CHECK(flush(10));
-    LibrarySectionInfo section = player.library->sections[LIBRARY_TRACKS];
-    uint8_t temp[64];
-    CHECK(section.record_size <= sizeof temp);
-    uint8_t *a = fixture.bytes + section.offset + (uint32_t)first * section.record_size;
-    uint8_t *b = fixture.bytes + section.offset + (uint32_t)second * section.record_size;
-    memcpy(temp, a, section.record_size);
-    memcpy(a, b, section.record_size);
-    memcpy(b, temp, section.record_size);
-    recent_store_load(&store, player.library);
-    CHECK(player_play_path(&player, store.entries[0].path, store.entries[0].position_ms, 42));
-    CHECK_EQUAL(second, player_status(&player).track);
+    capture();
+    reload_disk(sizeof disk);
+    CHECK(player_play_location(&player, &store.entries[0], 42, false));
     CHECK(strcmp(fake_hal_audio_playing_path(), FIRST) == 0);
-    CHECK_EQUAL(42000, fake_hal_audio_last_seek());
+    CHECK_EQUAL(42000, fake_hal_audio_play_start());
 }
 
 static void missing_recent_file_keeps_the_current_playback(void)
@@ -209,17 +230,19 @@ static void missing_recent_file_keeps_the_current_playback(void)
     CHECK(player_play_path(&player, FIRST, 1000, 42));
     CHECK(!player_play_path(&player, "/deleted/track.flac", 2000, 42));
     CHECK(strcmp(fake_hal_audio_playing_path(), FIRST) == 0);
-    CHECK_EQUAL(1000, fake_hal_audio_last_seek());
+    CHECK_EQUAL(1000, fake_hal_audio_play_start());
 }
 
 static void cue_recent_positions_survive_a_reload_as_absolute_media_time(void)
 {
     fake_hal_reset();
     fake_hal_add_file(RECENT_STORE_PATH, NULL, RECENT_FILE_BYTES);
-    player_init(&player, fixture_cue_library_open(&fixture));
-    recent_store_load(&store, player.library);
-    CHECK(player_play_path(&player, "/CUE/album.wav", 1247, 42));
-    CHECK_EQUAL(234, player_status(&player).position_ms);
+    files();
+    player = (Player){0};
+    player_init(&player);
+    recent_store_load(&store);
+    CHECK(player_play_entry(&player, "/CUE/album.cue", 1, 42));
+    fake_hal_audio_set_position(234);
     recent_store_follow(&store, player_status(&player), 100);
     CHECK_EQUAL(1247, store.entries[0].position_ms);
     fake_hal_audio_set_position(567);
@@ -229,18 +252,62 @@ static void cue_recent_positions_survive_a_reload_as_absolute_media_time(void)
     capture();
     reload_disk(sizeof disk);
     CHECK_EQUAL(1580, store.entries[0].position_ms);
-    CHECK(player_play_path(&player, store.entries[0].path, store.entries[0].position_ms, 42));
+    CHECK(player_play_location(&player, &store.entries[0], 42, false));
     CHECK_EQUAL(76, fake_hal_audio_playing_range().start_cd_frame);
     CHECK_EQUAL(567, player_status(&player).position_ms);
-    fake_hal_audio_finish_track();
-    player_update(&player, 300);
-    recent_store_follow(&store, player_status(&player), 300);
-    CHECK_EQUAL(2013, store.entries[0].position_ms);
+}
+
+static void put_u32(uint8_t *bytes, uint32_t value)
+{
+    for (unsigned i = 0; i < 4; i++) {
+        bytes[i] = (uint8_t)(value >> (8 * i));
+    }
+}
+
+static void legacy_migration_keeps_old_banks_when_the_new_write_fails(void)
+{
+    memset(disk, 0, sizeof disk);
+    uint8_t *legacy = disk + 2048;
+    memcpy(legacy, "ERCT", 4);
+    put_u32(legacy + 4, 1);
+    put_u32(legacy + 8, 7);
+    put_u32(legacy + 12, 1);
+    memcpy(legacy + 16, FIRST, sizeof FIRST);
+    put_u32(legacy + 16 + PLAYER_PATH_CAPACITY, 42000);
+    put_u32(legacy + 2044, hash_update(HASH_START, legacy, 2044));
+    uint32_t original = hash_update(HASH_START, disk, 4096);
+    reload_disk(4096);
+    fake_hal_set_grow_limit(4096);
+    CHECK_EQUAL(HAL_RESERVE_NO_SPACE, hal_file_grow(RECENT_STORE_PATH, RECENT_FILE_BYTES));
+    recent_store_load(&store);
+    CHECK_EQUAL(7, store.sequence);
+    CHECK_EQUAL(42000, store.entries[0].position_ms);
+    CHECK(store.entries[0].source[0] == 0);
+    CHECK(player_play_location(&player, &store.entries[0], 42, true));
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(&player).state);
+    CHECK_EQUAL(42000, player_status(&player).position_ms);
+    fake_hal_set_grow_limit(0);
+    CHECK_EQUAL(HAL_RESERVE_CREATED, hal_file_grow(RECENT_STORE_PATH, RECENT_FILE_BYTES));
+    put(FIRST, 43000);
+    fake_hal_fail_writes(1);
+    CHECK(!flush(100));
+    capture();
+    CHECK_EQUAL(original, hash_update(HASH_START, disk, 4096));
+    reload_disk(sizeof disk);
+    CHECK_EQUAL(42000, store.entries[0].position_ms);
+    put(FIRST, 43000);
+    CHECK(flush(200));
+    capture();
+    CHECK_EQUAL(original, hash_update(HASH_START, disk, 4096));
+    CHECK(memcmp(disk + 4096, "ERCT", 4) == 0);
+    reload_disk(sizeof disk);
+    CHECK_EQUAL(43000, store.entries[0].position_ms);
 }
 
 int main(void)
 {
     const TestCase cases[] = {
+        TEST_CASE(legacy_migration_keeps_old_banks_when_the_new_write_fails),
         TEST_CASE(cue_recent_positions_survive_a_reload_as_absolute_media_time),
         TEST_CASE(recent_keeps_five_folders_and_moves_the_selected_folder_first),
         TEST_CASE(roots_prefixes_unicode_and_internal_storage_are_distinct),
@@ -250,7 +317,7 @@ int main(void)
         TEST_CASE(failed_writes_keep_changes_and_retry_without_a_write_storm),
         TEST_CASE(retry_timer_handles_clock_wrap),
         TEST_CASE(playback_updates_positions_and_pause_flushes_them),
-        TEST_CASE(recent_resume_resolves_paths_after_track_ids_change),
+        TEST_CASE(recent_resume_preserves_the_exact_path_and_position),
         TEST_CASE(missing_recent_file_keeps_the_current_playback),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

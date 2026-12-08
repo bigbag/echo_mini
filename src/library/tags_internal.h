@@ -38,6 +38,7 @@ typedef struct TagPictureReader {
     OggStream stream;
     uint32_t text;
     uint32_t text_length;
+    uint32_t decoded_length;
 } TagPictureReader;
 
 bool tags_open_picture(TagPictureReader *reader, ByteSource file, uint32_t size,

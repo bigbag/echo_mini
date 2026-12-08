@@ -8,26 +8,21 @@
 #include "check.h"
 #include "core/hash.h"
 #include "default_theme.h"
+#include "engine/card_files.h"
 #include "engine/clock_store.h"
-#include "engine/folders_store.h"
-#include "engine/library_rescan.h"
-#include "engine/library_store.h"
 #include "engine/listen_history.h"
-#include "engine/music_check.h"
 #include "engine/player.h"
 #include "engine/recent_store.h"
 #include "engine/scrobbler_log.h"
 #include "engine/settings_store.h"
 #include "engine/spoken_store.h"
 #include "fake_hal.h"
-#include "fixture_library.h"
 #include "frame_overlay.h"
 #include "gfx/text.h"
 #include "hal/display.h"
 #include "hal/system.h"
-#include "library/cover_build.h"
-#include "library/covers.h"
 #include "np_faces/now_playing_face.h"
+#include "playback/resume_state.h"
 #include "screens/now_playing_screen.h"
 #include "settings/rocker.h"
 #include "settings/settings.h"
@@ -46,10 +41,6 @@ enum {
     FULL_FRAME_PIXELS = HAL_DISPLAY_WIDTH * HAL_DISPLAY_HEIGHT,
     DIAGNOSTICS_FRAME_TIME_INDEX = 1,
     DIAGNOSTICS_FIRMWARE_INDEX = 2,
-    MUSIC_ARTISTS_INDEX = 0,
-    MUSIC_ALBUMS_INDEX = 2,
-    MUSIC_FOLDERS_INDEX = 4,
-    BJORK_POSITION = 3,
     HOME_PLAYED_INDEX = 0,
     HOME_RECENT_INDEX = 1,
     HOME_FILES_INDEX = 2,
@@ -69,24 +60,18 @@ enum {
     DISPLAY_ORIENTATION_ROW = 5,
     DISPLAY_STATUS_BAR_ROW = 8,
     DISPLAY_CLOCK_ROW = 9,
-    LIBRARY_FOLDERS_ROW = 0,
-    LIBRARY_RESCAN_ROW = 1,
-    LIBRARY_START_ROW = 2,
-    LIBRARY_FOLDER_VIEW_ROW = 6,
-    LIBRARY_LYRICS_ROW = 3,
+    LIBRARY_START_ROW = 0,
+    LIBRARY_LYRICS_ROW = 1,
     BUTTONS_SWAP_ROW = 1,
     BUTTONS_POWER_ON_ROW = 3,
     SYSTEM_DATE_TIME_ROW = 0,
     SYSTEM_USB_PROMPT_ROW = 3,
     DAC_VOLUME_WINDOW_MS = 3000,
-    MUSIC_COVER_FLOW_INDEX = 0,
-    MUSIC_PLAYLISTS_INDEX = 6,
     COVER_CENTER_X = 160,
     COVER_CENTER_Y = 60,
     SETTLE_STEPS = 30,
     RED_COVER = 0xF800,
     BLUE_COVER = 0x001F,
-    MUSIC_FAVORITES_INDEX = 7,
     DEFAULT_TIMEOUT_MS = 30000,
     SHORT_TIMEOUT_MS = 10000,
     IDLE_MS = 20000,
@@ -157,15 +142,21 @@ static bool takes_highlight(int theme)
     return default_theme_takes_highlight(builtin_package(theme, tinted_next++));
 }
 
-static const char HELLS_BELLS_PATH[] = "/AC DC/Back In Black/1-01 - Hells Bells.flac";
-static const char SHOOT_TO_THRILL_PATH[] = "/AC DC/Back In Black/1-02 - Shoot to Thrill.flac";
-static const char SHOOTS_PATH[] = "/acloudyskye/This Won't Be The Last Time/01 - Shoots.flac";
+static const char HELLS_BELLS_PATH[] = "/AC DC/Back In Black/1-01 - Hells Bells.wav";
+static const char SHOOT_TO_THRILL_PATH[] = "/AC DC/Back In Black/1-02 - Shoot to Thrill.wav";
+
+static const uint8_t AUDIO[480044] = {'R', 'I', 'F',  'F',  0x24, 0x53, 0x07, 0,    'W',  'A',  'V',
+                                      'E', 'f', 'm',  't',  ' ',  16,   0,    0,    0,    1,    0,
+                                      1,   0,   0x40, 0x1f, 0,    0,    0x40, 0x1f, 0,    0,    1,
+                                      0,   8,   0,    'd',  'a',  't',  'a',  0x00, 0x53, 0x07, 0};
 
 static uint32_t now_ms;
 
 static void start_app(void)
 {
     fake_hal_reset();
+    fake_hal_set_time(
+        (HalTime){.present = true, .valid = true, .year = 2026, .month = 11, .day = 5});
     now_ms = START_MS;
     fake_hal_set_milliseconds(now_ms);
     app_start();
@@ -174,20 +165,23 @@ static void start_app(void)
 
 static void add_valid_library(void)
 {
-    uint32_t size = 0;
-    const uint8_t *bytes = fixture_bytes(&size);
-    fake_hal_add_file(LIBRARY_STORE_PATH, bytes, size);
+    fake_hal_set_time(
+        (HalTime){.present = true, .valid = true, .year = 2026, .month = 11, .day = 5});
+    fake_hal_add_directory_entry("/", "AC DC", true, false);
+    fake_hal_add_directory_entry("/AC DC", "Back In Black", true, false);
+    fake_hal_add_directory_entry("/AC DC/Back In Black", "1-01 - Hells Bells.wav", false, false);
+    fake_hal_add_directory_entry("/AC DC/Back In Black", "1-02 - Shoot to Thrill.wav", false,
+                                 false);
+    fake_hal_add_file(HELLS_BELLS_PATH, AUDIO, sizeof AUDIO);
+    fake_hal_add_file(SHOOT_TO_THRILL_PATH, AUDIO, sizeof AUDIO);
 }
 
 static void start_app_with_library(void)
 {
-    uint32_t covers_size = 0;
-    const uint8_t *covers = fixture_covers_bytes(&covers_size);
     fake_hal_reset();
     add_valid_library();
-    fake_hal_add_file("/.echo/covers.bin", covers, covers_size);
-    fake_hal_add_file("/.echo/build.tmp", NULL, 16 * 1024 * 1024);
     fake_hal_add_file(RECENT_STORE_PATH, NULL, RECENT_FILE_BYTES);
+    fake_hal_add_file(PLAYER_RESUME_PATH, NULL, CARD_FILE_SMALL_BYTES);
     now_ms = START_MS;
     fake_hal_set_milliseconds(now_ms);
     app_start();
@@ -282,18 +276,11 @@ static void select_setting(int index)
     }
 }
 
-static void select_music(void)
-{
-    select_home(HOME_SETTINGS_INDEX);
-    tap(KEY_PLAY);
-    select_setting(SETTINGS_TOP_COUNT);
-}
-
 static void select_diagnostics(void)
 {
     select_home(HOME_SETTINGS_INDEX);
     tap(KEY_PLAY);
-    select_setting(SETTINGS_TOP_COUNT + 1);
+    select_setting(SETTINGS_TOP_COUNT);
 }
 
 static bool title_is(const char *expected)
@@ -339,15 +326,6 @@ static void the_home_menu_is_the_root(void)
     CHECK_EQUAL(1, app_screen_depth());
 }
 
-static void selecting_music_opens_the_music_menu(void)
-{
-    start_app();
-    select_music();
-    tap(KEY_PLAY);
-    CHECK(title_is("Music"));
-    CHECK_EQUAL(3, app_screen_depth());
-}
-
 static void back_returns_to_the_previous_screen(void)
 {
     start_app();
@@ -359,10 +337,10 @@ static void back_returns_to_the_previous_screen(void)
 static void a_long_back_returns_home_from_deep_screens(void)
 {
     start_app();
-    select_music();
+    select_home(HOME_SETTINGS_INDEX);
     tap(KEY_PLAY);
     tap(KEY_PLAY);
-    CHECK_EQUAL(4, app_screen_depth());
+    CHECK_EQUAL(3, app_screen_depth());
     hold_back();
     CHECK_EQUAL(1, app_screen_depth());
 }
@@ -437,96 +415,6 @@ static void the_frame_overlay_shows_zero_before_any_block(void)
     CHECK(strcmp("b0 x0 o0 L0% c0%", text) == 0);
 }
 
-static void open_music_entry(int index)
-{
-    select_music();
-    tap(KEY_PLAY);
-    move_down(index);
-    tap(KEY_PLAY);
-}
-
-static bool columns_have_ink(int row, int first, int last)
-{
-    int top = DEFAULT_THEME.metrics.header_height + row * DEFAULT_THEME.metrics.row_height;
-    for (int y = top; y < top + DEFAULT_THEME.metrics.row_height; y++) {
-        for (int x = first; x < last; x++) {
-            if (fake_hal_pixel(x, y) != DEFAULT_THEME.colors->background) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-static bool row_shows_a_chevron(int row)
-{
-    int right = HAL_DISPLAY_WIDTH - DEFAULT_THEME.metrics.padding;
-    int chevron = text_width(DEFAULT_THEME.fonts.title, "\xE2\x80\xBA");
-    int gap = DEFAULT_THEME.metrics.detail_gap;
-    return columns_have_ink(row, right - chevron, right) &&
-           !columns_have_ink(row, right - chevron - gap, right - chevron);
-}
-
-static void album_rows_show_a_chevron_and_track_rows_do_not(void)
-{
-    start_app_with_library();
-    open_music_entry(MUSIC_ALBUMS_INDEX);
-    wait_ms(SLIDE_DURATION_MS);
-    CHECK(row_shows_a_chevron(1));
-    tap(KEY_PLAY);
-    wait_ms(SLIDE_DURATION_MS);
-    CHECK(!row_shows_a_chevron(1));
-}
-
-static void albums_open_from_the_library(void)
-{
-    start_app_with_library();
-    open_music_entry(MUSIC_ALBUMS_INDEX);
-    CHECK(title_is("Albums"));
-    tap(KEY_PLAY);
-    CHECK(title_is("Back In Black"));
-    CHECK_EQUAL(5, app_screen_depth());
-}
-
-static void an_artist_leads_to_their_albums(void)
-{
-    start_app_with_library();
-    open_music_entry(MUSIC_ARTISTS_INDEX);
-    move_down(BJORK_POSITION);
-    tap(KEY_PLAY);
-    CHECK(title_is("Björk"));
-    tap(KEY_PLAY);
-    CHECK(title_is("Homogenic"));
-}
-
-static void back_returns_to_the_previous_list(void)
-{
-    start_app_with_library();
-    open_music_entry(MUSIC_ALBUMS_INDEX);
-    tap(KEY_PLAY);
-    tap(KEY_BACK);
-    CHECK(title_is("Albums"));
-}
-
-static void folders_can_be_browsed_down_to_an_album(void)
-{
-    start_app_with_library();
-    open_music_entry(MUSIC_FOLDERS_INDEX);
-    CHECK(title_is("Folders"));
-    tap(KEY_PLAY);
-    CHECK(title_is("AC DC"));
-    tap(KEY_PLAY);
-    CHECK(title_is("Back In Black"));
-    CHECK_EQUAL(6, app_screen_depth());
-}
-
-static void without_a_library_the_lists_explain_what_is_missing(void)
-{
-    start_app();
-    open_music_entry(MUSIC_ARTISTS_INDEX);
-    CHECK(title_is("No library"));
-}
-
 static bool playing_path_is(const char *expected)
 {
     return strcmp(expected, fake_hal_audio_playing_path()) == 0;
@@ -534,7 +422,9 @@ static bool playing_path_is(const char *expected)
 
 static void play_first_album_track(void)
 {
-    open_music_entry(MUSIC_ALBUMS_INDEX);
+    select_home(HOME_FILES_INDEX);
+    tap(KEY_PLAY);
+    tap(KEY_PLAY);
     tap(KEY_PLAY);
     tap(KEY_PLAY);
 }
@@ -545,6 +435,59 @@ static void selecting_a_track_plays_it_and_shows_now_playing(void)
     play_first_album_track();
     CHECK(title_is("Now Playing"));
     CHECK(playing_path_is(HELLS_BELLS_PATH));
+}
+
+static void direct_playback_needs_no_library_database(void)
+{
+    start_app_with_library();
+    uint32_t size = 0;
+    CHECK(fake_hal_file_bytes("/.echo/library.db", &size) == NULL);
+    play_first_album_track();
+    CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
+    CHECK(playing_path_is(HELLS_BELLS_PATH));
+    hold(KEY_VOLUME_UP);
+    CHECK(playing_path_is(SHOOT_TO_THRILL_PATH));
+}
+
+static void a_missing_file_does_not_block_another_file(void)
+{
+    start_app_with_library();
+    fake_hal_add_directory_entry("/AC DC/Back In Black", "0 missing.wav", false, false);
+    play_first_album_track();
+    CHECK(!app_player_status().has_track);
+    move_down(1);
+    tap(KEY_PLAY);
+    CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
+    CHECK(playing_path_is(HELLS_BELLS_PATH));
+}
+
+static void an_oversized_path_does_not_block_other_files(void)
+{
+    start_app_with_library();
+    char name[251];
+    memset(name, 'x', sizeof name - 1);
+    memcpy(name + sizeof name - 5, ".wav", 5);
+    fake_hal_add_directory_entry("/AC DC/Back In Black", name, false, false);
+    play_first_album_track();
+    CHECK(playing_path_is(HELLS_BELLS_PATH));
+    hold(KEY_VOLUME_UP);
+    CHECK(playing_path_is(SHOOT_TO_THRILL_PATH));
+}
+
+static void browsing_another_folder_keeps_the_playing_queue(void)
+{
+    start_app_with_library();
+    fake_hal_add_directory_entry("/", "Elsewhere", true, false);
+    play_first_album_track();
+    tap(KEY_BACK);
+    tap(KEY_BACK);
+    tap(KEY_BACK);
+    move_down(1);
+    tap(KEY_PLAY);
+    tap(KEY_MENU);
+    hold(KEY_VOLUME_UP);
+    CHECK(playing_path_is(SHOOT_TO_THRILL_PATH));
+    CHECK(strcmp(app_player_status().source, "/AC DC/Back In Black") == 0);
 }
 
 static void now_playing_keys_control_the_player(void)
@@ -566,38 +509,17 @@ static void now_playing_keys_control_the_player(void)
     CHECK(playing_path_is(HELLS_BELLS_PATH));
 }
 
-static void a_folder_listing_starts_with_shuffle_all(void)
-{
-    start_app_with_library();
-    open_music_entry(MUSIC_FOLDERS_INDEX);
-    tap(KEY_PLAY);
-    tap(KEY_PLAY);
-    CHECK(title_is("Back In Black"));
-    move_up(1);
-    tap(KEY_PLAY);
-    CHECK(title_is("Now Playing"));
-    bool started_hells_bells = playing_path_is(HELLS_BELLS_PATH);
-    CHECK(started_hells_bells || playing_path_is(SHOOT_TO_THRILL_PATH));
-    hold(KEY_VOLUME_UP);
-    if (started_hells_bells) {
-        CHECK(playing_path_is(SHOOT_TO_THRILL_PATH));
-    } else {
-        CHECK(playing_path_is(HELLS_BELLS_PATH));
-    }
-}
-
 static void lists_still_move_as_soon_as_a_volume_key_goes_down(void)
 {
     start_app_with_library();
     play_first_album_track();
     tap(KEY_BACK);
-    tap(KEY_BACK);
-    CHECK(title_is("Albums"));
+    CHECK(title_is("File manager"));
     fake_hal_queue_transition(KEY_VOLUME_UP, true, now_ms);
     now_ms += 10;
     step();
     tap(KEY_PLAY);
-    CHECK(!title_is("Back In Black"));
+    CHECK(title_is("Now Playing"));
 }
 
 enum {
@@ -980,17 +902,32 @@ static void a_long_usb_prompt_keeps_track_handover_and_saving_active(void)
     app_choice_show("Computer found", USB_PROMPT_OPTIONS, 3, 0, 2);
     CHECK_EQUAL(-1, app_choice_step());
     for (int next = 0; next < 2; next++) {
-        uint16_t previous = app_player_status().track;
+        uint32_t previous = app_player_status().track;
         CHECK(fake_hal_audio_queued_path() != NULL);
         fake_hal_audio_finish_track();
         CHECK_EQUAL(-1, app_choice_step());
         CHECK(app_player_status().track != previous);
     }
-    int writes = fake_hal_write_count();
+    fake_hal_audio_set_position(12000);
+    int writes = fake_hal_write_attempts();
     now_ms += PLAYER_SAVE_INTERVAL_MS + 6000;
     fake_hal_set_milliseconds(now_ms);
     CHECK_EQUAL(-1, app_choice_step());
-    CHECK(fake_hal_write_count() > writes);
+    CHECK(fake_hal_write_attempts() > writes);
+    uint32_t size = 0;
+    const uint8_t *bytes = fake_hal_file_bytes(PLAYER_RESUME_PATH, &size);
+    CHECK(bytes != NULL && size >= 2 * RESUME_STATE_SIZE);
+    ResumeState first = {0};
+    ResumeState second = {0};
+    bool first_valid = bytes != NULL && size >= RESUME_STATE_SIZE &&
+                       resume_state_decode(bytes, RESUME_STATE_SIZE, &first);
+    bool second_valid = bytes != NULL && size >= 2 * RESUME_STATE_SIZE &&
+                        resume_state_decode(bytes + RESUME_STATE_SIZE, RESUME_STATE_SIZE, &second);
+    CHECK(first_valid || second_valid);
+    ResumeState latest =
+        !first_valid || (second_valid && second.sequence > first.sequence) ? second : first;
+    CHECK_EQUAL(12000, latest.location.position_ms);
+    CHECK(strcmp(latest.location.path, app_player_status().file->path) == 0);
     app_choice_close();
 }
 
@@ -1351,6 +1288,8 @@ static bool toast_is(const char *expected)
 static void start_without_a_card(void)
 {
     fake_hal_reset();
+    fake_hal_set_time(
+        (HalTime){.present = true, .valid = true, .year = 2026, .month = 11, .day = 5});
     fake_hal_set_card_missing(true);
     now_ms = START_MS;
     fake_hal_set_milliseconds(now_ms);
@@ -1360,14 +1299,15 @@ static void start_without_a_card(void)
 static void without_a_card_the_lists_ask_for_one(void)
 {
     start_without_a_card();
-    open_music_entry(MUSIC_ARTISTS_INDEX);
-    CHECK(title_is("No microSD card"));
+    select_home(HOME_FILES_INDEX);
+    tap(KEY_PLAY);
+    CHECK(title_is("File manager"));
 }
 
 static void without_a_card_a_setting_change_asks_for_one(void)
 {
     start_without_a_card();
-    open_setting(SETTINGS_LIBRARY, LIBRARY_LYRICS_ROW);
+    open_setting(SETTINGS_PLAYBACK, LIBRARY_LYRICS_ROW);
     move_down(1);
     tap(KEY_PLAY);
     CHECK(toast_is("Insert a microSD card to save settings"));
@@ -1380,331 +1320,8 @@ static void a_refused_track_says_why_it_was_skipped(void)
         (HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_RATE, .sample_rate = 192000});
     fake_hal_audio_refuse_plays(1);
     play_first_album_track();
-    CHECK(playing_path_is(SHOOT_TO_THRILL_PATH));
+    CHECK(!app_player_status().has_track);
     CHECK(toast_is("192 kHz isn't supported yet"));
-}
-
-static void music_folders_leaves_an_unticked_folder_out_of_the_rescan(void)
-{
-    start_app_with_library();
-    fake_hal_add_directory_entry("/", "Rock", true, false);
-    fake_hal_add_directory_entry("/", "Jazz", true, false);
-    fake_hal_add_file(MUSIC_CHECK_PATH, NULL, 4096);
-    fake_hal_watch_dir("/Rock/");
-    app_request_rescan();
-    step();
-    CHECK(toast_is("Library: 0 tracks"));
-    CHECK_EQUAL(1, fake_hal_watched_dir_opens());
-    open_setting(SETTINGS_LIBRARY, LIBRARY_FOLDERS_ROW);
-    CHECK(title_is("Music folders"));
-    move_down(1);
-    tap(KEY_PLAY);
-    fake_hal_watch_dir("/Rock/");
-    tap(KEY_BACK);
-    step();
-    CHECK(toast_is("Library: 0 tracks"));
-    CHECK_EQUAL(0, fake_hal_watched_dir_opens());
-    fake_hal_watch_dir("/Rock");
-    CHECK(music_check_unchanged());
-    CHECK_EQUAL(0, fake_hal_watched_dir_opens());
-    uint32_t size = 0;
-    const uint8_t *bytes = fake_hal_file_bytes(FOLDERS_STORE_PATH, &size);
-    MusicFolders saved = {.count = 0};
-    CHECK(bytes != NULL && music_folders_decode(bytes, size, &saved));
-    CHECK_EQUAL(1u, saved.count);
-    uint32_t rock = 0;
-    CHECK(music_folders_key("/", "Rock", &rock));
-    CHECK_EQUAL(rock, saved.keys[0]);
-}
-
-static void toggling_music_folders_again_and_again_keeps_rescanning(void)
-{
-    start_app_with_library();
-    fake_hal_set_open_file_limit(8);
-    fake_hal_add_directory_entry("/", "Rock", true, false);
-    fake_hal_add_directory_entry("/", "Jazz", true, false);
-    fake_hal_add_file(MUSIC_CHECK_PATH, NULL, 4096);
-    int held = fake_hal_open_files();
-    for (int cycle = 0; cycle < 6; cycle++) {
-        open_setting(SETTINGS_LIBRARY, LIBRARY_FOLDERS_ROW);
-        CHECK(title_is("Music folders"));
-        move_down(1);
-        tap(KEY_PLAY);
-        tap(KEY_BACK);
-        step();
-        CHECK(toast_is("Library: 0 tracks"));
-        CHECK_EQUAL(held, fake_hal_open_files());
-    }
-}
-
-static void a_library_file_that_cannot_be_opened_is_not_called_a_full_card(void)
-{
-    start_app_with_library();
-    fake_hal_set_empty_card(true);
-    fake_hal_set_open_file_limit(fake_hal_open_files());
-    app_request_rescan();
-    step();
-    CHECK(toast_is("Couldn't read the card"));
-}
-
-static void a_missing_library_file_on_a_full_card_says_there_is_no_room(void)
-{
-    start_app();
-    fake_hal_set_empty_card(true);
-    fake_hal_set_reserve_result(HAL_RESERVE_NO_SPACE);
-    app_request_rescan();
-    step();
-    CHECK(toast_is("No room for the library on the card"));
-}
-
-static void rescanning_without_a_card_says_so(void)
-{
-    start_app_with_library();
-    open_setting(SETTINGS_LIBRARY, LIBRARY_RESCAN_ROW);
-    step();
-    CHECK_EQUAL(0, fake_hal_scratch_borrow_count());
-    CHECK(toast_is("No music found on the card"));
-}
-
-static void a_rescan_of_an_empty_card_writes_an_empty_library(void)
-{
-    start_app_with_library();
-    fake_hal_set_empty_card(true);
-    app_request_rescan();
-    CHECK_EQUAL(0, fake_hal_scratch_borrow_count());
-    step();
-    CHECK_EQUAL(1, fake_hal_scratch_borrow_count());
-    CHECK_EQUAL(0, fake_hal_scratch_outstanding());
-    CHECK(fake_hal_library_writes() > 0);
-    CHECK(toast_is("Library: 0 tracks"));
-}
-
-static void start_on_a_fresh_card(HalReserveResult result)
-{
-    fake_hal_reset();
-    fake_hal_set_empty_card(true);
-    fake_hal_set_reserve_result(result);
-    now_ms = START_MS;
-    fake_hal_set_milliseconds(now_ms);
-    app_start();
-}
-
-static void a_fresh_card_gets_the_player_files_and_a_first_scan(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/settings.bin"));
-    CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/resume.bin"));
-    CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/favorites.bin"));
-    CHECK_EQUAL(4 * 1024 * 1024, fake_hal_reserved_size("/.echo/library.db"));
-    uint32_t covers_size = fake_hal_reserved_size("/.echo/covers.bin");
-    CHECK_EQUAL(80 * 1024 * 1024, covers_size);
-    CHECK((covers_size - COVERS_HEADER_SIZE) / (COVERS_ENTRY_SIZE + COVER_BUILD_RECORD_BYTES) >=
-          2500);
-    CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/scan.bin"));
-    CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/upnext.bin"));
-    CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/bluetooth.bin"));
-    CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/equalizer.bin"));
-    CHECK_EQUAL(1024 * 1024, fake_hal_reserved_size("/.echo/history.bin"));
-    CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/update.bin"));
-    step();
-    CHECK_EQUAL(1, fake_hal_scratch_borrow_count());
-    CHECK(toast_is("Library: 0 tracks"));
-}
-
-static void a_card_that_has_the_files_is_not_rescanned(void)
-{
-    start_app_with_library();
-    step();
-    CHECK_EQUAL(0, fake_hal_scratch_borrow_count());
-}
-
-static void unchanged_music_is_not_rescanned_after_usb(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    step();
-    CHECK_EQUAL(1, fake_hal_scratch_borrow_count());
-    app_request_rescan_if_music_changed();
-    step();
-    CHECK_EQUAL(1, fake_hal_scratch_borrow_count());
-}
-
-static void a_new_firmware_checks_the_music_once_without_rescanning(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    step();
-    CHECK_EQUAL(1, fake_hal_scratch_borrow_count());
-    fake_hal_set_version("newer");
-    int walks_before = fake_hal_dir_open_count();
-    restart_app();
-    int held = fake_hal_open_files();
-    step();
-    CHECK(fake_hal_dir_open_count() > walks_before);
-    CHECK_EQUAL(1, fake_hal_scratch_borrow_count());
-    CHECK_EQUAL(held, fake_hal_open_files());
-    restart_app();
-    int walks_after_restart = fake_hal_dir_open_count();
-    step();
-    CHECK_EQUAL(walks_after_restart, fake_hal_dir_open_count());
-}
-
-static void a_new_firmware_shows_the_splash_then_checks_the_music_on_a_lit_screen(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    step();
-    fake_hal_set_version("newer");
-    int walks_before = fake_hal_dir_open_count();
-    restart_app();
-    app_show_splash();
-    step();
-    CHECK_EQUAL(walks_before, fake_hal_dir_open_count());
-    CHECK(fake_hal_display_on());
-    int presents = fake_hal_present_count();
-    wait_ms(SPLASH_MS);
-    CHECK(fake_hal_dir_open_count() > walks_before);
-    CHECK(fake_hal_presents_at_last_dir_open() > presents);
-    CHECK(fake_hal_lit_at_last_dir_open());
-}
-
-static void the_music_check_after_usb_says_so_before_walking_the_card(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    step();
-    int presents = fake_hal_present_count();
-    app_request_rescan_if_music_changed();
-    step();
-    CHECK(fake_hal_presents_at_last_dir_open() > presents);
-}
-
-static void a_new_firmware_rescans_music_that_changed(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    step();
-    static const uint8_t BLANK[16] = {0};
-    CHECK(hal_file_write_at("/.echo/scan.bin", 0, BLANK, sizeof BLANK));
-    fake_hal_set_version("newer");
-    restart_app();
-    step();
-    CHECK_EQUAL(2, fake_hal_scratch_borrow_count());
-}
-
-static void a_new_firmware_rebuilds_a_library_it_cannot_read(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    step();
-    static const uint8_t OLD_VERSION[2] = {2, 0};
-    CHECK(hal_file_write_at("/.echo/library.db", 4, OLD_VERSION, sizeof OLD_VERSION));
-    fake_hal_set_version("newer");
-    restart_app();
-    step();
-    CHECK_EQUAL(2, fake_hal_scratch_borrow_count());
-}
-
-static void a_different_stored_fingerprint_is_rescanned_after_usb(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    step();
-    static const uint8_t BLANK[16] = {0};
-    CHECK(hal_file_write_at("/.echo/scan.bin", 0, BLANK, sizeof BLANK));
-    app_request_rescan_if_music_changed();
-    step();
-    CHECK_EQUAL(2, fake_hal_scratch_borrow_count());
-}
-
-static void a_card_that_cannot_be_walked_is_rescanned_after_usb(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    step();
-    fake_hal_set_empty_card(false);
-    app_request_rescan_if_music_changed();
-    step();
-    CHECK(toast_is("No music found on the card"));
-}
-
-static void a_full_card_says_it_is_full(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_NO_SPACE);
-    step();
-    CHECK_EQUAL(0, fake_hal_scratch_borrow_count());
-    CHECK(toast_is("The card is full"));
-}
-
-static void a_rescan_after_an_installed_update_asks_for_a_restart(void)
-{
-    start_app_with_library();
-    fake_hal_set_empty_card(true);
-    fake_hal_set_restart_pending(true);
-    app_request_rescan();
-    step();
-    CHECK_EQUAL(0, fake_hal_scratch_borrow_count());
-    CHECK_EQUAL(0, fake_hal_library_writes());
-    CHECK(toast_is("Restart the player to finish the update"));
-}
-
-static void the_music_check_after_an_installed_update_skips_the_walk(void)
-{
-    start_app_with_library();
-    fake_hal_set_empty_card(true);
-    fake_hal_set_restart_pending(true);
-    int before = fake_hal_dir_open_count();
-    app_request_rescan_if_music_changed();
-    step();
-    CHECK_EQUAL(before, fake_hal_dir_open_count());
-    CHECK(toast_is("Restart the player to finish the update"));
-}
-
-static void a_rescan_without_scratch_memory_says_so(void)
-{
-    start_app_with_library();
-    fake_hal_set_empty_card(true);
-    fake_hal_refuse_scratch(true);
-    app_request_rescan();
-    step();
-    fake_hal_refuse_scratch(false);
-    CHECK(toast_is("Couldn't free memory for the scan"));
-}
-
-static bool rescan_message_is(ScanResult result, const char *expected)
-{
-    char text[48];
-    RescanOutcome outcome = {.result = result};
-    return strcmp(expected, library_rescan_message(outcome, text, sizeof text)) == 0;
-}
-
-static void each_way_a_scan_runs_out_has_its_own_message(void)
-{
-    CHECK(rescan_message_is(SCAN_OUT_OF_MEMORY, "Library too big for the player's memory"));
-    CHECK(rescan_message_is(SCAN_TOO_MANY, "Too many tracks for the player"));
-    CHECK(rescan_message_is(SCAN_NO_ROOM, "No room for the library on the card"));
-    CHECK(rescan_message_is(SCAN_CARD_UNREADABLE, "Couldn't read the card"));
-}
-
-static void a_rescan_borrows_the_idle_audio_buffer_for_its_listing(void)
-{
-    start_app_with_library();
-    fake_hal_set_empty_card(true);
-    app_request_rescan();
-    step();
-    CHECK_EQUAL(1, fake_hal_listing_borrow_count());
-}
-
-static void a_rescan_rebuilds_the_covers_file(void)
-{
-    start_app_with_library();
-    fake_hal_set_empty_card(true);
-    app_request_rescan();
-    step();
-    CHECK(fake_hal_covers_writes() > 0);
-    CHECK(toast_is("Library: 0 tracks"));
-}
-
-static void a_rescan_keeps_the_stall_watch_fed(void)
-{
-    start_app_with_library();
-    fake_hal_set_empty_card(true);
-    app_request_rescan();
-    int before = fake_hal_keep_alive_count();
-    step();
-    CHECK(fake_hal_keep_alive_count() > before);
 }
 
 static void the_sleep_timer_turns_the_player_off(void)
@@ -1780,6 +1397,8 @@ static void unplugging_on_the_charge_screen_turns_the_player_off(void)
 static void a_cable_start_opens_the_charge_screen(void)
 {
     fake_hal_reset();
+    fake_hal_set_time(
+        (HalTime){.present = true, .valid = true, .year = 2026, .month = 11, .day = 5});
     fake_hal_set_battery(ON_USB);
     fake_hal_set_usb_start(true);
     now_ms = START_MS;
@@ -1817,64 +1436,6 @@ static void an_empty_battery_on_usb_power_keeps_playing(void)
     CHECK_EQUAL(0, fake_hal_power_off_count());
 }
 
-static void open_albums_and_hold_the_first(void)
-{
-    open_music_entry(MUSIC_ALBUMS_INDEX);
-    hold(KEY_PLAY);
-}
-
-static void open_first_album(void)
-{
-    open_music_entry(MUSIC_ALBUMS_INDEX);
-    tap(KEY_PLAY);
-}
-
-static void holding_play_on_a_song_offers_up_next(void)
-{
-    start_app_with_library();
-    open_first_album();
-    hold(KEY_PLAY);
-    CHECK(title_is("Hells Bells"));
-    tap(KEY_BACK);
-    CHECK(title_is("Back In Black"));
-}
-
-static void play_next_from_a_list_queues_the_song(void)
-{
-    start_app_with_library();
-    play_first_album_track();
-    tap(KEY_BACK);
-    move_down(1);
-    hold(KEY_PLAY);
-    tap(KEY_PLAY);
-    CHECK(toast_is("Playing next"));
-    CHECK(title_is("Back In Black"));
-    CHECK(playing_path_is(HELLS_BELLS_PATH));
-}
-
-static void add_to_up_next_from_a_list_queues_the_song(void)
-{
-    start_app_with_library();
-    play_first_album_track();
-    tap(KEY_BACK);
-    move_down(1);
-    hold(KEY_PLAY);
-    move_down(1);
-    tap(KEY_PLAY);
-    CHECK(toast_is("Added to Up Next"));
-    CHECK(title_is("Back In Black"));
-}
-
-static void play_next_with_nothing_playing_starts_the_song(void)
-{
-    start_app_with_library();
-    open_first_album();
-    hold(KEY_PLAY);
-    tap(KEY_PLAY);
-    CHECK(playing_path_is(HELLS_BELLS_PATH));
-    CHECK(toast_is("Playing"));
-}
-
 static void menu_on_now_playing_opens_up_next(void)
 {
     start_app_with_library();
@@ -1899,87 +1460,18 @@ static void choosing_a_song_in_up_next_plays_it(void)
     CHECK(playing_path_is(SHOOT_TO_THRILL_PATH));
 }
 
-static void holding_play_on_an_album_adds_it_to_favorites(void)
-{
-    start_app_with_library();
-    open_albums_and_hold_the_first();
-    CHECK(title_is("Albums"));
-    CHECK(toast_is("Added to Favorites"));
-    tap(KEY_BACK);
-    move_down(MUSIC_FAVORITES_INDEX - MUSIC_ALBUMS_INDEX);
-    tap(KEY_PLAY);
-    CHECK(title_is("Favorites"));
-    tap(KEY_PLAY);
-    CHECK(title_is("Back In Black"));
-}
-
-static void holding_play_in_favorites_removes_the_album(void)
-{
-    start_app_with_library();
-    open_albums_and_hold_the_first();
-    tap(KEY_BACK);
-    move_down(MUSIC_FAVORITES_INDEX - MUSIC_ALBUMS_INDEX);
-    tap(KEY_PLAY);
-    hold(KEY_PLAY);
-    CHECK(toast_is("Removed from Favorites"));
-    tap(KEY_PLAY);
-    CHECK(title_is("Favorites"));
-}
-
-static void favorites_survive_a_restart(void)
-{
-    start_app_with_library();
-    open_albums_and_hold_the_first();
-    restart_app();
-    open_music_entry(MUSIC_FAVORITES_INDEX);
-    tap(KEY_PLAY);
-    CHECK(title_is("Back In Black"));
-}
-
 static void a_toast_disappears_after_a_while(void)
 {
     start_app_with_library();
-    open_albums_and_hold_the_first();
+    fake_hal_audio_refuse_plays(1);
+    play_first_album_track();
     wait_ms(TOAST_DURATION_MS);
     CHECK(app_toast_text() == NULL);
-}
-
-static void playlists_open_from_the_music_menu(void)
-{
-    start_app_with_library();
-    open_music_entry(MUSIC_PLAYLISTS_INDEX);
-    CHECK(title_is("Playlists"));
-    tap(KEY_PLAY);
-    CHECK(title_is("Road Trip"));
-    tap(KEY_PLAY);
-    CHECK(playing_path_is(SHOOTS_PATH));
-}
-
-static void start_with(StartScreen start)
-{
-    start_app_with_library();
-    open_setting(SETTINGS_LIBRARY, LIBRARY_START_ROW);
-    CHECK(title_is("Start screen"));
-    move_up(1);
-    move_down(start > START_COVER_FLOW ? (int)start - 1 : (int)start);
-    tap(KEY_PLAY);
-    restart_app();
-}
-
-static void the_start_screen_setting_opens_albums(void)
-{
-    start_with(START_ALBUMS);
-    CHECK(title_is("Albums"));
-    tap(KEY_BACK);
-    CHECK(title_is("Music"));
-    tap(KEY_BACK);
-    CHECK(title_is("Echo Mini"));
 }
 
 static void the_start_screen_setting_opens_now_playing(void)
 {
     start_app_with_library();
-    fake_hal_add_file(HELLS_BELLS_PATH, NULL, 0);
     play_first_album_track();
     fake_hal_audio_set_position(23000);
     step();
@@ -1995,7 +1487,6 @@ static void the_start_screen_setting_opens_now_playing(void)
 static void a_saved_main_menu_default_restores_the_track_and_views_is_an_explicit_opt_out(void)
 {
     start_app_with_library();
-    fake_hal_add_file(HELLS_BELLS_PATH, NULL, 0);
     play_first_album_track();
     fake_hal_audio_set_position(17000);
     step();
@@ -2023,17 +1514,17 @@ static void a_missing_last_file_leaves_start_on_home_without_playing_another_tra
     start_app_with_library();
     play_first_album_track();
     app_stop();
+    fake_hal_remove_file(HELLS_BELLS_PATH);
     int plays = fake_hal_audio_play_count();
     restart_app();
     CHECK(title_is("Echo Mini"));
     CHECK_EQUAL(plays, fake_hal_audio_play_count());
-    CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+    CHECK(!app_player_status().has_track);
 }
 
 static void a_lost_resume_record_restores_the_recent_path_paused_without_starting_audio(void)
 {
     start_app_with_library();
-    fake_hal_add_file(HELLS_BELLS_PATH, NULL, 0);
     play_first_album_track();
     fake_hal_audio_set_position(19000);
     step();
@@ -2064,13 +1555,6 @@ static void no_resume_record_leaves_the_default_start_on_home(void)
     CHECK_EQUAL(0, fake_hal_audio_play_count());
 }
 
-static void folders_stay_lists_by_default(void)
-{
-    start_app_with_library();
-    open_music_entry(MUSIC_FOLDERS_INDEX);
-    CHECK(title_is("Folders"));
-}
-
 static bool area_has_color(Rect area, Color color)
 {
     for (int y = area.y; y < area.y + area.height; y++) {
@@ -2099,10 +1583,12 @@ static void stopping_the_app_saves_the_session(void)
 {
     start_app_with_library();
     play_first_album_track();
-    int writes = fake_hal_write_count();
     app_stop();
     Settings settings;
-    CHECK_EQUAL(writes + 2, fake_hal_write_count());
+    RecentStore recent;
+    recent_store_load(&recent);
+    CHECK_EQUAL(1, recent.count);
+    CHECK(strcmp(recent.entries[0].path, HELLS_BELLS_PATH) == 0);
     CHECK(saved_settings(&settings));
 }
 
@@ -2165,22 +1651,10 @@ static uint16_t cover_probe(void)
     return fake_hal_pixel(DEFAULT_THEME.metrics.padding + 56, 108);
 }
 
-static void now_playing_shows_the_album_cover(void)
-{
-    start_app_with_library();
-    play_first_album_track();
-    wait_ms(SLIDE_DURATION_MS);
-    step();
-    CHECK_EQUAL(0xF800, cover_probe());
-}
-
 static void now_playing_without_a_cover_keeps_the_text_layout(void)
 {
     start_app_with_library();
-    open_music_entry(MUSIC_ALBUMS_INDEX);
-    move_down(1);
-    tap(KEY_PLAY);
-    tap(KEY_PLAY);
+    play_first_album_track();
     wait_ms(SLIDE_DURATION_MS);
     step();
     CHECK(title_is("Now Playing"));
@@ -2411,14 +1885,12 @@ static uint8_t history_settings[SETTINGS_FILE_SIZE];
 
 static void start_app_with_history_and_chip(bool history_on, HalTime chip, uint32_t build_day)
 {
-    uint32_t size = 0;
-    const uint8_t *bytes = fixture_bytes(&size);
     Settings settings = settings_defaults();
     settings.options[OPTION_LISTEN_HISTORY] = history_on ? LISTEN_HISTORY_ON : LISTEN_HISTORY_OFF;
     settings.options[OPTION_TIME_ZONE] = WALL_CLOCK_ZONE_UTC;
     settings_encode(&settings, history_settings);
     fake_hal_reset();
-    fake_hal_add_file("/.echo/library.db", bytes, size);
+    add_valid_library();
     fake_hal_add_file("/.echo/settings.bin", history_settings, sizeof history_settings);
     fake_hal_add_file(LISTEN_HISTORY_PATH, NULL, 16 * HISTORY_SLOT_BYTES);
     fake_hal_set_time(chip);
@@ -2433,7 +1905,9 @@ static void start_app_with_history_and_chip(bool history_on, HalTime chip, uint3
 
 static void start_app_with_history(bool history_on)
 {
-    start_app_with_history_and_chip(history_on, (HalTime){.present = false}, 0);
+    start_app_with_history_and_chip(
+        history_on, (HalTime){.present = true, .valid = true, .year = 2026, .month = 11, .day = 5},
+        0);
 }
 
 static int history_records(HistoryRecord *records, int capacity)
@@ -2578,13 +2052,8 @@ static void start_app_with_settings(const Settings *settings)
 {
     static uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(settings, bytes);
-    uint32_t size = 0;
-    uint32_t covers_size = 0;
-    const uint8_t *library = fixture_bytes(&size);
-    const uint8_t *covers = fixture_covers_bytes(&covers_size);
     fake_hal_reset();
-    fake_hal_add_file("/.echo/library.db", library, size);
-    fake_hal_add_file("/.echo/covers.bin", covers, covers_size);
+    add_valid_library();
     fake_hal_add_file(SETTINGS_STORE_PATH, bytes, sizeof bytes);
     now_ms = START_MS;
     fake_hal_set_milliseconds(now_ms);
@@ -3010,7 +2479,7 @@ static void lyrics_in_capitals_are_found_and_the_setting_hides_them(void)
     play_first_album_track();
     CHECK(app_now_playing_lyric() != NULL);
     hold_back();
-    open_setting(SETTINGS_LIBRARY, LIBRARY_LYRICS_ROW);
+    open_setting(SETTINGS_PLAYBACK, LIBRARY_LYRICS_ROW);
     CHECK(title_is("Lyrics"));
     move_down(1);
     tap(KEY_PLAY);
@@ -3134,14 +2603,7 @@ static void play_for_shot(ShotState state)
         fake_hal_add_file("/AC DC/Back In Black/1-01 - Hells Bells.lrc", HELLS_BELLS_LYRICS,
                           sizeof HELLS_BELLS_LYRICS - 1);
     }
-    if (state == SHOT_NO_COVER) {
-        open_music_entry(MUSIC_ALBUMS_INDEX);
-        move_down(SHOT_SECOND_ALBUM);
-        tap(KEY_PLAY);
-        tap(KEY_PLAY);
-    } else {
-        play_first_album_track();
-    }
+    play_first_album_track();
     fake_hal_audio_set_position(state == SHOT_LYRICS ? 1000 : SHOT_POSITION_MS);
     wait_ms(SLIDE_DURATION_MS);
     step();
@@ -3558,7 +3020,7 @@ static void connecting_writes_the_scrobbler_log_while_the_history_is_on(void)
 
 static void start_with_new_firmware(HalTime chip)
 {
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
+    start_app_with_library();
     step();
     fake_hal_set_version("newer");
     fake_hal_set_time(chip);
@@ -3569,7 +3031,7 @@ static void start_with_new_firmware(HalTime chip)
     step();
 }
 
-static void a_new_firmware_asks_once_for_the_clock_after_the_start_up_screen(void)
+static void an_unset_clock_is_requested_after_each_start_up_screen(void)
 {
     start_with_new_firmware(chip_on(2026, 1, 14));
     CHECK(title_is("Echo Mini"));
@@ -3582,7 +3044,7 @@ static void a_new_firmware_asks_once_for_the_clock_after_the_start_up_screen(voi
     app_show_splash();
     wait_ms(SPLASH_MS);
     wait_ms(SPLASH_MS);
-    CHECK(title_is("Echo Mini"));
+    CHECK(title_is("Set the date and time?"));
 }
 
 static void set_now_opens_the_date_and_time_at_the_build_date(void)
@@ -3639,7 +3101,7 @@ static void a_clock_record_written_over_usb_sets_the_clock(void)
     CHECK(hal_file_write(CLOCK_RECORD_PATH, record, sizeof record));
     step();
     CHECK_EQUAL(0, fake_hal_time_write_count());
-    app_request_rescan_if_music_changed();
+    app_usb_written();
     step();
     CHECK_EQUAL(1, fake_hal_time_write_count());
     CHECK_EQUAL(13, fake_hal_time().hour);
@@ -3705,6 +3167,8 @@ static void a_theme_file_offers_its_accents_and_the_flat_highlight(void)
     settings_encode(&settings, bytes);
     uint32_t size = 0;
     fake_hal_reset();
+    fake_hal_set_time(
+        (HalTime){.present = true, .valid = true, .year = 2026, .month = 11, .day = 5});
     fake_hal_add_file(SETTINGS_STORE_PATH, bytes, sizeof bytes);
     theme_fixture_on_card("light.echotheme", "Mine.echotheme", &size);
     remember_theme_file("Mine");
@@ -3723,6 +3187,8 @@ static void a_theme_file_offers_its_accents_and_the_flat_highlight(void)
 static void without_its_built_in_themes_the_player_still_starts_dark(void)
 {
     fake_hal_reset();
+    fake_hal_set_time(
+        (HalTime){.present = true, .valid = true, .year = 2026, .month = 11, .day = 5});
     fake_hal_set_builtin_themes(false);
     now_ms = START_MS;
     fake_hal_set_milliseconds(now_ms);
@@ -3807,6 +3273,8 @@ static void a_wallpaper_that_fails_its_check_leaves_the_plain_background(void)
 {
     uint32_t size = 0;
     fake_hal_reset();
+    fake_hal_set_time(
+        (HalTime){.present = true, .valid = true, .year = 2026, .month = 11, .day = 5});
     uint8_t *bytes = theme_fixture_on_card("ember.echotheme", "Ember.echotheme", &size);
     bytes[size - 1] ^= 0x10;
     remember_theme_file("Ember");
@@ -3833,13 +3301,16 @@ static void start_app_lettered(LetteredSpoil spoil)
 {
     uint32_t size = 0;
     fake_hal_reset();
+    fake_hal_set_time(
+        (HalTime){.present = true, .valid = true, .year = 2026, .month = 11, .day = 5});
     theme_fixture_lettered("Lettered.echotheme", spoil, &size);
     remember_theme_file("Lettered");
     now_ms = START_MS;
     fake_hal_set_milliseconds(now_ms);
     app_start();
     step();
-    select_music();
+    select_home(HOME_SETTINGS_INDEX);
+    tap(KEY_PLAY);
     step();
 }
 
@@ -3895,7 +3366,8 @@ static void a_theme_font_that_fails_its_checks_is_left_for_the_players_own(void)
         start_app_lettered(spoils[index]);
         CHECK(theme_store_package() != NULL);
         CHECK_EQUAL(0, theme_store_font(THEME_FONT_BODY)->glyph_count);
-        CHECK(!solid_square_in_music_row(DEFAULT_THEME_DARK_COLORS.selection_text));
+        CHECK(font_find_glyph(theme_store_font(THEME_FONT_BODY), 'M') ==
+              font_find_glyph(DEFAULT_THEME.fonts.body, 'M'));
     }
 }
 
@@ -3924,13 +3396,17 @@ static ThemeLayout unplaced(void)
 static void start_library_placed(const ThemeLayout *wide)
 {
     uint32_t size = 0;
-    uint32_t covers_size = 0;
-    const uint8_t *bytes = fixture_bytes(&size);
-    const uint8_t *covers = fixture_covers_bytes(&covers_size);
     fake_hal_reset();
-    fake_hal_add_file("/.echo/library.db", bytes, size);
-    fake_hal_add_file("/.echo/covers.bin", covers, covers_size);
-    fake_hal_add_file("/.echo/build.tmp", NULL, 16 * 1024 * 1024);
+    add_valid_library();
+    static const uint8_t cover[] = {
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+        0x44, 0x52, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10, 0x08, 0x02, 0x00, 0x00,
+        0x00, 0x90, 0x91, 0x68, 0x36, 0x00, 0x00, 0x00, 0x18, 0x49, 0x44, 0x41, 0x54, 0x28,
+        0xcf, 0x63, 0x64, 0xf8, 0xcf, 0x40, 0x12, 0x60, 0x22, 0x4d, 0xf9, 0xa8, 0x86, 0x51,
+        0x0d, 0x43, 0x49, 0x03, 0x00, 0x3f, 0x2f, 0x01, 0x1f, 0x58, 0xe7, 0x35, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+    fake_hal_add_file("/AC DC/Back In Black/cover.png", cover, sizeof cover);
+    fake_hal_add_directory_entry("/AC DC/Back In Black", "cover.png", false, false);
     fake_hal_add_file(RECENT_STORE_PATH, NULL, RECENT_FILE_BYTES);
     if (wide != NULL) {
         theme_fixture_placed("Placed.echotheme", wide, NULL, &size);
@@ -4078,7 +3554,7 @@ static void a_remembered_theme_file_that_is_gone_leaves_the_built_in_theme(void)
 
 static void the_theme_file_record_is_one_of_the_player_files(void)
 {
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
+    start_app_with_library();
     CHECK_EQUAL(4096, fake_hal_reserved_size(THEME_STORE_PATH));
 }
 
@@ -4131,12 +3607,8 @@ static void start_wearing_a_scene(void)
     static uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
     uint32_t size = 0;
-    uint32_t covers_size = 0;
-    const uint8_t *library = fixture_bytes(&size);
-    const uint8_t *covers = fixture_covers_bytes(&covers_size);
     fake_hal_reset();
-    fake_hal_add_file("/.echo/library.db", library, size);
-    fake_hal_add_file("/.echo/covers.bin", covers, covers_size);
+    add_valid_library();
     fake_hal_add_file(SETTINGS_STORE_PATH, bytes, sizeof bytes);
     theme_fixture_on_card("cassette.echotheme", "Tape.echotheme", &size);
     remember_theme_file("Tape");
@@ -4308,7 +3780,7 @@ static void recent_survives_audio_release_and_resumes_after_restart(void)
     step();
     app_release_audio();
     RecentStore saved;
-    recent_store_load(&saved, NULL);
+    recent_store_load(&saved);
     CHECK_EQUAL(1, saved.count);
     CHECK(strcmp(saved.entries[0].path, HELLS_BELLS_PATH) == 0);
     CHECK_EQUAL(42000, saved.entries[0].position_ms);
@@ -4319,7 +3791,7 @@ static void recent_survives_audio_release_and_resumes_after_restart(void)
     tap(KEY_PLAY);
     CHECK(title_is("Now Playing"));
     CHECK(playing_path_is(HELLS_BELLS_PATH));
-    CHECK_EQUAL(42000, fake_hal_audio_last_seek());
+    CHECK_EQUAL(42000, fake_hal_audio_play_start());
 }
 
 static void recent_saves_on_shutdown_and_before_a_rescan(void)
@@ -4330,114 +3802,71 @@ static void recent_saves_on_shutdown_and_before_a_rescan(void)
     hold_power();
     wait_ms(GOODBYE_MS);
     RecentStore saved;
-    recent_store_load(&saved, NULL);
-    CHECK_EQUAL(1, saved.count);
-    CHECK_EQUAL(36000, saved.entries[0].position_ms);
-    restart_app();
-    open_setting(SETTINGS_LIBRARY, LIBRARY_RESCAN_ROW);
-    step();
-    recent_store_load(&saved, NULL);
+    recent_store_load(&saved);
     CHECK_EQUAL(1, saved.count);
     CHECK_EQUAL(36000, saved.entries[0].position_ms);
 }
 
-static void a_legacy_cover_flow_start_opens_the_album_list_and_folders_opens_files(void)
-{
-    start_app_with_library();
-    Settings legacy = settings_defaults();
-    legacy.start_screen = START_COVER_FLOW;
-    uint8_t bytes[SETTINGS_FILE_SIZE];
-    settings_encode(&legacy, bytes);
-    CHECK(hal_file_write(SETTINGS_STORE_PATH, bytes, sizeof bytes));
-    restart_app();
-    CHECK(title_is("Albums"));
-    start_with(START_FOLDERS);
-    CHECK(title_is("File manager"));
-}
-
-static void a_failed_recent_save_postpones_rescan_until_the_position_can_be_saved(void)
+static void a_failed_recent_save_is_retried(void)
 {
     start_app_with_library();
     play_first_album_track();
     fake_hal_audio_set_position(27000);
     step();
-    int scans = fake_hal_scratch_borrow_count();
     fake_hal_fail_writes(1);
-    app_request_rescan();
-    step();
-    CHECK_EQUAL(scans, fake_hal_scratch_borrow_count());
-    CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
-    CHECK(fake_hal_audio_owns_memory());
+    app_release_audio();
+    CHECK(!fake_hal_audio_owns_memory());
+    CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
     wait_ms(1000);
+    app_release_audio();
     RecentStore saved;
-    recent_store_load(&saved, NULL);
+    recent_store_load(&saved);
     CHECK_EQUAL(1, saved.count);
     CHECK_EQUAL(27000, saved.entries[0].position_ms);
 }
 
-static const char RESCAN_BOOK_PATH[] = "/Audiobooks/Chapter.qoa";
-
-static void start_scanned_book(void)
+static void spoken_position_survives_audio_release(void)
 {
-    static const uint8_t audio[16] = {'q', 'o', 'a', 'f', 1, 0, 0, 0, 2, 0, 0xAC, 0x44};
-    start_app_with_library();
-    fake_hal_add_directory_entry("/", "Audiobooks", true, false);
-    fake_hal_add_directory_entry("/Audiobooks/", "Chapter.qoa", false, false);
-    fake_hal_add_directory_entry("/Audiobooks", "Chapter.qoa", false, false);
-    fake_hal_add_file(RESCAN_BOOK_PATH, audio, sizeof audio);
-    app_request_rescan();
-    step();
-    select_home(HOME_FILES_INDEX);
-    tap(KEY_PLAY);
-    tap(KEY_PLAY);
-    tap(KEY_PLAY);
-    CHECK(playing_path_is(RESCAN_BOOK_PATH));
-    CHECK(app_player_status().spoken);
-}
-
-static void a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_save(void)
-{
+    static const char path[] = "/Audiobooks/Chapter.wav";
     for (int fail = 0; fail < 2; fail++) {
-        start_scanned_book();
+        start_app_with_library();
+        fake_hal_add_directory_entry("/", "Audiobooks", true, false);
+        fake_hal_add_directory_entry("/Audiobooks", "Chapter.wav", false, false);
+        fake_hal_add_file(path, AUDIO, sizeof AUDIO);
+        select_home(HOME_FILES_INDEX);
+        tap(KEY_PLAY);
+        move_down(1);
+        tap(KEY_PLAY);
+        tap(KEY_PLAY);
+        CHECK(playing_path_is(path));
+        CHECK(app_player_status().spoken);
         fake_hal_audio_set_position(42000);
         step();
-        int scans = fake_hal_scratch_borrow_count();
-        if (fail != 0) {
-            fake_hal_fail_writes(1);
-            app_request_rescan();
-            step();
-            CHECK_EQUAL(scans, fake_hal_scratch_borrow_count());
-            CHECK_EQUAL(42000, app_player_status().position_ms);
-            CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
-            CHECK(fake_hal_audio_owns_memory());
-            now_ms += 1000;
+        if (fail) {
+            fake_hal_fail_writes(2);
         }
-        app_request_rescan();
-        step();
-        CHECK(fake_hal_scratch_borrow_count() > scans);
+        app_release_audio();
+        CHECK(!fake_hal_audio_owns_memory());
         CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
         CHECK_EQUAL(42000, app_player_status().position_ms);
+        if (fail) {
+            wait_ms(1000);
+            app_release_audio();
+        }
         uint32_t size = 0;
         const uint8_t *bytes = fake_hal_file_bytes(SPOKEN_STORE_PATH, &size);
         Bookmarks bookmarks;
         Bookmark bookmark;
         CHECK(bytes != NULL && bookmarks_decode(bytes, size, &bookmarks));
-        CHECK(bookmarks_find(&bookmarks, spoken_bookmark_key(RESCAN_BOOK_PATH), &bookmark));
+        CHECK(bookmarks_find(&bookmarks, spoken_bookmark_key(path), &bookmark));
         CHECK_EQUAL(42000, bookmark.position_ms);
     }
 }
 
-static uint32_t saved_file_hash(const char *path)
-{
-    uint32_t size = 0;
-    const uint8_t *bytes = fake_hal_file_bytes(path, &size);
-    CHECK(bytes != NULL && size > 0);
-    return bytes != NULL ? hash_update(HASH_START, bytes, size) : 0;
-}
-
 static void exclusive_scanning_releases_audio_sources_and_queued_callbacks(void)
 {
-    start_scanned_book();
+    start_app_with_library();
+    play_first_album_track();
     uint32_t size = 0;
     CHECK(fake_hal_audio_owns_memory());
     CHECK(hal_system_borrow_scratch(&size) == NULL);
@@ -4445,8 +3874,7 @@ static void exclusive_scanning_releases_audio_sources_and_queued_callbacks(void)
     hal_audio_pause();
     CHECK(fake_hal_audio_owns_memory());
     CHECK(hal_system_borrow_scratch(&size) == NULL);
-    app_request_rescan();
-    step();
+    app_release_audio();
     CHECK(!fake_hal_audio_owns_memory());
     CHECK_EQUAL(HAL_AUDIO_STOPPED, hal_audio_status().state);
     CHECK_EQUAL(0, fake_hal_scratch_outstanding());
@@ -4458,174 +3886,6 @@ static void exclusive_scanning_releases_audio_sources_and_queued_callbacks(void)
     fake_hal_audio_finish_track();
     CHECK_EQUAL(HAL_AUDIO_STOPPED, hal_audio_status().state);
     CHECK(fake_hal_audio_queued_path() == NULL);
-}
-
-static void an_untouched_failed_scan_resumes_only_an_unchanged_readable_index(void)
-{
-    for (int corrupt = 0; corrupt < 2; corrupt++) {
-        start_scanned_book();
-        fake_hal_audio_set_position(42000);
-        step();
-        if (corrupt) {
-            const uint8_t invalid[4] = {0};
-            CHECK(hal_file_write_at(LIBRARY_STORE_PATH, 0, invalid, sizeof invalid));
-        }
-        fake_hal_refuse_scratch(true);
-        app_request_rescan();
-        step();
-        CHECK(!fake_hal_audio_owns_memory());
-        if (corrupt) {
-            CHECK(!app_player_status().has_track);
-            tap(KEY_PLAY);
-            CHECK(!fake_hal_audio_owns_memory());
-        } else {
-            CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
-            CHECK_EQUAL(42000, app_player_status().position_ms);
-            tap(KEY_PLAY);
-            CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
-            CHECK_EQUAL(42000, fake_hal_audio_play_start());
-        }
-    }
-}
-
-static void scan_outcomes_report_partial_writes_and_reset_before_early_returns(void)
-{
-    for (int phase = 0; phase < 3; phase++) {
-        start_on_a_fresh_card(HAL_RESERVE_CREATED);
-        if (phase == 0) {
-            fake_hal_refuse_scratch(true);
-        } else if (phase == 1) {
-            fake_hal_fail_library_write(0, 2);
-        } else {
-            fake_hal_fail_library_publish(2);
-        }
-        RescanOutcome result = library_rescan_run((RescanProgress){0}, FOLDER_ORDER_NAMES);
-        CHECK_EQUAL(phase == 0 ? SCAN_NO_SCRATCH : SCAN_WRITE_FAILED, result.result);
-        CHECK_EQUAL(phase != 0, result.library_write_attempted);
-        fake_hal_set_restart_pending(true);
-        result = library_rescan_run((RescanProgress){0}, FOLDER_ORDER_NAMES);
-        CHECK_EQUAL(SCAN_RESTART_NEEDED, result.result);
-        CHECK(!result.library_write_attempted);
-    }
-}
-
-static void partial_index_failures_disable_cached_playback_until_an_explicit_rebuild(void)
-{
-    for (int phase = 0; phase < 4; phase++) {
-        start_scanned_book();
-        fake_hal_audio_set_position(42000);
-        step();
-        app_release_audio();
-        uint32_t resume = saved_file_hash(PLAYER_RESUME_PATH);
-        uint32_t bookmarks = saved_file_hash(SPOKEN_STORE_PATH);
-        tap(KEY_PLAY);
-        CHECK(app_player_status().has_track);
-        if (phase < 2) {
-            fake_hal_fail_library_write(phase, phase == 0 ? 2 : 16);
-        } else {
-            fake_hal_fail_library_publish(phase == 2 ? 2 : 4);
-        }
-        app_request_rescan();
-        step();
-        CHECK(!app_player_status().has_track);
-        CHECK_EQUAL(PLAYER_IDLE, app_player_status().state);
-        CHECK(!fake_hal_audio_owns_memory());
-        int scans = fake_hal_scratch_borrow_count();
-        int plays = fake_hal_audio_play_count();
-        tap(KEY_PLAY);
-        tap(KEY_PLAY);
-        wait_ms(2000);
-        CHECK_EQUAL(plays, fake_hal_audio_play_count());
-        CHECK_EQUAL(scans, fake_hal_scratch_borrow_count());
-        CHECK_EQUAL(resume, saved_file_hash(PLAYER_RESUME_PATH));
-        CHECK_EQUAL(bookmarks, saved_file_hash(SPOKEN_STORE_PATH));
-        app_request_rescan();
-        step();
-        CHECK(app_player_status().has_track);
-        CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
-        CHECK_EQUAL(42000, app_player_status().position_ms);
-        CHECK(!fake_hal_audio_owns_memory());
-    }
-}
-
-static void a_failed_index_write_blocks_warmed_favorites(void)
-{
-    start_app_with_library();
-    open_albums_and_hold_the_first();
-    tap(KEY_BACK);
-    move_down(MUSIC_FAVORITES_INDEX - MUSIC_ALBUMS_INDEX);
-    tap(KEY_PLAY);
-    CHECK(title_is("Favorites"));
-    tap(KEY_PLAY);
-    CHECK(title_is("Back In Black"));
-    tap(KEY_BACK);
-    uint32_t saved = saved_file_hash("/.echo/favorites.bin");
-    fake_hal_set_empty_card(true);
-    fake_hal_fail_library_write(0, 2);
-    app_request_rescan();
-    step();
-    CHECK(!app_player_status().has_track);
-    open_music_entry(MUSIC_FAVORITES_INDEX);
-    wait_ms(TOAST_DURATION_MS);
-    CHECK(title_is("No library"));
-    int plays = fake_hal_audio_play_count();
-    tap(KEY_PLAY);
-    CHECK_EQUAL(plays, fake_hal_audio_play_count());
-    CHECK_EQUAL(saved, saved_file_hash("/.echo/favorites.bin"));
-}
-
-static void a_cover_failure_keeps_the_rebuilt_catalog(void)
-{
-    start_scanned_book();
-    fake_hal_fail_cover_writes(true);
-    app_request_rescan();
-    step();
-    CHECK(app_player_status().has_track);
-    CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
-    const char *text = app_toast_text();
-    CHECK(text != NULL && strstr(text, "Library:") != NULL);
-    CHECK(text != NULL && strstr(text, "covers") != NULL);
-}
-
-static void a_failed_reopen_does_not_claim_success_or_rescan_again(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    fake_hal_fail_library_reopen(true);
-    step();
-    CHECK(!app_player_status().has_track);
-    const char *text = app_toast_text();
-    CHECK(text != NULL && strstr(text, "Library:") == NULL);
-    int scans = fake_hal_scratch_borrow_count();
-    wait_ms(2000);
-    CHECK_EQUAL(scans, fake_hal_scratch_borrow_count());
-    fake_hal_fail_library_reopen(false);
-    app_request_rescan();
-    step();
-    text = app_toast_text();
-    CHECK(text != NULL && strstr(text, "Library:") != NULL);
-}
-
-static void an_existing_corrupt_index_gets_one_foreground_recovery(void)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    app_start();
-    step();
-    CHECK_EQUAL(1, fake_hal_scratch_borrow_count());
-    const char *text = app_toast_text();
-    CHECK(text != NULL && strstr(text, "Library:") != NULL);
-    wait_ms(2000);
-    CHECK_EQUAL(1, fake_hal_scratch_borrow_count());
-    start_without_a_card();
-    step();
-    int opens = fake_hal_dir_open_count();
-    wait_ms(2000);
-    CHECK_EQUAL(opens, fake_hal_dir_open_count());
-    start_on_a_fresh_card(HAL_RESERVE_NO_SPACE);
-    step();
-    opens = fake_hal_dir_open_count();
-    wait_ms(2000);
-    CHECK_EQUAL(opens, fake_hal_dir_open_count());
-    CHECK_EQUAL(0, fake_hal_library_writes());
 }
 
 static void charge_only_defers_recovery_and_usb_save_failure_still_releases_audio(void)
@@ -4640,7 +3900,8 @@ static void charge_only_defers_recovery_and_usb_save_failure_still_releases_audi
     step();
     CHECK(app_charging());
     CHECK_EQUAL(0, fake_hal_scratch_borrow_count());
-    start_scanned_book();
+    start_app_with_library();
+    play_first_album_track();
     fake_hal_fail_writes(3);
     app_release_audio();
     CHECK(!fake_hal_audio_owns_memory());
@@ -4668,24 +3929,20 @@ int main(void)
 {
     static const TestCase cases[] = {
         TEST_CASE(exclusive_scanning_releases_audio_sources_and_queued_callbacks),
-        TEST_CASE(an_untouched_failed_scan_resumes_only_an_unchanged_readable_index),
-        TEST_CASE(scan_outcomes_report_partial_writes_and_reset_before_early_returns),
-        TEST_CASE(partial_index_failures_disable_cached_playback_until_an_explicit_rebuild),
-        TEST_CASE(a_failed_index_write_blocks_warmed_favorites),
-        TEST_CASE(a_cover_failure_keeps_the_rebuilt_catalog),
-        TEST_CASE(a_failed_reopen_does_not_claim_success_or_rescan_again),
-        TEST_CASE(an_existing_corrupt_index_gets_one_foreground_recovery),
         TEST_CASE(charge_only_defers_recovery_and_usb_save_failure_still_releases_audio),
         TEST_CASE(charging_does_not_reopen_the_finished_listening_record),
-        TEST_CASE(a_failed_recent_save_postpones_rescan_until_the_position_can_be_saved),
-        TEST_CASE(a_rescan_preserves_resume_and_spoken_positions_even_after_a_failed_save),
+        TEST_CASE(a_failed_recent_save_is_retried),
         TEST_CASE(home_views_open_recent_files_and_settings),
+        TEST_CASE(direct_playback_needs_no_library_database),
+        TEST_CASE(a_missing_file_does_not_block_another_file),
+        TEST_CASE(an_oversized_path_does_not_block_other_files),
+        TEST_CASE(spoken_position_survives_audio_release),
+        TEST_CASE(browsing_another_folder_keeps_the_playing_queue),
         TEST_CASE(played_keeps_the_current_track_position_and_pause_state),
         TEST_CASE(a_palette_change_survives_a_restart),
         TEST_CASE(settings_keep_the_saved_shuffle_and_repeat_choices),
         TEST_CASE(recent_survives_audio_release_and_resumes_after_restart),
         TEST_CASE(recent_saves_on_shutdown_and_before_a_rescan),
-        TEST_CASE(a_legacy_cover_flow_start_opens_the_album_list_and_folders_opens_files),
         TEST_CASE(a_remembered_theme_file_colours_the_screen_from_the_first_frame),
         TEST_CASE(a_theme_file_draws_its_own_selection_box),
         TEST_CASE(a_theme_with_a_scene_draws_now_playing_with_it),
@@ -4718,7 +3975,6 @@ int main(void)
         TEST_CASE(moving_the_carousel_sends_at_most_one_frame),
         TEST_CASE(restarting_the_app_sends_a_whole_frame_again),
         TEST_CASE(the_home_menu_is_the_root),
-        TEST_CASE(selecting_music_opens_the_music_menu),
         TEST_CASE(back_returns_to_the_previous_screen),
         TEST_CASE(a_long_back_returns_home_from_deep_screens),
         TEST_CASE(the_frame_overlay_is_off_until_enabled_in_diagnostics),
@@ -4728,13 +3984,6 @@ int main(void)
         TEST_CASE(the_frame_overlay_shows_average_and_longest_block_times),
         TEST_CASE(the_frame_overlay_shows_zero_before_any_block),
         TEST_CASE(diagnostics_shows_the_firmware_version_from_the_hal),
-        TEST_CASE(albums_open_from_the_library),
-        TEST_CASE(album_rows_show_a_chevron_and_track_rows_do_not),
-        TEST_CASE(an_artist_leads_to_their_albums),
-        TEST_CASE(back_returns_to_the_previous_list),
-        TEST_CASE(folders_can_be_browsed_down_to_an_album),
-        TEST_CASE(a_folder_listing_starts_with_shuffle_all),
-        TEST_CASE(without_a_library_the_lists_explain_what_is_missing),
         TEST_CASE(without_a_card_the_lists_ask_for_one),
         TEST_CASE(without_a_card_a_setting_change_asks_for_one),
         TEST_CASE(selecting_a_track_plays_it_and_shows_now_playing),
@@ -4750,7 +3999,6 @@ int main(void)
         TEST_CASE(the_accelerator_test_runs_once_per_press),
         TEST_CASE(a_clock_that_does_not_lock_stays_where_it_was),
         TEST_CASE(menu_does_nothing_while_nothing_plays),
-        TEST_CASE(now_playing_shows_the_album_cover),
         TEST_CASE(now_playing_without_a_cover_keeps_the_text_layout),
         TEST_CASE(now_playing_keys_control_the_player),
         TEST_CASE(lists_still_move_as_soon_as_a_volume_key_goes_down),
@@ -4790,30 +4038,6 @@ int main(void)
         TEST_CASE(the_splash_draws_over_the_home_screen),
         TEST_CASE(the_sleep_timer_turns_the_player_off),
         TEST_CASE(a_refused_track_says_why_it_was_skipped),
-        TEST_CASE(music_folders_leaves_an_unticked_folder_out_of_the_rescan),
-        TEST_CASE(toggling_music_folders_again_and_again_keeps_rescanning),
-        TEST_CASE(a_library_file_that_cannot_be_opened_is_not_called_a_full_card),
-        TEST_CASE(a_missing_library_file_on_a_full_card_says_there_is_no_room),
-        TEST_CASE(rescanning_without_a_card_says_so),
-        TEST_CASE(a_rescan_of_an_empty_card_writes_an_empty_library),
-        TEST_CASE(a_rescan_keeps_the_stall_watch_fed),
-        TEST_CASE(a_rescan_rebuilds_the_covers_file),
-        TEST_CASE(a_rescan_after_an_installed_update_asks_for_a_restart),
-        TEST_CASE(a_rescan_without_scratch_memory_says_so),
-        TEST_CASE(a_rescan_borrows_the_idle_audio_buffer_for_its_listing),
-        TEST_CASE(each_way_a_scan_runs_out_has_its_own_message),
-        TEST_CASE(the_music_check_after_an_installed_update_skips_the_walk),
-        TEST_CASE(a_fresh_card_gets_the_player_files_and_a_first_scan),
-        TEST_CASE(a_card_that_has_the_files_is_not_rescanned),
-        TEST_CASE(unchanged_music_is_not_rescanned_after_usb),
-        TEST_CASE(a_different_stored_fingerprint_is_rescanned_after_usb),
-        TEST_CASE(a_new_firmware_checks_the_music_once_without_rescanning),
-        TEST_CASE(a_new_firmware_shows_the_splash_then_checks_the_music_on_a_lit_screen),
-        TEST_CASE(the_music_check_after_usb_says_so_before_walking_the_card),
-        TEST_CASE(a_new_firmware_rescans_music_that_changed),
-        TEST_CASE(a_new_firmware_rebuilds_a_library_it_cannot_read),
-        TEST_CASE(a_card_that_cannot_be_walked_is_rescanned_after_usb),
-        TEST_CASE(a_full_card_says_it_is_full),
         TEST_CASE(an_empty_battery_saves_and_turns_the_player_off),
         TEST_CASE(an_empty_battery_on_usb_power_keeps_playing),
         TEST_CASE(switching_off_on_usb_power_shows_the_charge_screen),
@@ -4821,25 +4045,15 @@ int main(void)
         TEST_CASE(holding_power_on_the_charge_screen_turns_the_player_on),
         TEST_CASE(unplugging_on_the_charge_screen_turns_the_player_off),
         TEST_CASE(a_cable_start_opens_the_charge_screen),
-        TEST_CASE(holding_play_on_an_album_adds_it_to_favorites),
         TEST_CASE(menu_on_now_playing_opens_up_next),
         TEST_CASE(choosing_a_song_in_up_next_plays_it),
-        TEST_CASE(holding_play_on_a_song_offers_up_next),
-        TEST_CASE(play_next_from_a_list_queues_the_song),
-        TEST_CASE(add_to_up_next_from_a_list_queues_the_song),
-        TEST_CASE(play_next_with_nothing_playing_starts_the_song),
-        TEST_CASE(holding_play_in_favorites_removes_the_album),
-        TEST_CASE(favorites_survive_a_restart),
         TEST_CASE(a_toast_disappears_after_a_while),
-        TEST_CASE(playlists_open_from_the_music_menu),
-        TEST_CASE(the_start_screen_setting_opens_albums),
         TEST_CASE(the_start_screen_setting_opens_now_playing),
         TEST_CASE(a_saved_main_menu_default_restores_the_track_and_views_is_an_explicit_opt_out),
         TEST_CASE(no_resume_record_leaves_the_default_start_on_home),
         TEST_CASE(a_lost_resume_record_restores_the_recent_path_paused_without_starting_audio),
         TEST_CASE(a_missing_last_file_leaves_start_on_home_without_playing_another_track),
         TEST_CASE(the_header_shows_the_play_state_and_battery),
-        TEST_CASE(folders_stay_lists_by_default),
         TEST_CASE(stopping_the_app_saves_the_session),
         TEST_CASE(each_step_records_its_duration),
         TEST_CASE(a_calm_frame_is_not_drawn_again_for_a_while),
@@ -4854,7 +4068,7 @@ int main(void)
         TEST_CASE(repeat_takes_the_shuffle_slot_while_shuffle_is_off),
         TEST_CASE(the_landscape_clock_and_battery_show_at_every_minute),
         TEST_CASE(the_listen_history_has_no_time_while_the_clock_predates_the_firmware),
-        TEST_CASE(a_new_firmware_asks_once_for_the_clock_after_the_start_up_screen),
+        TEST_CASE(an_unset_clock_is_requested_after_each_start_up_screen),
         TEST_CASE(set_now_opens_the_date_and_time_at_the_build_date),
         TEST_CASE(a_new_firmware_does_not_ask_when_the_clock_is_set),
         TEST_CASE(back_leaves_a_setting_then_its_group_then_settings),

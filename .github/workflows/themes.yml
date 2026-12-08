@@ -17,7 +17,8 @@ on:
       - "tools/theme_pack.py"
       - "tools/scene_compile.py"
       - "tools/web_editor.py"
-      - "tools/demo_library.py"
+      - "tools/demo_card.py"
+      - "tests/fixtures/tags/tagged.flac"
       - ".github/workflows/themes.yml"
   pull_request:
     paths:
@@ -34,7 +35,8 @@ on:
       - "tools/theme_pack.py"
       - "tools/scene_compile.py"
       - "tools/web_editor.py"
-      - "tools/demo_library.py"
+      - "tools/demo_card.py"
+      - "tests/fixtures/tags/tagged.flac"
       - ".github/workflows/themes.yml"
   workflow_dispatch:
 

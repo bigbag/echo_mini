@@ -10,10 +10,6 @@ _Static_assert(sizeof(HistoryRecord) == HISTORY_TEXT_AT - HISTORY_FIELDS_AT,
 
 static const uint8_t MAGIC[HISTORY_FIELDS_AT] = {'E', 'H', 'S', 'T'};
 
-enum {
-    NO_TEXT = -1
-};
-
 static uint32_t check_of(const uint8_t *slot)
 {
     return hash_update(HASH_START, slot, HISTORY_CHECK_AT);
@@ -101,36 +97,25 @@ static void clear_texts(uint8_t *slot)
     __builtin_memset(slot + HISTORY_TEXT_AT, 0, HISTORY_CHECK_AT - HISTORY_TEXT_AT);
 }
 
-static uint32_t put_text(uint8_t *slot, uint32_t at, uint32_t end, const Library *library,
-                         uint32_t offset)
+static uint32_t put_text(uint8_t *slot, uint32_t at, uint32_t end, const char *text)
 {
-    (void)library_read_string(library, offset, (char *)slot + at, end - at);
-    while (slot[at] != 0) {
-        at++;
+    while (*text && at + 1 < end) {
+        slot[at++] = (uint8_t)*text++;
     }
+    slot[at] = 0;
     return at + 1;
 }
 
-static void begin(ListenHistory *history, const Library *library, const PlayerStatus *status,
-                  uint32_t now_ms)
+static void begin(ListenHistory *history, const PlayerStatus *status, uint32_t now_ms)
 {
-    LibraryTrack track;
-    LibraryGroup artist;
-    LibraryAlbum album;
-    bool known = library_read_track(library, status->track, &track);
-    uint32_t artist_name =
-        known && library_read_group(library, LIBRARY_ARTISTS, track.artist, &artist)
-            ? artist.name
-            : (uint32_t)NO_TEXT;
-    uint32_t album_title =
-        known && library_read_album(library, track.album, &album) ? album.title : (uint32_t)NO_TEXT;
+    const FileTrack *track = status->file;
     clear_texts(history->slot);
     uint32_t at = HISTORY_TEXT_AT;
-    at = put_text(history->slot, at, at + HISTORY_NAME_BYTES, library, artist_name);
-    at = put_text(history->slot, at, at + HISTORY_NAME_BYTES, library, album_title);
-    put_text(history->slot, at, HISTORY_CHECK_AT, library, known ? track.title : (uint32_t)NO_TEXT);
+    at = put_text(history->slot, at, at + HISTORY_NAME_BYTES, track->artist);
+    at = put_text(history->slot, at, at + HISTORY_NAME_BYTES, track->album);
+    put_text(history->slot, at, HISTORY_CHECK_AT, track->title);
     history->record = (HistoryRecord){.kind = HISTORY_PLAY,
-                                      .number = known ? track.number : 0,
+                                      .number = track->number,
                                       .start_ms = now_ms,
                                       .duration_ms = status->duration_ms,
                                       .start_position_ms = status->position_ms};
@@ -160,11 +145,10 @@ void listen_history_close(ListenHistory *history, uint32_t now_ms)
     }
 }
 
-void listen_history_follow(ListenHistory *history, const Library *library,
-                           const PlayerStatus *status, uint32_t now_ms)
+void listen_history_follow(ListenHistory *history, const PlayerStatus *status, uint32_t now_ms)
 {
     count(history, now_ms);
-    bool listening = status->has_track && !status->spoken;
+    bool listening = status->has_track && status->file && !status->spoken;
     bool restarted = status->position_ms < HISTORY_RESTART_MS &&
                      history->position_ms >= status->position_ms + HISTORY_RESTART_MS;
     if (history->open && (!listening || status->track != history->track || restarted)) {
@@ -172,7 +156,7 @@ void listen_history_follow(ListenHistory *history, const Library *library,
     }
     history->playing = status->state == PLAYER_PLAYING;
     if (!history->open && listening && history->playing) {
-        begin(history, library, status, now_ms);
+        begin(history, status, now_ms);
     }
     history->position_ms = status->position_ms;
 }

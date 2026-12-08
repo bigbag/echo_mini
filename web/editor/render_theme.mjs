@@ -9,8 +9,7 @@ const SHORT = 170;
 const PAPER = [28, 30, 36, 255];
 const SCRIPT_LIMIT_MS = 20000;
 const SETTLE_MS = 700;
-const HELD_MS = 9000;
-const LANDSCAPE = ["home", "list", "playing", "toast", "letters", "settings"];
+const LANDSCAPE = ["home", "list", "playing", "toast", "settings"];
 const PORTRAIT = ["list", "playing", "toast"];
 const COLUMNS = 3;
 const SUFFIX = ".echotheme";
@@ -18,14 +17,10 @@ const THEME_FACE = 5;
 
 function shoot(preview, orientation, screen) {
   preview.start(orientation, screen, 0, THEME_FACE);
-  if (screen === "letters") {
-    preview.advance(HELD_MS);
-  } else {
-    for (let spent = 0; preview.busy && spent < SCRIPT_LIMIT_MS; spent += 100) {
-      preview.advance(100);
-    }
-    preview.advance(SETTLE_MS);
+  for (let spent = 0; preview.busy && spent < SCRIPT_LIMIT_MS; spent += 100) {
+    preview.advance(100);
   }
+  preview.advance(SETTLE_MS);
   const { width, height, pixels } = preview.frame();
   return { width, height, pixels: Uint8Array.from(pixels) };
 }

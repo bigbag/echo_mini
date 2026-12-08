@@ -147,6 +147,7 @@ static bool switch_to_next(void)
         audio.state = HAL_AUDIO_STOPPED;
         return false;
     }
+    audio.failed = false;
     if (current->range.end_cd_frame != 0 &&
         current->range.end_cd_frame == next->range.start_cd_frame &&
         SDL_strcmp(current->path, next->path) == 0) {
@@ -169,13 +170,13 @@ static bool switch_to_next(void)
         next->queued = false;
         return true;
     }
-    close_track(current);
     next->queued = false;
     if (!next->open || !sim_decoder_seek(&next->decoder, next->start)) {
         audio.state = HAL_AUDIO_STOPPED;
         audio.failed = true;
         return false;
     }
+    close_track(current);
     audio.current = 1 - audio.current;
     use_stream_rate(current_track()->decoder.sample_rate);
     return true;
@@ -455,7 +456,8 @@ bool hal_audio_queue_next(const char *path, uint32_t token, AudioRange range)
             next->token = token;
             next->queued = true;
         } else {
-            next->queued = open_track(next, path, token, range);
+            (void)open_track(next, path, token, range);
+            next->queued = true;
         }
         if (next->queued && audio.state == HAL_AUDIO_STOPPED && current->open &&
             current->played >= current->end && switch_to_next()) {

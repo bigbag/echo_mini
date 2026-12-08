@@ -396,15 +396,22 @@ bool tags_read_ogg(TagReader *reader)
 static bool read_picture_bytes(void *context, uint32_t offset, void *buffer, uint32_t length)
 {
     TagPictureReader *reader = context;
+    if (offset > reader->decoded_length || length > reader->decoded_length - offset) {
+        return false;
+    }
     uint8_t text[BASE64_CHUNK];
     uint8_t *out = buffer;
     while (length > 0) {
         uint32_t skip = offset % 3;
-        uint32_t groups = (skip + length + 2) / 3;
-        groups = groups < BASE64_CHUNK / 4 ? groups : BASE64_CHUNK / 4;
+        uint32_t chunk =
+            length < BASE64_CHUNK / 4 * 3 - skip ? length : BASE64_CHUNK / 4 * 3 - skip;
+        uint32_t groups = (skip + chunk + 2) / 3;
         uint32_t at = offset / 3 * 4;
         if (at > reader->text_length || groups * 4 > reader->text_length - at ||
-            !read_stream_bytes(&reader->stream, reader->text + at, text, groups * 4)) {
+            at > UINT32_MAX - reader->text ||
+            !(reader->stream.reader
+                  ? read_stream_bytes(&reader->stream, reader->text + at, text, groups * 4)
+                  : tag_read(&reader->file, reader->text + at, text, groups * 4))) {
             return false;
         }
         for (uint32_t group = 0; group < groups && length > 0; group++) {
@@ -427,7 +434,7 @@ static bool read_picture_bytes(void *context, uint32_t offset, void *buffer, uin
 
 static bool next_field(TagPictureReader *reader, uint32_t *cursor, uint32_t *length)
 {
-    uint32_t available = reader->text_length / 4 * 3;
+    uint32_t available = reader->decoded_length;
     uint8_t word[4];
     if (*cursor > available || available - *cursor < 4 ||
         !read_picture_bytes(reader, *cursor, word, 4)) {
@@ -441,13 +448,38 @@ static bool next_field(TagPictureReader *reader, uint32_t *cursor, uint32_t *len
 static bool open_base64_picture(TagPictureReader *reader, TagPicture *picture)
 {
     OggPage first;
+    uint8_t signature[4];
     uint32_t cursor = 4;
     uint32_t length = 0;
     reader->text = picture->offset;
     reader->text_length = picture->length;
-    if (!read_page(&reader->file, 0, &first) ||
-        !open_stream(&reader->stream, &reader->file, first.header_length + first.body_length) ||
-        !next_field(reader, &cursor, &length)) {
+    reader->stream.reader = NULL;
+    if (!tag_read(&reader->file, skip_id3(&reader->file), signature, sizeof signature)) {
+        return false;
+    }
+    if (tag_same_text((const char *)signature, sizeof signature, "fLaC")) {
+        if (picture->offset > reader->file.size ||
+            picture->length > reader->file.size - picture->offset) {
+            return false;
+        }
+    } else if (!read_page(&reader->file, 0, &first) ||
+               !open_stream(&reader->stream, &reader->file,
+                            first.header_length + first.body_length)) {
+        return false;
+    }
+    uint8_t tail[4];
+    if (reader->text_length < 4 || reader->text_length % 4 != 0 ||
+        reader->text_length - 4 > UINT32_MAX - reader->text) {
+        return false;
+    }
+    uint32_t end = reader->text + reader->text_length - 4;
+    if (!(reader->stream.reader ? read_stream_bytes(&reader->stream, end, tail, sizeof tail)
+                                : tag_read(&reader->file, end, tail, sizeof tail)) ||
+        tail[0] == '=' || tail[1] == '=' || (tail[2] == '=' && tail[3] != '=')) {
+        return false;
+    }
+    reader->decoded_length = reader->text_length / 4 * 3 - (tail[3] == '=') - (tail[2] == '=');
+    if (!next_field(reader, &cursor, &length)) {
         return false;
     }
     cursor += length;

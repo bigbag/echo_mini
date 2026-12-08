@@ -28,6 +28,8 @@ echo_add_unit_test(NAME test_board_dmac_stop SOURCES device/test_board_dmac_stop
 echo_add_unit_test(NAME test_board_core1_stop SOURCES device/test_board_core1_stop.c LIBRARIES echo_device_logic)
 echo_add_unit_test(NAME test_board_glyphs SOURCES device/test_board_glyphs.c
     LIBRARIES echo_device_logic echo_gfx echo_settings)
+echo_add_unit_test(NAME test_board_high_ram SOURCES device/test_board_high_ram.c
+    LIBRARIES echo_device_logic echo_core)
 target_compile_options(test_board_core1_stop PRIVATE -ffunction-sections -fdata-sections)
 if(APPLE)
     target_link_options(test_board_core1_stop PRIVATE -Wl,-dead_strip)

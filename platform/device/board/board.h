@@ -74,6 +74,7 @@ void board_core1_follow_savings(void);
 void board_audio_before_clock_change(void);
 void board_audio_after_clock_change(void);
 void board_audio_shut_down(void);
+HalHighRamTest board_high_ram_probe(void);
 uint8_t board_audio_volume_level(void);
 uint32_t board_audio_underruns(void);
 uint8_t board_audio_stream_attenuation(void);

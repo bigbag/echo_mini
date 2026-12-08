@@ -6,7 +6,7 @@
 - CUE tracks use relative progress, seeking and resume. Recent and audiobook bookmarks keep the position in the source file. Timed LRC lyrics use the source file's timeline.
 - The library format changes to v4. Rebuild the library and update echo-sync. Audio files remain unchanged. Device checks confirm FLAC and APE CUE playback.
 - The player stops startup if required firmware code cannot load. Neo boot diagnostics show the failure before the player stops.
-- The memory test restores required firmware code before it returns an error.
+- The memory test restores firmware code and UI text before it returns.
 
 ## 0.15.0
 

@@ -14,6 +14,7 @@ add_executable(echo_device
     board/gpio.c
     board/jack.c
     board/high_ram.c
+    board/high_ram_probe.c
     board/i2c.c
     board/language.c
     board/input.c
@@ -264,6 +265,7 @@ if(ECHO_BUILD_DEVICE)
         board/glyphs.c
         board/gpio.c
         board/high_ram.c
+        board/high_ram_probe.c
         board/i2c.c
         board/input.c
         board/jack.c

@@ -43,7 +43,8 @@ class CppCommentsTest(unittest.TestCase):
                 target = root / folder
                 target.mkdir(parents=True)
                 (target / "driver.c").write_text("/* comment */\n")
-            self.assertEqual(["src/platform/device/driver.c:1"], check.find_violations(root))
+            expected = f"{Path('src/platform/device/driver.c')}:1"
+            self.assertEqual([expected], check.find_violations(root))
 
 
 if __name__ == "__main__":

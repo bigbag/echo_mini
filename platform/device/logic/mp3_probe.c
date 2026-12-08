@@ -83,7 +83,7 @@ static uint16_t samples_per_frame(uint32_t version, uint32_t layer)
     return layer == 3 && version != MPEG_1 ? MPEG_2_LAYER_3_SAMPLES : MPEG_1_SAMPLES;
 }
 
-static bool parse_header(const uint8_t *bytes, Header *header)
+static ECHO_RESIDENT_CODE bool parse_header(const uint8_t *bytes, Header *header)
 {
     if (bytes[0] != 0xFF || (bytes[1] & 0xE0) != 0xE0) {
         return false;
@@ -263,7 +263,7 @@ static bool read_info(FlacInput input, uint32_t frame, const Header *header, uin
     return false;
 }
 
-bool mp3_probe(FlacInput input, Mp3Stream *stream)
+ECHO_RESIDENT_CODE bool mp3_probe(FlacInput input, Mp3Stream *stream)
 {
     uint32_t start = audio_start(input);
     if (start + HEADER_BYTES > input.size) {

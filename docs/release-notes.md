@@ -5,6 +5,8 @@
 - External `.cue` files provide named tracks from single-file and multi-file albums. File manager opens their track lists. Music → Playlists also lists each sheet.
 - CUE tracks use relative progress, seeking and resume. Recent and audiobook bookmarks keep the position in the source file. Timed LRC lyrics use the source file's timeline.
 - The library format changes to v4. Rebuild the library and update echo-sync. Audio files remain unchanged. Device checks confirm FLAC and APE CUE playback.
+- The player stops startup if required firmware code cannot load. Neo boot diagnostics show the failure before the player stops.
+- The memory test restores required firmware code before it returns an error.
 
 ## 0.15.0
 

@@ -5,6 +5,12 @@ MEMORY
     HIGH_RAM (rwx) : ORIGIN = 0x0307A000, LENGTH = 0x11A00
 }
 
+PHDRS
+{
+    code PT_LOAD FLAGS(5);
+    data PT_LOAD FLAGS(6);
+}
+
 SECTIONS
 {
     .overlay :
@@ -14,15 +20,15 @@ SECTIONS
         *(.text .text.*)
         *(.rodata .rodata.*)
         . = ALIGN(4);
-    } > HIGH_RAM
+    } > HIGH_RAM :code
 
-    .data : { *(.data .data.*) } > HIGH_RAM
+    .data : { *(.data .data.*) } > HIGH_RAM :data
 
     .bss (NOLOAD) :
     {
         *(.bss .bss.* COMMON)
         . = ALIGN(4);
-    } > HIGH_RAM
+    } > HIGH_RAM :data
 
     .comment 0 : { *(.comment) }
     .ARM.attributes 0 : { *(.ARM.attributes) }

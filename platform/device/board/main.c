@@ -317,10 +317,13 @@ void board_main(void)
     show_stage(1, false);
     check_card_image();
 #endif
-    board_glyphs_start();
+    bool resident_ready = board_glyphs_start();
 #ifdef ECHO_NEO_BOOT_STAGES
-    show_stage(3, !board_resident_load());
+    show_stage(3, !resident_ready);
 #endif
+    if (!resident_ready) {
+        board_fail_stop();
+    }
     switch_off_when_empty(boot_millivolts);
 #ifdef ECHO_NEO_BOOT_STAGES
     show_stage(4, false);

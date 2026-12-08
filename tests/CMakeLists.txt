@@ -26,6 +26,8 @@ echo_add_unit_test(NAME test_language_packs SOURCES core/test_language_packs.c L
 target_compile_definitions(test_language_packs PRIVATE ECHO_LANGUAGE_PACK_PATH="${ECHO_LANGUAGE_PACK_FILE}")
 echo_add_unit_test(NAME test_board_dmac_stop SOURCES device/test_board_dmac_stop.c LIBRARIES echo_device_logic)
 echo_add_unit_test(NAME test_board_core1_stop SOURCES device/test_board_core1_stop.c LIBRARIES echo_device_logic)
+echo_add_unit_test(NAME test_board_glyphs SOURCES device/test_board_glyphs.c
+    LIBRARIES echo_device_logic echo_gfx echo_settings)
 target_compile_options(test_board_core1_stop PRIVATE -ffunction-sections -fdata-sections)
 if(APPLE)
     target_link_options(test_board_core1_stop PRIVATE -Wl,-dead_strip)

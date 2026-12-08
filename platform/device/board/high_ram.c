@@ -58,11 +58,13 @@ HalHighRamTest hal_system_high_ram_test(void)
     board_audio_shut_down();
     uint32_t bad = check_memory(0);
     bad = bad != 0 ? bad : check_memory(0xFFFFFFFFu);
+    uint32_t result = bad == 0 ? call_from_high_ram() : 0;
+    if (!board_glyphs_start()) {
+        board_fail_stop();
+    }
     if (bad != 0) {
         return (HalHighRamTest){.status = HAL_HIGH_RAM_BAD_MEMORY, .bad_address = bad};
     }
-    uint32_t result = call_from_high_ram();
-    board_glyphs_start();
     HalHighRamStatus status = result == PROBE_EXPECTED ? HAL_HIGH_RAM_OK : HAL_HIGH_RAM_BAD_CALL;
     return (HalHighRamTest){
         .status = status, .size = HIGH_RAM_END - HIGH_RAM_BASE, .call_result = result};

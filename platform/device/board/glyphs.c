@@ -99,21 +99,24 @@ bool board_glyphs_entry(uint32_t entry, uint32_t *offset, uint32_t *size)
     return true;
 }
 
-void board_glyphs_start(void)
+bool board_glyphs_start(void)
 {
     EmmcInfo info;
     font_pack_detach();
     face_count = 0;
     entry_count = 0;
     sector_lba = NO_SECTOR;
-    board_resident_load();
+    if (!board_resident_load()) {
+        return false;
+    }
     if (!emmc_start(&info) ||
         !emmc_read(NULL, info.layout.slot_1 + GLYPH_TABLE_OFFSET / SECTOR_BYTES, 1, table) ||
         table[0] != GLYPH_TABLE_MAGIC) {
-        return;
+        return true;
     }
     slot_1 = info.layout.slot_1;
     entry_count = table[1] < MAX_ENTRIES ? table[1] : MAX_ENTRIES;
     face_count = table[1] < FONT_PACK_FACES ? table[1] : FONT_PACK_FACES;
     font_pack_attach((FontPackReader){read_face, NULL}, cache, sizeof cache);
+    return true;
 }

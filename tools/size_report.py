@@ -41,7 +41,7 @@ MAP_START = "Linker script and memory map"
 FILL = "*fill*"
 LTO_OBJECT = "ltrans"
 UNKNOWN = "lto/unattributed"
-SOURCE_PREFIXES = ("src/", "platform/device/", "platform/", "third_party/")
+SOURCE_PREFIXES = ("src/platform/device/", "src/platform/", "src/", "lib/")
 
 
 @dataclass(frozen=True)

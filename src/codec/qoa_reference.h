@@ -1,3 +1,3 @@
 #pragma once
 
-#include "../../third_party/qoa/qoa.h"
+#include "../../lib/qoa/qoa.h"

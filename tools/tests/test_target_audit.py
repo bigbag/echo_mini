@@ -91,10 +91,14 @@ class SourceBudgetTest(unittest.TestCase):
                                  "--budget-bytes", str(budget)])
         return result, output.getvalue(), errors.getvalue()
 
-    def test_cpp_ram_is_included_and_duplicate_plain_entries_do_not_double_count(self):
+    def test_budget_counts_only_portable_objects_once(self):
         self.entry("hash.cpp", "echo_core_plain")
         self.entry("hash.cpp")
         self.entry("state.c")
+        (self.root / "src" / "platform" / "device").mkdir(parents=True)
+        (self.root / "lib").mkdir()
+        self.entry("../platform/device/board.c")
+        self.entry("../../lib/decoder.c")
         with mock.patch.object(audit, "compile_object", return_value=self.object), \
              mock.patch.object(audit, "section_bytes", return_value=(4, 16)), \
              mock.patch.object(audit, "object_symbols", return_value=set()):

@@ -1056,7 +1056,7 @@ class WindowReferenceTest(unittest.TestCase):
             [(0x03055000, 8, "canvas_fill_rect", "/w/src/gfx/canvas.c")])
 
     def test_the_sanctioned_ranges_are_the_loader_symbols(self):
-        rows = [(0x03055000, 0x40, "hal_system_load_faces", "/w/platform/device/board/overlay.c"),
+        rows = [(0x03055000, 0x40, "hal_system_load_faces", "/w/src/platform/device/board/overlay.c"),
                 (0x03056000, 0x40, "other", "/w/src/app/app.c"),
                 (0x03057000, 0x10, "NP_FACES_OVERLAY", ""),
                 (0x03058000, 0x10, "NP_FACES_OVERLAY_COPY", "")]

@@ -1,6 +1,6 @@
 #include <stdint.h>
 
-#include "../../platform/device/board/glyphs.c"
+#include "../../src/platform/device/board/glyphs.c"
 #include "check.h"
 
 static bool resident_ready;

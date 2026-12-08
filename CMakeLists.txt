@@ -67,19 +67,19 @@ if(ECHO_ENGINE_ONLY)
 endif()
 
 add_subdirectory(src)
-add_subdirectory(platform/vorbis)
-add_subdirectory(platform/device/logic)
+add_subdirectory(src/platform/vorbis platform/vorbis)
+add_subdirectory(src/platform/device/logic platform/device/logic)
 
 if(ECHO_BUILD_SIM)
-    add_subdirectory(platform/sim)
+    add_subdirectory(src/platform/sim platform/sim)
 endif()
 
 if(ECHO_BUILD_DEVICE)
-    add_subdirectory(platform/device)
+    add_subdirectory(src/platform/device platform/device)
 endif()
 
 if(ECHO_BUILD_WEB)
-    add_subdirectory(platform/web)
+    add_subdirectory(src/platform/web platform/web)
 endif()
 
 if(ECHO_BUILD_TESTS)

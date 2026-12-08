@@ -5,7 +5,7 @@ target_link_libraries(echo_sim_options PUBLIC echo_core PRIVATE echo_options)
 find_package(SDL2 CONFIG REQUIRED)
 
 add_library(echo_sim_codecs STATIC sim_codecs.c)
-target_include_directories(echo_sim_codecs SYSTEM PUBLIC ${PROJECT_SOURCE_DIR}/third_party/dr_libs)
+target_include_directories(echo_sim_codecs SYSTEM PUBLIC ${PROJECT_SOURCE_DIR}/lib/dr_libs)
 target_compile_options(echo_sim_codecs PRIVATE -w)
 
 add_library(echo_sim_decoder STATIC sim_decoder.c sim_mp4.c sim_opus.c sim_vorbis.c)

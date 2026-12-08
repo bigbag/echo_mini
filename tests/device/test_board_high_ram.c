@@ -1,7 +1,7 @@
 #include <setjmp.h>
 #include <string.h>
 
-#include "../../platform/device/board/high_ram.c"
+#include "../../src/platform/device/board/high_ram.c"
 #include "check.h"
 
 enum {

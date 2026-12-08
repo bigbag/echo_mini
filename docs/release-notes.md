@@ -65,7 +65,7 @@ The 512 MB Echo Mini is supported. Nothing else changes from 0.13.2. Tested on o
 
 ### Known limits
 
-- **Going back to FiiO's firmware from a file hasn't been tried on a 512 MB player.** It should work as on the 8 GB model, with FiiO's `MINIVnnn.IMG` (for example `MINIV400.IMG`) in place of `HIFIECnn.IMG`, but nobody has done it yet. The way back that has been used on that model is maskrom (`docs/device-recovery.md`).
+- **Going back to FiiO's firmware from a file hasn't been tried on a 512 MB player.** It should work as on the 8 GB model, with FiiO's `MINIVnnn.IMG` (for example `MINIV400.IMG`) in place of `HIFIECnn.IMG`, but nobody has done it yet. The way back that has been used on that model is maskrom (`docs/recovery.md`).
 - **This image has run on an 8 GB player only.** Of the two 512 MB players, one ran the 512 MB changes on top of 0.13.0 and the other on top of 0.12.0, before 0.13.1 and 0.13.2 were added.
 - The limits listed under 0.13.2 still apply.
 
@@ -161,7 +161,7 @@ Themes you can make yourself. A theme file changes the whole look of the player,
 
 ### Fixed
 
-- **"isn't a valid image for this player (E6/30)" when going back to FiiO's firmware** (issue 1). On some 8 GB players the firmware area holds two copies of EchoPod but not two copies of FiiO's 32 MiB image, and EchoPod refused FiiO's file because it didn't fit a slot. On those players EchoPod now writes FiiO's image over the first copy only, checking every block as it goes: the same write the maskrom recovery in `docs/device-recovery.md` makes. Players with room for two copies install FiiO's firmware as before, second copy first.
+- **"isn't a valid image for this player (E6/30)" when going back to FiiO's firmware** (issue 1). On some 8 GB players the firmware area holds two copies of EchoPod but not two copies of FiiO's 32 MiB image, and EchoPod refused FiiO's file because it didn't fit a slot. On those players EchoPod now writes FiiO's image over the first copy only, checking every block as it goes: the same write the maskrom recovery in `docs/recovery.md` makes. Players with room for two copies install FiiO's firmware as before, second copy first.
 - **The code after "isn't a valid image"** has a third number, the size of the firmware area in MiB, after the slot size: `(E6/30/60)`.
 
 ### Known limits
@@ -192,7 +192,7 @@ New looks and new formats, from five community pull requests: seven colour theme
 - **Seven more colour themes** (by hva314, pull request 73). Settings → Display → Theme adds Fjord, Dusk, Neon, Phosphor, Paper, Olive and High contrast next to Dark and Light. Accent color shows only on Dark and Light, and Highlight only on the themes with a gradient bar (Dark, Light, Fjord, Dusk and Paper). Switching themes keeps your accent and highlight for when you come back. Cover Flow and the Home cover panel stay dark on every theme.
 - **Now Playing faces** (by hva314, pull request 73). Settings → Display → Now Playing adds Cassette, VU meters, Turntable and LCD deck next to Standard, which stays the default. Every face has a portrait layout, its own colours, and shows the seek target, volume, skip and play badges and the current lyric line. Faces move only while a track plays, about ten frames a second. The Turntable prints the album cover across the record like a picture disc, and shows black vinyl with a red label when there's no cover. The VU needles and the LCD spectrum are for show: the player has no audio-level data.
 - **`.m4b` audiobooks with chapters** (by micdudk, pull request 74). `.m4b` files are found and play like `.m4a`. A book with embedded chapters (the Nero chapter list that m4b-tool, mp4v2 and ffmpeg write) shows "Chapter N of M" on Now Playing, ≡ opens the chapter list with each chapter's start time, picking one jumps to it, and a one-file book's bookmark and shelf row keep the chapter. Vol+ and Vol- still jump 30 s and 15 s. Chapter titles aren't shown yet, and a book with more than 160 chapters plays without them.
-- **QOA plays** (by boromil, pull request 49). `.qoa` files show up in the library (with their length) and play, mono or stereo, with seeking that lands on the exact sample. They use the same queue and gapless hand-over as the other formats. The decoder is the reference implementation by Dominic Szablewski (`third_party/qoa`, MIT), which also runs in the simulator. QOA files carry no tags, so their names come from the folders and file name.
+- **QOA plays** (by boromil, pull request 49). `.qoa` files show up in the library (with their length) and play, mono or stereo, with seeking that lands on the exact sample. They use the same queue and gapless hand-over as the other formats. The decoder is the reference implementation by Dominic Szablewski (`lib/qoa`, MIT), which also runs in the simulator. QOA files carry no tags, so their names come from the folders and file name.
 - **Polish is complete** (by boromil, pull request 48): the language names, settings and diagnostics are translated, and the playback, seeking and rescan wording fits each screen.
 
 ### Changed

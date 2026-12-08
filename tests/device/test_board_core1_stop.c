@@ -1,14 +1,14 @@
 #include <setjmp.h>
 #include <stdint.h>
 
-#include "../../platform/device/board/registers.h"
+#include "../../src/platform/device/board/registers.h"
 #include "check.h"
 
 static uint32_t fake_read(uint32_t address);
 static void fake_write(uint32_t address, uint32_t value);
 #define register_read fake_read
 #define register_write fake_write
-#include "../../platform/device/board/core1.c"
+#include "../../src/platform/device/board/core1.c"
 #undef register_read
 #undef register_write
 

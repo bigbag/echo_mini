@@ -9,7 +9,7 @@ C_SUFFIXES = {".c", ".h", ".cpp", ".hpp", ".cc", ".hh", ".cxx", ".hxx", ".C"}
 CMAKE_SUFFIXES = {".cmake"}
 CMAKE_FILE_NAMES = {"CMakeLists.txt"}
 PYTHON_SUFFIXES = {".py"}
-SKIPPED_DIRECTORIES = {"build", "external", "third_party"}
+SKIPPED_DIRECTORIES = {"build", "external", "lib", "tmp"}
 C_TOKEN = re.compile(
     r'(?:u8|u|U|L)?R"(?P<delimiter>[^\s()\\]{0,16})\(.*?\)(?P=delimiter)"'
     r'|"(?:\\.|[^"\\])*"|(?<![\w\'])\'(?:\\.|[^\'\\\n])*\''

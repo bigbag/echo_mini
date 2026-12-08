@@ -10,10 +10,9 @@ on:
       - ".clang-format"
       - "cmake/**"
       - "src/**"
-      - "platform/**"
       - "tests/**"
       - "tools/**"
-      - "third_party/**"
+      - "lib/**"
       - ".github/workflows/firmware.yml"
   pull_request:
     paths:
@@ -23,10 +22,9 @@ on:
       - ".clang-format"
       - "cmake/**"
       - "src/**"
-      - "platform/**"
       - "tests/**"
       - "tools/**"
-      - "third_party/**"
+      - "lib/**"
       - ".github/workflows/firmware.yml"
   workflow_dispatch:
 

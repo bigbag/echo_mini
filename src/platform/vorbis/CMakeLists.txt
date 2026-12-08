@@ -1,4 +1,4 @@
-set(ECHO_TREMOR_DIR ${PROJECT_SOURCE_DIR}/third_party/tremor)
+set(ECHO_TREMOR_DIR ${PROJECT_SOURCE_DIR}/lib/tremor)
 add_library(echo_tremor STATIC
     ${ECHO_TREMOR_DIR}/bitwise.c
     ${ECHO_TREMOR_DIR}/codebook.c

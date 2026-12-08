@@ -36,6 +36,15 @@ class CppCommentsTest(unittest.TestCase):
             (root / "literal.cpp").write_text('auto text = R"(/* not a comment */)";\n')
             self.assertEqual(["owner.cpp:1", "owner.hpp:1"], check.find_violations(root))
 
+    def test_vendor_and_temporary_files_do_not_enter_source_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for folder in ("lib/decoder", "tmp/probe", "src/platform/device"):
+                target = root / folder
+                target.mkdir(parents=True)
+                (target / "driver.c").write_text("/* comment */\n")
+            self.assertEqual(["src/platform/device/driver.c:1"], check.find_violations(root))
+
 
 if __name__ == "__main__":
     unittest.main()

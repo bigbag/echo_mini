@@ -333,7 +333,7 @@ target_compile_options(test_ape_accel PRIVATE -UNDEBUG)
 target_compile_options(test_core1_input PRIVATE -UNDEBUG)
 echo_add_unit_test(NAME test_ape_decode_probe SOURCES device/test_ape_decode_probe.c
     LIBRARIES echo_device_logic echo_app
-    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/platform/device/board)
+    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/platform/device/board)
 target_compile_options(test_ape_decode_probe PRIVATE -UNDEBUG -ffunction-sections -fdata-sections)
 if(APPLE)
     target_link_options(test_ape_decode_probe PRIVATE -Wl,-dead_strip)
@@ -349,9 +349,9 @@ foreach(device_test audio_math backlight image_date battery_gauge watchdog panic
 endforeach()
 
 echo_add_unit_test(NAME test_updater_neo
-    SOURCES device/test_updater_neo.c ${PROJECT_SOURCE_DIR}/platform/device/logic/updater.c
-        ${PROJECT_SOURCE_DIR}/platform/device/logic/image_crc.c
-    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/platform/device/logic/include
+    SOURCES device/test_updater_neo.c ${PROJECT_SOURCE_DIR}/src/platform/device/logic/updater.c
+        ${PROJECT_SOURCE_DIR}/src/platform/device/logic/image_crc.c
+    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/platform/device/logic/include
 )
 target_compile_definitions(test_updater_neo PRIVATE ECHO_BOARD_NEO=1)
 
@@ -571,10 +571,8 @@ execute_process(
 if(CLANG_FORMAT AND EXISTS "${CLANG_FORMAT}")
     file(GLOB_RECURSE FORMATTED_SOURCES CONFIGURE_DEPENDS
         ${PROJECT_SOURCE_DIR}/src/*.c ${PROJECT_SOURCE_DIR}/src/*.h
-        ${PROJECT_SOURCE_DIR}/platform/*.c ${PROJECT_SOURCE_DIR}/platform/*.h
         ${PROJECT_SOURCE_DIR}/tests/*.c ${PROJECT_SOURCE_DIR}/tests/*.h
         ${PROJECT_SOURCE_DIR}/src/*.cpp ${PROJECT_SOURCE_DIR}/src/*.hpp
-        ${PROJECT_SOURCE_DIR}/platform/*.cpp ${PROJECT_SOURCE_DIR}/platform/*.hpp
         ${PROJECT_SOURCE_DIR}/tests/*.cpp ${PROJECT_SOURCE_DIR}/tests/*.hpp
     )
     add_test(NAME format COMMAND ${CLANG_FORMAT} --dry-run --Werror ${FORMATTED_SOURCES})

@@ -1,6 +1,6 @@
 function(echo_attach_ape_decode_probe)
     set(probe "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
-    set(device "${PROJECT_SOURCE_DIR}/platform/device")
+    set(device "${PROJECT_SOURCE_DIR}/src/platform/device")
     target_sources(echo_core1 PRIVATE "${probe}/ape_decode_core1.c")
     target_sources(echo_device PRIVATE "${probe}/ape_decode_host.c")
     set_property(SOURCE "${device}/core1/main.c" DIRECTORY "${device}" APPEND

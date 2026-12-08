@@ -1,4 +1,4 @@
-set(ECHO_LIBMAD_DIR ${PROJECT_SOURCE_DIR}/third_party/libmad)
+set(ECHO_LIBMAD_DIR ${PROJECT_SOURCE_DIR}/lib/libmad)
 set(FPM_64BIT ON)
 set(SIZEOF_INT 4)
 configure_file(${ECHO_LIBMAD_DIR}/mad.h.in ${CMAKE_CURRENT_BINARY_DIR}/libmad/mad.h @ONLY)
@@ -21,10 +21,10 @@ target_include_directories(echo_libmad SYSTEM
 target_compile_definitions(echo_libmad PRIVATE OPT_ACCURACY NDEBUG)
 target_compile_options(echo_libmad PRIVATE -w)
 if(ECHO_BUILD_DEVICE)
-    target_include_directories(echo_libmad SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/libmad_libc)
+    target_include_directories(echo_libmad SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/lib/libmad_libc)
 endif()
 
-set(ECHO_FAAD2_DIR ${PROJECT_SOURCE_DIR}/third_party/faad2)
+set(ECHO_FAAD2_DIR ${PROJECT_SOURCE_DIR}/lib/faad2)
 file(GLOB ECHO_FAAD2_SOURCES ${ECHO_FAAD2_DIR}/libfaad/*.c)
 add_library(echo_faad2 STATIC ${ECHO_FAAD2_SOURCES})
 target_include_directories(echo_faad2 SYSTEM
@@ -42,12 +42,12 @@ set_target_properties(echo_faad2 PROPERTIES C_EXTENSIONS ON)
 if(ECHO_BUILD_DEVICE)
     target_compile_definitions(echo_faad2 PRIVATE abs=__builtin_abs)
     target_compile_options(echo_faad2 PRIVATE -O2)
-    target_include_directories(echo_faad2 SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/libmad_libc)
+    target_include_directories(echo_faad2 SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/lib/libmad_libc)
 else()
     target_compile_definitions(echo_faad2 PRIVATE HAVE_STDINT_H=1)
 endif()
 
-set(ECHO_OPUS_DIR ${PROJECT_SOURCE_DIR}/third_party/opus)
+set(ECHO_OPUS_DIR ${PROJECT_SOURCE_DIR}/lib/opus)
 file(GLOB ECHO_OPUS_SOURCES ${ECHO_OPUS_DIR}/celt/*.c ${ECHO_OPUS_DIR}/silk/*.c)
 add_library(echo_opus STATIC
     ${ECHO_OPUS_SOURCES}
@@ -68,11 +68,11 @@ set_target_properties(echo_opus PROPERTIES C_EXTENSIONS ON)
 if(ECHO_BUILD_DEVICE)
     target_compile_definitions(echo_opus PRIVATE alloca=__builtin_alloca abs=__builtin_abs)
     target_compile_options(echo_opus PRIVATE -O2)
-    target_include_directories(echo_opus SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/libmad_libc)
+    target_include_directories(echo_opus SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/lib/libmad_libc)
 endif()
 
 set(ECHO_DEVICE_LOGIC_SOURCES
-    ${PROJECT_SOURCE_DIR}/third_party/gilb/ape_accel.c
+    ${PROJECT_SOURCE_DIR}/lib/gilb/ape_accel.c
     audio_engine.c
     audio_math.c
     backlight.c

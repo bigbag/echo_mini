@@ -195,7 +195,7 @@ def log_line(play):
 
 
 def firmware_version():
-    cmake = Path(__file__).resolve().parents[1] / "platform" / "device" / "CMakeLists.txt"
+    cmake = Path(__file__).resolve().parents[1] / "src" / "platform" / "device" / "CMakeLists.txt"
     try:
         found = VERSION_LINE.search(cmake.read_text(encoding="utf-8"))
     except OSError:

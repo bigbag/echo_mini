@@ -55,7 +55,8 @@ def compile_entries(path, source_root):
     chosen = {}
     for entry in sorted(entries, key=lambda row: "_plain.dir/" in " ".join(command_of(row))):
         source = (Path(entry["directory"]) / entry["file"]).resolve()
-        if source.suffix in SOURCE_SUFFIXES and source.is_relative_to(source_root):
+        if (source.suffix in SOURCE_SUFFIXES and source.is_relative_to(source_root)
+                and not source.is_relative_to(source_root / "platform")):
             chosen.setdefault(source, entry)
     if not chosen:
         raise ValueError("compile commands contain no portable sources")

@@ -756,6 +756,55 @@ void player_refusal_text(HalAudioRefusal refusal, char *text, size_t capacity)
     string_builder_append(&builder, i18n_text(STR_PLAYER_UNREADABLE));
 }
 
+static bool path_folder(const Library *library, const char *path, LibraryFolder *folder, char *name)
+{
+    uint16_t subject = 0;
+    const char *part = path + 1;
+    for (;;) {
+        if (!library_read_folder(library, subject, folder)) {
+            return false;
+        }
+        uint32_t links = library_count(library, LIBRARY_LINKS);
+        if (folder->first_link > links ||
+            (uint32_t)folder->subfolder_count + folder->track_count > links - folder->first_link) {
+            return false;
+        }
+        const char *end = part;
+        while (*end != '\0' && *end != '/') {
+            end++;
+        }
+        if (*end == '\0') {
+            return true;
+        }
+        size_t length = (size_t)(end - part);
+        bool found = false;
+        for (uint32_t position = 0; position < folder->subfolder_count; position++) {
+            uint16_t child;
+            LibraryFolder candidate;
+            hal_audio_service();
+            if (!library_read_index(library, LIBRARY_LINKS, folder->first_link + position,
+                                    &child) ||
+                !library_read_folder(library, child, &candidate) ||
+                !library_read_string(library, candidate.name, name, PLAYER_PATH_CAPACITY)) {
+                continue;
+            }
+            size_t matched = 0;
+            while (matched < length && name[matched] == part[matched]) {
+                matched++;
+            }
+            if (matched == length && name[matched] == '\0') {
+                subject = child;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+        part = end + 1;
+    }
+}
+
 ECHO_RESIDENT_CODE bool player_play_path(Player *player, const char *path, uint32_t position_ms,
                                          uint32_t seed)
 {
@@ -763,13 +812,28 @@ ECHO_RESIDENT_CODE bool player_play_path(Player *player, const char *path, uint3
         return false;
     }
     const Library *library = player->library;
-    uint32_t count = library_count(library, LIBRARY_TRACKS);
+    LibraryFolder directory;
     uint32_t selected = LIBRARY_NONE;
     uint32_t first = LIBRARY_NONE;
     uint32_t first_ms = UINT32_MAX;
     LibraryTrack track;
     char candidate[PLAYER_PATH_CAPACITY];
-    for (uint32_t index = 0; index < count; index++) {
+    if (!path_folder(library, path, &directory, candidate)) {
+        return false;
+    }
+    uint32_t count = directory.track_count;
+    bool whole_library = count == library_count(library, LIBRARY_TRACKS);
+    for (uint32_t position = 0; position < count; position++) {
+        uint32_t index = position;
+        if (!whole_library) {
+            uint16_t linked;
+            if (!library_read_index(library, LIBRARY_LINKS,
+                                    directory.first_link + directory.subfolder_count + position,
+                                    &linked)) {
+                continue;
+            }
+            index = linked;
+        }
         hal_audio_service();
         if (!library_read_track(library, index, &track) ||
             !library_read_string(library, track.path, candidate, sizeof candidate) ||

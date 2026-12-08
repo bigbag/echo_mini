@@ -1,10 +1,12 @@
 #include <string.h>
 
+#include "big_library.h"
 #include "check.h"
 #include "engine/player.h"
 #include "fake_hal.h"
 #include "fixture_library.h"
 #include "hal/storage.h"
+#include "library/block_cache.h"
 #include "playback/resume_state.h"
 
 enum {
@@ -279,6 +281,63 @@ static void album_shuffle_cannot_leave_a_folder_queue(void)
     player_update(started, 100);
     CHECK_EQUAL(SHOOT_TO_THRILL, player_status(started).track);
     CHECK(fake_hal_audio_queued_path() == NULL);
+}
+
+typedef struct CountedSource {
+    ByteSource source;
+    uint32_t reads;
+} CountedSource;
+
+static bool counted_read(void *context, uint32_t offset, void *buffer, uint32_t length)
+{
+    CountedSource *counted = context;
+    counted->reads++;
+    return counted->source.read(counted->source.context, offset, buffer, length);
+}
+
+static void opening_a_file_does_not_read_the_whole_library(void)
+{
+    BigLibrary big;
+    Library *library = big_library_open(&big, 512, 16);
+    CountedSource counted = {.source = library->source};
+    BlockCache cache;
+    ByteSource source = {.read = counted_read, .context = &counted};
+    block_cache_init(&cache, source, big.size);
+    library->source = block_cache_source(&cache);
+    fake_hal_reset();
+    player_init(&player, library);
+    block_cache_init(&cache, source, big.size);
+    counted.reads = 0;
+    const char *path = "/Artist 00031/Album 00031/00511.mp3";
+    bool played = player_play_path(&player, path, 0, SEED);
+    bool correct_path = path_is(fake_hal_audio_playing_path(), path);
+    uint32_t total = player_status(&player).place.total;
+    big_library_close(&big);
+    CHECK(played);
+    CHECK(correct_path);
+    CHECK_EQUAL(16, total);
+    CHECK(counted.reads <= 64);
+}
+
+static void unicode_paths_open_the_exact_file(void)
+{
+    Player *started = fresh_player();
+    const char *path = "/Björk/Homogenic/02 - Jóga.flac";
+    CHECK(player_play_path(started, path, 1234, SEED));
+    CHECK(path_is(fake_hal_audio_playing_path(), path));
+    CHECK_EQUAL(1234, player_status(started).position_ms);
+    CHECK_EQUAL(2, player_status(started).place.total);
+}
+
+static void invalid_folder_links_keep_playback_and_pending_tracks(void)
+{
+    Player *started = playing(0);
+    CHECK_EQUAL(PLAYER_UP_NEXT_ADDED, player_play_next(started, HELP));
+    uint32_t root = fixture.library.sections[LIBRARY_FOLDERS].offset;
+    memset(fixture.bytes + root + 8, 0xff, 4);
+    CHECK(!player_play_path(started, SHOOT_TO_THRILL_PATH, 0, SEED));
+    CHECK(path_is(fake_hal_audio_playing_path(), HELLS_BELLS_PATH));
+    CHECK_EQUAL(1, started->up_next.count);
 }
 
 static void selecting_a_file_replaces_pending_tracks_from_another_book(void)
@@ -855,10 +914,10 @@ static void absolute_image_positions_select_the_containing_cue_track(void)
         uint32_t relative_ms;
     } cases[] = {{0, 1, 0},       {13, 1, 0},     {1012, 1, 999}, {1013, 76, 0},
                  {1247, 76, 234}, {2013, 151, 0}, {3013, 151, 0}};
-    for (unsigned order = 0; order < 2; order++) {
+    for (unsigned order = 0; order < 4; order++) {
         for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
             cue_player();
-            if (order != 0) {
+            if ((order & 1) != 0) {
                 LibrarySectionInfo table = player.library->sections[LIBRARY_TRACKS];
                 uint8_t *first = fixture.bytes + table.offset;
                 uint8_t *second = first + table.record_size;
@@ -866,6 +925,19 @@ static void absolute_image_positions_select_the_containing_cue_track(void)
                     uint8_t saved = first[byte];
                     first[byte] = second[byte];
                     second[byte] = saved;
+                }
+            }
+            if ((order & 2) != 0) {
+                LibraryTrack track;
+                LibraryFolder folder;
+                CHECK(library_read_track(player.library, 0, &track));
+                CHECK(library_read_folder(player.library, track.folder, &folder));
+                uint32_t links = player.library->sections[LIBRARY_LINKS].offset +
+                                 2 * (folder.first_link + folder.subfolder_count);
+                for (uint32_t byte = 0; byte < 2; byte++) {
+                    uint8_t saved = fixture.bytes[links + byte];
+                    fixture.bytes[links + byte] = fixture.bytes[links + 4 + byte];
+                    fixture.bytes[links + 4 + byte] = saved;
                 }
             }
             CHECK(player_play_path(&player, "/CUE/album.wav", cases[index].absolute_ms, SEED));
@@ -880,6 +952,9 @@ static void absolute_image_positions_select_the_containing_cue_track(void)
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(opening_a_file_does_not_read_the_whole_library),
+        TEST_CASE(unicode_paths_open_the_exact_file),
+        TEST_CASE(invalid_folder_links_keep_playback_and_pending_tracks),
         TEST_CASE(cue_tracks_keep_their_bounds_through_seek_repeat_and_skip),
         TEST_CASE(cue_session_restores_the_logical_track_and_relative_position),
         TEST_CASE(absolute_image_positions_select_the_containing_cue_track),

@@ -1,6 +1,6 @@
 # Credits
 
-Echo Mini Player is based on EchoPod and uses GPL-3.0-or-later (`LICENSE`).
+Echo Mini Player is based on [EchoPod by BasilSkyWalk](https://github.com/BasilSkyWalk/echopod) and uses GPL-3.0-or-later (`LICENSE`).
 External components keep their own licenses. See [the library index](lib/README.md).
 
 - **[ReChord](https://github.com/brnomt/ReChord)** (GPL-3.0): Echo Mini hardware research, drivers, and recovery instructions. See [Device specifications](docs/device-specifications.md).

@@ -1,7 +1,7 @@
 # Echo Mini Player
 
 Replacement firmware for the Snowsky (FiiO) Echo Mini 8 GB and 512 MB.
-Based on EchoPod, with an English icon interface, file browsing, Recent, and CUE playback.
+Based on [EchoPod by BasilSkyWalk](https://github.com/BasilSkyWalk/echopod), with an English icon interface, file browsing, Recent, and CUE playback.
 This project is not made or supported by FiiO.
 
 ## Start here

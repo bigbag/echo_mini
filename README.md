@@ -73,8 +73,8 @@ CMake presets define the sources, flags and build directories. The Makefile dele
 | `make build` | Configure and build `dev`, including the simulator. |
 | `make test` | Build and run the 17 tests with the `fast` label. This is not the full suite or a firmware check. |
 | `make check` | Check source rules, formatting and the artifact-tool tests. Require the tools Python environment with `tools/requirements-dev.txt`. |
-| `make device` | Build the firmware with Diagnostics. |
-| `make release` | Build the firmware without Diagnostics. |
+| `make device` | Build the firmware with developer Diagnostics controls. |
+| `make release` | Build the firmware with basic Diagnostics only. |
 | `make web` | Build the raw-wasm preview with Clang and LLD. |
 | `make size` | Build and report the device memory regions. Firmware packaging rejects region overflow. |
 | `make help` | List commands and prerequisites. |

@@ -7,8 +7,8 @@ help:
 	  'build    Configure and build dev (simulator and host tests).' \
 	  'test     Build and run the fast CTest label, not the full suite or firmware checks.' \
 	  'check    Check formatting, source rules and artifact tools; missing tools fail.' \
-	  'device   Configure and build the device firmware with Diagnostics.' \
-	  'release  Configure and build the release firmware without Diagnostics.' \
+	  'device   Configure and build the firmware with developer Diagnostics controls.' \
+	  'release  Configure and build the firmware with basic Diagnostics only.' \
 	  'web      Configure and build the raw-wasm theme preview.' \
 	  'size     Build and report the default device memory regions.' \
 	  'Host: CMake 3.25+, C and C++20 compilers, and SDL2.' \

@@ -3,6 +3,7 @@ name: firmware
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths:
       - "CMakeLists.txt"
       - "CMakePresets.json"
@@ -95,3 +96,43 @@ jobs:
           cmake --build --preset dev --target check_device_image
           test -s build/device/HIFIEC90.IMG
           build/dev/tests/check_device_image build/device/HIFIEC90.IMG
+      - name: Build release images for both Echo Mini models
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          make check-release-version VERSION="${GITHUB_REF_NAME#v}"
+          cmake --preset release -DECHO_FIRMWARE_VERSION="${GITHUB_REF_NAME#v}"
+          cmake --build --preset release --target echo_device_image echo_target_audit
+          cmp build/release/HIFIEC90.IMG build/release/MINIV898.IMG
+          build/dev/tests/check_device_image build/release/HIFIEC90.IMG
+          build/dev/tests/check_device_image build/release/MINIV898.IMG
+          cd build/release
+          sha256sum HIFIEC90.IMG MINIV898.IMG > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: echo-mini-firmware
+          path: |
+            build/release/HIFIEC90.IMG
+            build/release/MINIV898.IMG
+            build/release/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [host, device]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: echo-mini-firmware
+          path: assets
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            assets/HIFIEC90.IMG
+            assets/MINIV898.IMG
+            assets/SHA256SUMS.txt

@@ -63,8 +63,9 @@ make check
 make release
 ```
 
-The release image is `build/release/HIFIEC90.IMG`.
+Release images: `build/release/HIFIEC90.IMG` for 8 GB and `build/release/MINIV898.IMG` for 512 MB.
 Build commands do not install firmware on a device.
+To publish both images through GitHub Actions, use `make gh-release VERSION=X.Y.Z`. See [release steps](docs/development.md#publish-a-release).
 
 ## References
 

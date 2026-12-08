@@ -72,18 +72,33 @@ If the virtual environment uses `Scripts/python.exe`, set both
 | `make test` | Build and run the CTest `fast` group. This does not check the firmware. |
 | `make check` | Check formatting, source rules, section rules, image-tool tests, and the English text pack. |
 | `make release` | Build firmware with basic Diagnostics. |
+| `make gh-release VERSION=X.Y.Z` | Tag the current commit and push the tag. GitHub builds and publishes both Echo Mini images. |
 | `make device` | Build firmware with developer Diagnostics. |
 | `make size` | Report device memory regions and their limits. |
 | `make web` | Build the WebAssembly theme preview. |
 
-Release output: `build/release/HIFIEC90.IMG`.
-Developer output: `build/device/HIFIEC90.IMG`.
+Release output: `build/release/HIFIEC90.IMG` for 8 GB and `build/release/MINIV898.IMG` for 512 MB.
+Developer output uses the same names under `build/device/`.
 Both builds enforce image and memory limits and reject an outdated English text pack.
 Use the release image for normal device use.
 Follow [Flashing](flashing.md) to install it.
 
 The `neo` and `neo-sim` presets are separate targets.
 Read [Neo hardware notes](neo-hardware.md) before you use them.
+
+## Publish a release
+
+Commit all intended changes first. The release command rejects a working tree with pending changes.
+Run `make gh-release VERSION=X.Y.Z` with the new version, without a `v` prefix.
+Version parts must fit 255, 255, and 65535.
+The command creates an annotated tag and pushes it to `origin`.
+It does not build locally.
+
+GitHub runs the host and device checks, then builds the release images with the tag version.
+It checks both images through the updater and publishes `HIFIEC90.IMG`, `MINIV898.IMG`, and `SHA256SUMS.txt` under the tag.
+The existing echo-sync workflow adds its tools to the same release.
+Check the firmware workflow result before you distribute the images.
+If tag push fails, correct the connection or access, then retry with `git push --no-follow-tags origin refs/tags/vX.Y.Z`.
 
 ## Simulator
 

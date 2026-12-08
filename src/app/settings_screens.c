@@ -8,6 +8,17 @@
 #include "hal/storage.h"
 #include "theme_store.h"
 
+struct SettingChoice {
+    uint16_t title;
+    uint8_t option_count;
+    uint8_t slot;
+    const StringId *options;
+    const char *const *plain_options;
+    int (*current)(const void *context);
+    void (*choose)(void *context, int index);
+    const char *(*describe)(int current);
+};
+
 enum {
     BRIGHTNESS_LEVEL_COUNT = SETTINGS_BRIGHTNESS_MAX - SETTINGS_BRIGHTNESS_MIN + 1,
     MILLISECONDS_PER_MINUTE = 60000
@@ -343,34 +354,34 @@ static void choose_slot(void *context, int index)
 }
 
 #define OPTION_CHOICE(title, options, option)                                                      \
-    {title, options, NULL, (int)(sizeof options / sizeof options[0]), NULL, NULL, NULL, option + 1}
+    {title, (int)(sizeof options / sizeof options[0]), option + 1, options, NULL, NULL, NULL, NULL}
 
 ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
-    {STR_SETTINGS_SHUFFLE, SHUFFLE_OPTIONS, NULL, SHUFFLE_MODE_COUNT, current_shuffle,
-     choose_shuffle, NULL, 0},
-    {STR_SETTINGS_REPEAT, REPEAT_OPTIONS, NULL, REPEAT_MODE_COUNT, current_repeat, choose_repeat,
-     NULL, 0},
-    {STR_SETTINGS_SLEEP_TIMER, SLEEP_OPTIONS, NULL, SLEEP_TIMER_OPTION_COUNT, current_sleep,
-     choose_sleep, NULL, 0},
-    {STR_SETTINGS_AUTO_OFF, AUTO_OFF_OPTIONS, NULL, AUTO_OFF_OPTION_COUNT, current_auto_off,
-     choose_auto_off, NULL, 0},
-    {STR_SETTINGS_SCREEN_TIMEOUT, TIMEOUT_OPTIONS, NULL, SCREEN_TIMEOUT_OPTION_COUNT,
-     current_timeout, choose_timeout, NULL, 0},
-    {STR_SETTINGS_BRIGHTNESS, NULL, BRIGHTNESS_OPTIONS, BRIGHTNESS_LEVEL_COUNT, current_brightness,
-     choose_brightness, NULL, 0},
-    {STR_SETTINGS_ORIENTATION, ORIENTATION_OPTIONS, NULL, ORIENTATION_COUNT, current_orientation,
-     choose_orientation, NULL, 0},
-    {STR_SETTINGS_GAIN, GAIN_OPTIONS, NULL, GAIN_LEVEL_COUNT, current_gain, choose_gain, NULL, 0},
-    {STR_SETTINGS_FILTER, NULL, FILTER_OPTIONS, DAC_FILTER_COUNT, current_filter, choose_filter,
-     NULL, 0},
-    {STR_SETTINGS_BALANCE, NULL, BALANCE_OPTIONS, SETTINGS_BALANCE_STEPS, current_balance,
-     choose_balance, NULL, 0},
-    {STR_SETTINGS_OUTPUT, OUTPUT_OPTIONS, NULL, OUTPUT_JACK_COUNT, current_output, choose_output,
-     describe_output, 0},
-    {STR_SETTINGS_START_SCREEN, START_OPTIONS, NULL, START_SCREEN_COUNT - 2, current_start,
-     choose_start, NULL, 0},
-    {STR_SETTINGS_USB_MODE, USB_MODE_OPTIONS, NULL, USB_MODE_COUNT, current_usb_mode,
-     choose_usb_mode, NULL, 0},
+    {STR_SETTINGS_SHUFFLE, SHUFFLE_MODE_COUNT, 0, SHUFFLE_OPTIONS, NULL, current_shuffle,
+     choose_shuffle, NULL},
+    {STR_SETTINGS_REPEAT, REPEAT_MODE_COUNT, 0, REPEAT_OPTIONS, NULL, current_repeat, choose_repeat,
+     NULL},
+    {STR_SETTINGS_SLEEP_TIMER, SLEEP_TIMER_OPTION_COUNT, 0, SLEEP_OPTIONS, NULL, current_sleep,
+     choose_sleep, NULL},
+    {STR_SETTINGS_AUTO_OFF, AUTO_OFF_OPTION_COUNT, 0, AUTO_OFF_OPTIONS, NULL, current_auto_off,
+     choose_auto_off, NULL},
+    {STR_SETTINGS_SCREEN_TIMEOUT, SCREEN_TIMEOUT_OPTION_COUNT, 0, TIMEOUT_OPTIONS, NULL,
+     current_timeout, choose_timeout, NULL},
+    {STR_SETTINGS_BRIGHTNESS, BRIGHTNESS_LEVEL_COUNT, 0, NULL, BRIGHTNESS_OPTIONS,
+     current_brightness, choose_brightness, NULL},
+    {STR_SETTINGS_ORIENTATION, ORIENTATION_COUNT, 0, ORIENTATION_OPTIONS, NULL, current_orientation,
+     choose_orientation, NULL},
+    {STR_SETTINGS_GAIN, GAIN_LEVEL_COUNT, 0, GAIN_OPTIONS, NULL, current_gain, choose_gain, NULL},
+    {STR_SETTINGS_FILTER, DAC_FILTER_COUNT, 0, NULL, FILTER_OPTIONS, current_filter, choose_filter,
+     NULL},
+    {STR_SETTINGS_BALANCE, SETTINGS_BALANCE_STEPS, 0, NULL, BALANCE_OPTIONS, current_balance,
+     choose_balance, NULL},
+    {STR_SETTINGS_OUTPUT, OUTPUT_JACK_COUNT, 0, OUTPUT_OPTIONS, NULL, current_output, choose_output,
+     describe_output},
+    {STR_SETTINGS_START_SCREEN, START_SCREEN_COUNT - 2, 0, START_OPTIONS, NULL, current_start,
+     choose_start, NULL},
+    {STR_SETTINGS_USB_MODE, USB_MODE_COUNT, 0, USB_MODE_OPTIONS, NULL, current_usb_mode,
+     choose_usb_mode, NULL},
     OPTION_CHOICE(STR_SETTINGS_ACCENT, ACCENT_OPTIONS, OPTION_ACCENT),
     OPTION_CHOICE(STR_SETTINGS_HIGHLIGHT, HIGHLIGHT_OPTIONS, OPTION_HIGHLIGHT),
     OPTION_CHOICE(STR_SETTINGS_BATTERY_PERCENT, SHOWN_OPTIONS, OPTION_BATTERY),
@@ -380,8 +391,8 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     OPTION_CHOICE(STR_SETTINGS_COVER_ORDER, COVER_ORDER_OPTIONS, OPTION_COVER_ORDER),
     OPTION_CHOICE(STR_SETTINGS_ARTIST_VIEW, ARTIST_VIEW_OPTIONS, OPTION_ARTIST_VIEW),
     OPTION_CHOICE(STR_SETTINGS_LISTEN_HISTORY, SHOWN_OPTIONS, OPTION_LISTEN_HISTORY),
-    {STR_SETTINGS_BLUETOOTH_LEVEL, BLUETOOTH_LEVEL_OPTIONS, NULL, 2, current_bluetooth_level,
-     choose_bluetooth_level, NULL, 0},
+    {STR_SETTINGS_BLUETOOTH_LEVEL, 2, 0, BLUETOOTH_LEVEL_OPTIONS, NULL, current_bluetooth_level,
+     choose_bluetooth_level, NULL},
     OPTION_CHOICE(STR_SETTINGS_USB_PROMPT, SHOWN_OPTIONS, OPTION_USB_PROMPT),
     OPTION_CHOICE(STR_MENU_COVER_FLOW, COVER_COUNT_OPTIONS, OPTION_COVER_FLOW_COVERS),
     OPTION_CHOICE(STR_SETTINGS_ANIMATIONS, ANIMATION_OPTIONS, OPTION_ANIMATION_SPEED),

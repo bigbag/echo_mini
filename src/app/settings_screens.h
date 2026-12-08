@@ -2,7 +2,6 @@
 
 #include <stdint.h>
 
-#include "core/i18n.h"
 #include "core/power_policy.h"
 #include "engine/player.h"
 #include "engine/settings_store.h"
@@ -46,16 +45,7 @@ typedef struct SettingsContext {
     int sleep_option;
 } SettingsContext;
 
-typedef struct SettingChoice {
-    StringId title;
-    const StringId *options;
-    const char *const *plain_options;
-    int option_count;
-    int (*current)(const void *context);
-    void (*choose)(void *context, int index);
-    const char *(*describe)(int current);
-    uint8_t slot;
-} SettingChoice;
+typedef struct SettingChoice SettingChoice;
 
 typedef struct SettingsScreens SettingsScreens;
 

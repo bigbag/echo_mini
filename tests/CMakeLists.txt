@@ -733,7 +733,7 @@ if(CLANG_FORMAT AND EXISTS "${CLANG_FORMAT}" AND EXISTS "${ECHO_TOOLS_PYTHON}")
         COMMAND ${ECHO_TOOLS_PYTHON} ${PROJECT_SOURCE_DIR}/tools/check_np_faces_sections.py ${PROJECT_SOURCE_DIR}
         COMMAND ${ECHO_TOOLS_PYTHON} -m unittest
             tools.tests.test_size_report tools.tests.test_make_image tools.tests.test_check_np_faces_sections
-            tools.tests.test_target_audit tools.tests.test_check_no_comments
+            tools.tests.test_target_audit tools.tests.test_check_no_comments tools.tests.test_lang_pack
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
         VERBATIM
         USES_TERMINAL

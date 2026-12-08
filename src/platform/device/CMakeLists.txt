@@ -437,6 +437,15 @@ else()
     )
 endif()
 
+add_custom_target(echo_language_pack_check
+    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/lang_pack.py
+        --catalogue ${PROJECT_SOURCE_DIR}/src/core/include/core
+        --output ${PROJECT_SOURCE_DIR}/src/lang/packs
+        --check
+    VERBATIM
+)
+add_dependencies(echo_device_image echo_language_pack_check)
+
 add_custom_target(echo_size_report
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/size_report.py
         --build ${PROJECT_BINARY_DIR} --nm ${CMAKE_NM}

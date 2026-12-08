@@ -70,7 +70,7 @@ If the virtual environment uses `Scripts/python.exe`, set both
 | `make help` | Show commands and prerequisites. |
 | `make build` | Build the simulator and host test executables. |
 | `make test` | Build and run the CTest `fast` group. This does not check the firmware. |
-| `make check` | Check formatting, source rules, section rules, and image-tool tests. |
+| `make check` | Check formatting, source rules, section rules, image-tool tests, and the English text pack. |
 | `make release` | Build firmware with basic Diagnostics. |
 | `make device` | Build firmware with developer Diagnostics. |
 | `make size` | Report device memory regions and their limits. |
@@ -78,7 +78,7 @@ If the virtual environment uses `Scripts/python.exe`, set both
 
 Release output: `build/release/HIFIEC90.IMG`.
 Developer output: `build/device/HIFIEC90.IMG`.
-Both builds enforce image and memory limits.
+Both builds enforce image and memory limits and reject an outdated English text pack.
 Use the release image for normal device use.
 Follow [Flashing](flashing.md) to install it.
 
@@ -139,6 +139,20 @@ It can build device images and run storage checks.
 It requires more tools than `make test`.
 For a separate device-check build, configure `dev` with
 `-DECHO_DEVICE_CHECK_BUILD_DIR=/absolute/path`.
+
+### Change UI text
+
+After you change `src/core/include/core/strings_*.def`, rebuild the English text pack:
+
+```sh
+.venv/bin/python tools/lang_pack.py \
+  --catalogue src/core/include/core --output src/lang/packs
+```
+
+Commit `src/lang/packs/en.bin` with the catalogue change.
+Run `make check` and rebuild the firmware image.
+The simulator has built-in English as a fallback; the device does not.
+A readable simulator screen does not prove that the text pack is current.
 
 ## File placement
 

@@ -9,6 +9,7 @@ This project is not made or supported by FiiO.
 - Plays MP3, FLAC, APE (format 3990), ALAC, AAC-LC, Opus, Ogg Vorbis, QOA, and WAV.
 - Reads external CUE sheets for single-file and multi-file albums. Supports M3U playlists.
 - Browses music on microSD and internal storage by folder, artist, album, genre, or Favorites.
+- Lists folders first and sorts file names naturally (`2` before `10`). Folder playback supports File names, Disc / Track, Title, and Newest first. See [folder order](docs/user-guide.md#playback).
 - Provides Played, Recent, File manager, and Settings on an English icon Home screen. Music lists are under Settings.
 - By default, opens the last track paused at its saved position. Keeps five Recent folders and separate audiobook and podcast bookmarks.
 - Provides EQ presets, custom EQ, ReplayGain, shuffle, repeat, and a sleep timer.

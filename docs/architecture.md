@@ -135,6 +135,7 @@ Code rules: no comments in C, C++, CMake, or Python. Names and small functions c
 ## Generated code and tests
 
 Generated outputs are never edited by hand: `src/fonts/` from `tools/font_build.py`, `src/fonts/packs/` from `tools/glyph_pack.py`, `src/library/sort_fold_table.*` from `tools/fold_table.py`, `src/lang/packs/en.bin` from `tools/lang_pack.py`, `src/themes/packs` from `tools/theme_pack.py`. Up-to-date tests fail when a committed output differs from a fresh build.
+`make check` and device image builds also reject an English text pack that differs from the catalogue.
 
 Qualification is separate builds, fast tests, source checks, and artifact gates. `make test` does not qualify a device image. `test_app` drives the composed app through a fake HAL. Host builds run under UndefinedBehaviorSanitizer.
 

@@ -1,3 +1,5 @@
+target_include_directories(echo_options INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/libc/include)
+
 add_executable(echo_preview
     preview.c
     libc/libc.c
@@ -6,7 +8,6 @@ add_executable(echo_preview
 set_target_properties(echo_preview PROPERTIES SUFFIX .wasm)
 set_source_files_properties(libc/libc.c PROPERTIES COMPILE_OPTIONS -fno-builtin)
 target_include_directories(echo_preview PRIVATE
-    libc/include
     ${PROJECT_SOURCE_DIR}/tests/app
     ${PROJECT_SOURCE_DIR}/src/app
 )

@@ -21,7 +21,7 @@ Anything that changes something must come from a page in `ALLOWED_ORIGINS`.
 Its limits, all in `worker.js`:
 
 - A theme source of at most 600,000 bytes, with a `name`, an `author` and a `description`.
-- A file name of 1 to 23 of `a-z`, `0-9`, `-` and `_` that no theme in `themes` or `assets/themes` has, and that no open submission has.
+- A file name of 1 to 23 characters: a lower-case letter or number first, then `a-z`, `0-9`, `-` and `_`, that no theme in `themes` or `assets/themes` has, and that no open submission has.
 - Three themes a day from one address (the `SENT_A_DAY` setting changes it), and at most 20 submissions waiting at once.
 - Sixty likes a day from one address, five of them for any one theme.
 - Sending needs a Turnstile token, checked with Cloudflare before anything is opened.
@@ -41,7 +41,7 @@ No names, accounts or plain addresses.
 node web/gallery-service/dev_server.mjs http://127.0.0.1:8770 8787
 ```
 
-That runs the same code with a database in memory and a stand-in for GitHub, so nothing is opened anywhere; a sent theme can be read back at the address the editor links to. It lifts the three-a-day limit, and stopping it forgets everything. Build the site with `--service http://127.0.0.1:8787 --turnstile 1x00000000000000000000AA` (Cloudflare's always-pass test key) to point the pages at it.
+That runs the same code with a database in memory and a stand-in for GitHub, so nothing is opened anywhere; a sent theme can be read back at the address the editor links to. It raises the daily send limit to 1,000, and stopping it forgets everything. Build the site with `--service http://127.0.0.1:8787 --turnstile 1x00000000000000000000AA` (Cloudflare's always-pass test key) to point the pages at it.
 
 The tests need only Node 22:
 

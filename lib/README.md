@@ -4,6 +4,10 @@ Keep external code separate from application code in `src/`.
 Keep each library's license, copyright notices, and recorded revision.
 Do not reformat external code during an application change.
 
+The upstream README files describe the full libraries.
+This repository includes selected source files and uses its own CMake rules.
+Build from the repository root, not from a library directory.
+
 | Directory | Use | Source and license |
 | --- | --- | --- |
 | `ape/` | Monkey's Audio decoder. | Adapted from FFmpeg `apedec.c` and libdemac. See the [source notice](ape/ape.c) and [LGPL-2.1-or-later license](ape/COPYING.LGPLv2.1). |

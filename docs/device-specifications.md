@@ -4,7 +4,7 @@ A short map of the hardware EchoPod drives. Code lives in `../src/platform/devic
 
 ## Chip and memory
 
-- Rockchip RKnano with two Cortex-M3 cores. Core 0 runs EchoPod. Core 1 runs a decoder program (FLAC and ALAC, MP3, AAC, Opus or Vorbis) loaded on demand.
+- Rockchip RKnano with two Cortex-M3 cores. Core 0 runs the application. Core 1 loads a decoder image on demand: MP3, FLAC, AAC, Opus, or Vorbis. The FLAC image also handles ALAC, QOA, and APE.
 - Core 0 data RAM: `0x03004000`–`0x0304C000`. Code runs from `0x03050000` (about 157 KB).
 - High RAM: `0x0307A000`–`0x0309EFFF` (148 KB). The rescan code, the USB session and the update code load here when they run.
 - Core 1 RAM: `0x01000000`–`0x0105FFFF` (384 KB). It also serves as rescan scratch memory while playback stops.
@@ -18,7 +18,7 @@ A short map of the hardware EchoPod drives. Code lives in `../src/platform/devic
 
 ## Storage
 
-- 8 GB eMMC on the DW-MMC controller. Layout from the start: ID block, firmware slot 1, firmware slot 2, SAVE block, then the FAT32 user volume that appears as "ECHO MINI" over USB. EchoPod never writes the ID block, the SAVE block, or the gap between them. The ID block gives the size of the firmware area, and each slot is half of it: 68 MiB and 34 MiB slots on the unit tested. A report of `E6/30` means some 8 GB players give 60 MiB, so a slot there is smaller than the stock 32 MiB image.
+- 8 GB eMMC on the DW-MMC controller. Layout from the start: ID block, firmware slot 1, firmware slot 2, SAVE block, then the FAT32 user volume that appears as "ECHO MINI" over USB. EchoPod never writes the ID block, the SAVE block, or the gap between them. The ID block gives the size of the firmware area, and each slot is half of it: a 68 MiB area and 34 MiB slots on the unit tested. A report of `E6/30` means some 8 GB players give 60 MiB, so a slot there is smaller than the stock 32 MiB image.
 - Each firmware slot holds the first 5 MiB of a firmware image. On the unit tested, slot 1 is at rockusb sector 0 and slot 2 at rockusb sector 69632. Check yours before a direct write (see [flashing](flashing.md)).
 - MicroSD slot on the same kind of controller, with card detect. EchoPod reads and writes FAT16, FAT32 and exFAT.
 
@@ -43,9 +43,9 @@ A short map of the hardware EchoPod drives. Code lives in `../src/platform/devic
 ## Bluetooth and battery
 
 - **Bluetooth:** external module with its own stack. Powered from GPIO2.7. Driven over UART1 at 115,200 baud with short ASCII commands. GPIO2.0 high mutes the wired output. The jack-detect logic ignores the jack pins while audio routes to Bluetooth.
-- **Battery:** read through the ADC. EchoPod shuts down below 3450 mV, as the stock firmware does. The updater refuses to install on a low or unknown charge (see [flashing](flashing.md)).
+- **Battery:** read through the ADC. On battery power, EchoPod switches off below 3450 mV after about 2 s, as the stock firmware does; at start it already refuses to boot on battery power below 3400 mV. The updater refuses to install on a low or unknown charge (see [flashing](flashing.md)).
 
 ## Firmware image
 
-- `HIFIEC90.IMG` is a 5 MiB `RKnanoFW` container: outer header, table of load rows, code and data, copy of the first 512 bytes at `0x44C000`, CRC-32 trailer at `0x500000`. `../tools/make_image.py` builds it. [architecture](architecture.md) describes the layout.
+- `HIFIEC90.IMG` is a 5 MiB `RKnanoFW` container plus a 4-byte CRC-32 trailer. It holds an outer header, load rows, code and data, and a copy of the first 512 bytes at `0x44C000`. The trailer starts at `0x500000`. [make_image.py](../tools/make_image.py) builds it. [Runtime](reference/runtime.md#image-layout) describes the layout.
 - The stock firmware installs the highest-numbered `HIFIECnn.IMG` at the top level of internal storage. Stock images are 32 MiB.

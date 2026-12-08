@@ -1,5 +1,9 @@
 # EchoPod release notes
 
+The numbered sections record upstream EchoPod releases.
+They can describe features and instructions that this fork changes.
+See [Firmware](firmware.md), [User guide](user-guide.md), and [Flashing](flashing.md) for current behavior.
+
 ## Unreleased fork changes
 
 - External `.cue` files provide named tracks from single-file and multi-file albums. File manager opens their track lists. Music → Playlists also lists each sheet.

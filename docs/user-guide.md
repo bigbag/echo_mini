@@ -24,7 +24,7 @@ Select Main menu to open Home instead. The track can remain loaded and paused. O
 - Audiobook and podcast folders use 30 s forward and 15 s back jumps with held Vol+ and Vol- on Now Playing.
 - For books of separate files set Shuffle to Off and Repeat to Off. Start from File manager plays that file, then the rest of that folder in order, then it stops. It does not enter nearby folders.
 - Settings → Library → Folder order selects File names (numeric name order) or Disc / Track (tags, then names). Rescan after each change. File manager display stays in file system order.
-- Shuffle Songs shuffles the folder queue and starts the picked file first. Album shuffle stays in the folder. Start from File manager or Recent replaces Up Next.
+- Shuffle Songs shuffles the folder queue and starts the picked file first. Shuffle Albums stays in the folder. Start from File manager or Recent replaces Up Next.
 - Each book and episode keeps its own mark in `/.echo/bookmarks.bin`. Recent writes every 15 s, on pause, before USB audio release, at shutdown, and before rescan. Power loss before a save can lose the latest position.
 
 ## Music files
@@ -33,7 +33,7 @@ Select Main menu to open Home instead. The track can remain loaded and paused. O
 - The player decodes FLAC, ALAC, AAC-LC, Opus, Ogg Vorbis, QOA, MP3, and WAV. See [firmware](firmware.md) and [known issues](known-issues.md) for rate and channel limits.
 - The APE decoder accepts format 3990, levels 1000 through 5000 in steps of 1000, 8-bit, 16-bit, and 24-bit samples, and mono and stereo channels. Device-tested coverage is format 3990, level 2000, 16-bit stereo, 44.1 kHz, with pause, resume, and seek. Other profiles still need device checks. Large frames delay start and seek.
 - Covers come from art in the first tracks or from `cover`, `folder`, `front`, or `albumart` JPEG or PNG files next to tracks.
-- Lyrics come only from `.lrc` files next to songs, in UTF-8, up to 3 KB and 160 lines. Tags inside music files are not read.
+- Lyrics come from UTF-8 `.lrc` or `.LRC` files next to songs, not embedded tags. The loader reads up to 64 KiB of the file. It keeps at most 160 lyric lines in a 3,072-byte text buffer.
 
 ## CUE sheets
 
@@ -48,11 +48,11 @@ Select Main menu to open Home instead. The track can remain loaded and paused. O
 - Start the scan by hand with Settings → Library → Rescan library. Do this after copies, after USB changes if no scan starts, after Folder order changes, and after firmware update if art or order looks wrong.
 - Settings → Library → Music folders ticks top-level folders in or out. Back saves the choice and rebuilds without unticked folders.
 - The library, covers, settings, Recent, and bookmarks live in `/.echo` on the card. A card is required. Without a card, Home reports no card and settings do not persist. Do not delete `/.echo` unless a rebuild is wanted.
-- The audio path capacity is 260 bytes including the terminator. The fingerprint index supports 32 levels and 1024 path bytes. An overlong path blocks the scan with an error. Shorten the path and scan again.
+- Keep full audio paths to 255 UTF-8 bytes or less, including the leading slash and volume prefix. Longer paths can appear in the library but fail during seek or next-track playback. The fingerprint index supports 32 levels and 1024 path bytes. Paths beyond scanner limits stop the scan with an error. Shorten the path and scan again.
 
 ## Sound extras
 
-- The equalizer lives under Settings, and it offers presets, user preset files, and the Custom editor. The equalizer stays off for tracks above 96 kHz and in USB DAC mode.
+- The equalizer lives under Settings, and it offers presets, user preset files, and the Custom editor. The equalizer stays off for tracks above 96 kHz and in USB DAC mode. ReplayGain lives under Settings → Sound, and it offers Off, Track, or Album gain from file tags.
 - Bluetooth lives under Settings, and it pairs, connects, and forgets headphones. To return to wired headphones, pause playback, connect the wire, and press Play.
 - Themes live under Settings → Display → Theme, and Accent color stays separate. Portrait values show below labels.
 

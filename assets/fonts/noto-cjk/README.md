@@ -8,6 +8,8 @@ The font file is 16 MB, so it isn't in the repository: the packs are. To rebuild
 - Size: 16,437,364 bytes
 - SHA-256: `2c76254f6fc379fdddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b`
 
+Run these commands from the repository root.
+
 ```sh
 curl -L -o assets/fonts/noto-cjk/NotoSansCJKsc-Regular.otf \
   https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf

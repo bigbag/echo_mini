@@ -4,13 +4,13 @@ This firmware is experimental and it comes with no warranty. For install see [fl
 
 ## Safety
 
-- Keep volume low before playback. Top volume is near stock maximum.
+- Keep volume low before playback. Increase it slowly after you connect headphones.
 - The player shuts down on low battery and refuses battery-only start below 3400 mV. Install needs a fresh reading between 3800 and 4400 mV. USB power does not bypass it.
-- A power cut during install can leave the player unable to start. Install only with a charged battery. Maskrom recovery is the only known way back.
+- A power cut during install can leave the player unable to start. Install only with a charged battery. If neither firmware slot boots, use maskrom recovery.
 
-## Not yet checked on hardware
+## After audio or storage changes, re-check on hardware
 
-This branch still needs device checks for playback, pause, seek, resume, manual scan, USB storage, USB DAC, charge-only mode, reconnect, and shutdown. Until then treat timing, charging current, USB compatibility, Bluetooth routing, and screen-off gapless as unproven.
+Re-check playback, pause, seek, resume, manual scan, USB storage, USB DAC, charge-only mode, reconnect, and shutdown. Timing, charging current, USB compatibility, Bluetooth routing, and screen-off gapless stay unproven until checked. Device-tested format coverage stays narrow (see Limited formats).
 
 - Confirm DMA and core 1 stop before their memory is reused.
 - Host tests do not prove power-loss safety or rollback on odd slot layouts.
@@ -20,7 +20,7 @@ This branch still needs device checks for playback, pause, seek, resume, manual 
 - The player has no WebM, WMA, DSD, or NTFS/ext support. Convert WebM Opus with `ffmpeg -i in.webm -c copy out.opus`.
 - The player has no embedded CUE tags, binary disc images, or `PREGAP`/`POSTGAP` silence. External `.cue` sheets are supported.
 - The player has no Bluetooth PIN pairing, LDAC or other extra codecs, and no speed control.
-- The player reads no lyrics inside music files. It reads only `.lrc` files next to songs (UTF-8, 3 KB, 160 lines).
+- The player reads UTF-8 `.lrc` or `.LRC` files next to songs, not embedded lyrics. It reads up to 64 KiB and retains at most 160 lyric lines in a 3,072-byte text buffer.
 - File manager does not rename, copy, or delete.
 - The interface is English Icons only.
 
@@ -28,18 +28,20 @@ This branch still needs device checks for playback, pause, seek, resume, manual 
 
 - The APE decoder accepts format 3990, levels 1000 through 5000 in steps of 1000, 8-bit, 16-bit, and 24-bit samples, and mono and stereo channels. Device-tested coverage is format 3990, level 2000, 16-bit stereo, 44.1 kHz, with pause, resume, and seek. Other profiles and gapless playback still need device checks. Large frames delay start and seek. Restart after firmware update before APE play.
 - HE-AAC plays its LC core without the high band and it sounds dull. HE-AAC v2 plays in mono.
-- ALAC above two channels or with 32-bit samples does not play. AAC above two channels does not play. Opus above stereo, packets above 60 ms, and chained streams are limited. QOA above stereo does not play.
-- MP3 gapless needs a LAME tag. Files without one keep a short gap. After seek or mid-track resume, the silent end is not trimmed.
+- ALAC above two channels or with 32-bit samples does not play. AAC and QOA above two channels do not play.
+- Device Opus playback supports mono or stereo at 48 kHz. Packets must fit 4,096 bytes and 60 ms. Chained Ogg streams are not supported.
+- MP3 gapless needs encoder delay and padding in a LAME tag. Without them, encoder padding remains. After a mid-file seek or resume, end padding can remain.
 - Low rates (8–32 kHz) play upsampled. The equalizer stays off for tracks above 96 kHz.
-- Rare scripts show as `?` (emoji, Arabic, Hebrew, Thai, and others). See the [user guide](user-guide.md) for the covered sets.
+- Unsupported characters show as `?`. See the covered sets in the [font configuration](../assets/fonts/glyph_pack.json). Emoji and scripts such as Arabic, Hebrew, and Thai are not included.
 
 ## USB and library
 
 - Eject both drives before unplug. Early unplug can lose changes. The card can report as not cleanly closed, so run filesystem repair if asked.
 - First connect to a new computer can fail. Unplug and try again.
-- DAC is UAC1 only: 44.1 or 48 kHz, 16 or 24 bit, no EQ, about 20 ms delay. Higher rates do not fit. Screen-off DAC, media keys, and Linux/Mac hosts are not yet checked.
+- DAC is UAC1 only: 44.1 or 48 kHz, 16 or 24 bit, without EQ. Its audio queue targets 20 ms; total host-to-output latency is not measured. Higher rates do not fit. Screen-off DAC, media keys, and each host need separate device checks.
 - Scan runs in the foreground. Large cards take minutes and block use. Do not connect USB mid-scan.
 - Library file is 4 MB. Very large libraries can fill it. Covers grow to 8,192 albums, and art past that is missing.
+- Device audio caches truncate paths beyond 255 UTF-8 bytes, including the leading slash and volume prefix. A longer path can enter the library but fail during seek or next-track playback. Shorten such paths before use.
 - macOS `._` files are ignored but take space.
 
 ## Reports

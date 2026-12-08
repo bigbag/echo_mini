@@ -6,7 +6,7 @@ The Neo build is `ECHO_BOARD=neo` (`cmake --preset neo`). The simulator with the
 
 ## What the Neo build changes
 
-- Screen: 240 × 320, always upright. The panel shows its whole area (no row offset), with the Neo start-up sequence.
+- Screen: 240 × 320 physical panel, always upright. The HAL logical size is 320 × 240 with default portrait rotation. The panel shows its whole area (no row offset), with the Neo start-up sequence.
 - Keys: the wheel is a quadrature encoder on GPIO2.12/2.13, read every 1 ms. OK is GPIO2.14 (low when pressed). The side buttons are vol + (ADC 0–50) and vol − (ADC 80–180). Power is GPIO2.5, as on the Echo Mini.
 - In the EchoPod screens: turning steps through lists, OK selects, holding OK goes back, and vol ± changes the volume everywhere. On Now Playing the wheel changes the volume.
 - Audio: one CS43198 stereo DAC at 0x66 on I2C0, with the Neo power-pin order. MUTE is GPIO2.8 and ENABLE_A is GPIO2.0. Bluetooth routing switches GPIO2.1 and never mutes the DAC. Balance is not applied yet.

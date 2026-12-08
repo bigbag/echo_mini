@@ -15,15 +15,15 @@ This fork builds on EchoPod for Snowsky (FiiO) Echo Mini 8 GB and 512 MB. It cha
 
 ## Codecs and sheets
 
-- The player decodes FLAC, ALAC, AAC-LC, Opus, Ogg Vorbis, QOA, MP3, and WAV. Sample rates reach 192 kHz. Low rates play upsampled.
+- The player decodes MP3, FLAC, APE, ALAC, AAC-LC, Opus, Ogg Vorbis, QOA, and WAV. Rates reach 192 kHz depending on codec. Opus always plays at 48 kHz. Low rates play upsampled.
 - The APE decoder accepts format 3990, compression levels 1000 through 5000 in steps of 1000, 8-bit, 16-bit, and 24-bit samples, and mono and stereo channels. Device-tested coverage is narrower (format 3990, level 2000, 16-bit stereo, 44.1 kHz, with pause, resume, and seek). Other profiles and gapless playback still need device checks. Large frames delay start and seek.
 - HE-AAC plays its LC core only, and it plays without the high band. HE-AAC v2 plays in mono.
 - The player reads external `.cue` sheets. It does not read embedded CUE tags, binary images, or `PREGAP`/`POSTGAP` silence.
-- The player does not decode WebM, WMA, or DSD. It does not change speed. It reads lyrics only from `.lrc` files next to songs.
+- The player does not decode WebM, WMA, or DSD. It does not change speed. It reads lyrics only from `.lrc` or `.LRC` files next to songs.
 
 ## Limits
 
-- The audio path capacity is 260 bytes including the terminator, and the volume prefix counts toward it. Long names clip at a UTF-8 boundary for display only.
+- Keep full audio paths to 255 UTF-8 bytes or less, excluding the terminator. Count the leading slash and volume prefix. Application buffers hold 260 bytes including the terminator, but the device audio engine caches only 256. Longer accepted paths can fail during seek or next-track playback. Long display names clip at a UTF-8 boundary.
 - The fingerprint index supports 32 levels and 1024 path bytes. Deeper or longer paths can fail first.
 - Display order in File manager follows the file system. Folder playback order follows Settings → Library → Folder order.
 - The settings file is version 11 (52 bytes). Older firmware rejects it and uses defaults.

@@ -9,9 +9,11 @@ Do not change compiler flags to hide a warning or memory overflow.
 | Build | Requirements |
 | --- | --- |
 | Host | CMake 3.25 or later, a C11 compiler, a C++20 compiler, and SDL2 development files. |
-| Source checks | Python and the pinned tools in `tools/requirements-dev.txt`. |
+| Source checks | Python 3.11 or later and the pinned tools in `tools/requirements-dev.txt`. CI uses Python 3.12. |
 | Firmware | `arm-none-eabi-gcc`, `arm-none-eabi-g++`, and newlib headers. CI uses xPack 15.2.1-1.1. |
 | Web preview | Clang, Clang++, LLD, and LLVM tools with WebAssembly support. |
+
+The `make` commands require GNU Make.
 
 Create the local environment:
 
@@ -25,8 +27,9 @@ The Makefile puts `.venv/bin` first on `PATH`.
 The formatter is clang-format 21.1.8.
 For another environment, configure CMake with `-DECHO_TOOLS_PYTHON=/path/to/python`.
 
-Case-fold table generation requires Python 3.14 with Unicode 16.0.0.
-Do not regenerate those tables with an older Unicode database.
+Use the Python version in `.python-version` to generate the case-fold tables.
+Python's Unicode database affects the table bytes.
+A different version can fail `sort_fold_up_to_date`.
 
 ### Linux
 
@@ -57,7 +60,8 @@ cmake --build --preset dev
 ```
 
 Keep `C:\msys64\clang64\bin` before `C:\msys64\usr\bin` on `PATH`.
-Set `ECHO_TOOLS_PYTHON` if the Python environment uses a different executable path.
+If the virtual environment uses `Scripts/python.exe`, set both
+`ECHO_TOOLS_PYTHON` and `Python3_EXECUTABLE` to that executable when you configure CMake.
 
 ## Commands
 

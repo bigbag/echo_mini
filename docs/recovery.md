@@ -85,10 +85,10 @@ Continue only when `ld` shows `Maskrom` and `td` says `Test Device OK.`
 ## 4. Write the stock firmware
 
 1. Check the image. For stock 3.7.0 (`HIFIEC37.IMG`), `sha256` must be `eba715acbc55875fd3be4b9b1f5f58c777bca130049320043ffc09bc2866b228`.
-2. Write it, then restart the player:
+2. Use the verified image in the tool directory, or give its full path. Write it, then restart only if the write succeeds:
 
    ```sh
-   ./rkdeveloptool wl 0 HIFIEC37.IMG
+   ./rkdeveloptool wl 0 HIFIEC37.IMG &&
    ./rkdeveloptool rd
    ```
 

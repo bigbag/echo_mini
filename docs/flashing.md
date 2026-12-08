@@ -2,7 +2,7 @@
 
 This guide covers all installs: release builds and builds you made yourself. Read it fully before you flash. Before you flash any own build, make sure you can recover the player ([recovery](recovery.md)).
 
-The three paths below are separate. Do not mix them. A file copy never erases the player. A maskrom write goes straight to internal storage and can leave the player unable to start.
+Keep file-copy updates and maskrom writes separate. A file-copy update uses the running firmware's updater. A maskrom write bypasses it and overwrites raw internal storage.
 
 ## First install from stock
 
@@ -26,7 +26,7 @@ This path has worked from stock 3.7.0 and 3.9.0 with the file copied from Window
 
 The EchoPod updater takes `ECHOMINI.IMG`. It prefers that name over numbered names. This name works only after EchoPod runs. It does not work on the stock firmware.
 
-1. Charge the player first. The updater postpones the install ("Update postponed") when the charge is low or unknown. Reconnect USB after charging to retry.
+1. Charge the player first. The updater needs a known charge reading between 3800 mV and 4400 mV, no older than 2 s. It postpones the install ("Update postponed") when the charge is low, high, unknown, or stale. Reconnect USB after charging to retry.
 2. Connect the player. It shows "Computer found". Two drives appear: internal storage ("ECHO MINI") and the SD card.
 3. Copy the new image to the top level of internal storage as `ECHOMINI.IMG`.
    - Linux: use the internal volume's mount path in place of `/path/to/internal`. Run `cp build/release/HIFIEC90.IMG "/path/to/internal/ECHOMINI.IMG"`, then `cmp build/release/HIFIEC90.IMG "/path/to/internal/ECHOMINI.IMG"`. Continue only if `cmp` reports no difference.
@@ -39,7 +39,7 @@ Updater rules: [image selection](../src/platform/device/board/update.c) and [ins
 
 - It checks the image shape, rows, entry vector, header copy and CRC before writing. It skips an image that is already installed.
 - If the image fits each slot, it writes slot 2 first, then slot 1.
-- If the image exceeds one slot but fits the firmware area from slot 1, it writes one copy starting at slot 1. Some 8 GB units need this path for a 32 MiB stock image.
+- If the image exceeds one slot but fits the firmware area from slot 1, it writes one copy starting at slot 1. Some 8 GB units need this path for a 32 MiB stock image. Losing power during this single-copy path can leave no bootable slot. Recovery then needs maskrom (see [recovery](recovery.md)).
 - It reads back every chunk.
 - On the 8 GB model, it accepts the stock 8 GB image and refuses the 512 MB image.
 - On the 512 MB model, it also tries `ECHOMINI.IMG` first. Without that file, it takes the highest-numbered `MINIVnnn.IMG` (000 to 999). It accepts the stock 512 MB image and refuses the 8 GB image.
@@ -63,28 +63,44 @@ When the player does not start at all, use [maskrom recovery](recovery.md) inste
 
 Use this only when neither the stock updater nor the EchoPod updater takes the file. This writes raw slots. Verify your model layout first. Wrong sectors destroy the firmware.
 
-Each slot holds the first `0x500000` bytes of the image. On the unit tested, slot 1 is rockusb sector 0 and slot 2 is rockusb sector 69632 (`0x11000`). Check your unit by reading both headers first (`rl 0 1` and `rl 69632 1` must both show `RKnanoFW`). Stop when they do not match.
+The commands below use the measured 8 GB layout: slot 1 at rockusb sector 0, slot 2 at sector 69632 (`0x11000`). Do not use these sector numbers for the 512 MB model or Neo. Read both first sectors before any write. Each must be 512 bytes with `RKnanoFW` at offset `0x1F8`.
 
 1. Build the release image and cut the slot contents:
 
    ```sh
-   cmake --preset release && cmake --build --preset release
-   head -c 5242880 build/release/HIFIEC90.IMG > build/release/slot.bin
+   cmake --preset release &&
+   cmake --build --preset release &&
+   head -c 5242880 build/release/HIFIEC90.IMG > build/release/slot.bin &&
+   test "$(wc -c < build/release/slot.bin)" -eq 5242880
    ```
 
-2. Enter maskrom ([recovery](recovery.md), step 2).
-3. Write slot 2, then slot 1. Read both back:
+2. Enter maskrom ([recovery](recovery.md), step 2). Connect only the target player.
+3. Run this chain from the repository root. Stop if any check fails. It checks both headers, then writes and verifies the full 5 MiB in slot 2 before it writes slot 1.
 
    ```sh
-   cd tmp/rkdeveloptool
-   ./rkdeveloptool ld && ./rkdeveloptool td
-   ./rkdeveloptool wl 69632 ../../build/release/slot.bin
-   ./rkdeveloptool wl 0 ../../build/release/slot.bin
-   ./rkdeveloptool rl 0 1 s1.bin && ./rkdeveloptool rl 69632 1 s2.bin
+   cd tmp/rkdeveloptool &&
+   check_dir=$(mktemp -d ./verify.XXXXXX) &&
+   test "$(wc -c < ../../build/release/slot.bin)" -eq 5242880 &&
+   ./rkdeveloptool ld | tee "$check_dir/devices.txt" &&
+   test "$(grep -c '^DevNo=' "$check_dir/devices.txt")" -eq 1 &&
+   grep -q 'Maskrom' "$check_dir/devices.txt" &&
+   ./rkdeveloptool td &&
+   ./rkdeveloptool rl 0 1 "$check_dir/slot1-header.bin" &&
+   ./rkdeveloptool rl 69632 1 "$check_dir/slot2-header.bin" &&
+   test "$(wc -c < "$check_dir/slot1-header.bin")" -eq 512 &&
+   test "$(wc -c < "$check_dir/slot2-header.bin")" -eq 512 &&
+   test "$(tail -c 8 "$check_dir/slot1-header.bin")" = RKnanoFW &&
+   test "$(tail -c 8 "$check_dir/slot2-header.bin")" = RKnanoFW &&
+   ./rkdeveloptool wl 69632 ../../build/release/slot.bin &&
+   ./rkdeveloptool rl 69632 10240 "$check_dir/slot2-readback.bin" &&
+   cmp ../../build/release/slot.bin "$check_dir/slot2-readback.bin" &&
+   ./rkdeveloptool wl 0 ../../build/release/slot.bin &&
+   ./rkdeveloptool rl 0 10240 "$check_dir/slot1-readback.bin" &&
+   cmp ../../build/release/slot.bin "$check_dir/slot1-readback.bin" &&
+   ./rkdeveloptool rd
    ```
 
-   Both read-backs must equal the first 512 bytes of `slot.bin`.
-4. `./rkdeveloptool rd`. The player starts EchoPod.
+   Every read has an output file, as required by the pinned tool. `cmp` must report no difference. The restart runs only after both full read-backs match. Verification files stay in the ignored `tmp/` tree.
 
 ## What to check after an install
 
@@ -103,4 +119,4 @@ Each slot holds the first `0x500000` bytes of the image. On the unit tested, slo
 | Black screen and nothing over USB | Use [maskrom recovery](recovery.md), then a direct maskrom write of a fixed image |
 | "Update not installed" | The file is not a valid image for this player. Rebuild it and copy it again |
 | "Update failed" | Copy the file again and retry before turning the player off |
-| A STALL or FAULT screen | Note the values shown. Then hold Power for 2 s |
+| A STALL or FAULT screen | Photograph the values, then press RST, not Power, to preserve the Diagnostics record |

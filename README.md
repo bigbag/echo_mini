@@ -4,6 +4,21 @@ Replacement firmware for the Snowsky (FiiO) Echo Mini 8 GB and 512 MB.
 Based on [EchoPod by BasilSkyWalk](https://github.com/BasilSkyWalk/echopod), with an English icon interface, file browsing, Recent, and CUE playback.
 This project is not made or supported by FiiO.
 
+## What it does
+
+- Plays MP3, FLAC, APE (format 3990), ALAC, AAC-LC, Opus, Ogg Vorbis, QOA, and WAV.
+- Reads external CUE sheets for single-file and multi-file albums. Supports M3U playlists.
+- Browses music on microSD and internal storage by folder, artist, album, genre, or Favorites.
+- Provides Played, Recent, File manager, and Settings on an English icon Home screen. Music lists are under Settings.
+- By default, opens the last track paused at its saved position. Keeps five Recent folders and separate audiobook and podcast bookmarks.
+- Provides EQ presets, custom EQ, ReplayGain, shuffle, repeat, and a sleep timer.
+- Shows cover art and LRC lyrics. Supports themes, accent colors, and landscape or portrait layouts.
+- Offers USB Storage, USB DAC (44.1/48 kHz, 16/24-bit), Charge only, and Bluetooth headphone playback.
+- Builds the library with a foreground scan or `tools/echo_sync.py` on a computer.
+
+A microSD card is required for the library and saved settings.
+See [Firmware](docs/firmware.md) and [Known issues](docs/known-issues.md) for format and device limits.
+
 ## Start here
 
 | Task | Guide |

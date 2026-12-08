@@ -1,6 +1,6 @@
 # Making and sharing themes
 
-A theme file changes EchoPod's colours, the shape of its bars and boxes, and a few spacings. The quickest way to make one is the theme editor, a web page at https://basilskywalk.github.io/echopod/; themes other people made are in its gallery at https://basilskywalk.github.io/echopod/gallery.html. This page covers using a theme, making one and sharing it. How the firmware reads the file is in `docs/architecture.md` under "Theme files".
+A theme file changes EchoPod's colours, the shape of its bars and boxes, and a few spacings. The quickest way to make one is the theme editor, a web page at https://basilskywalk.github.io/echopod/; themes other people made are in its gallery at https://basilskywalk.github.io/echopod/gallery.html. That hosted editor and gallery belong to the upstream EchoPod project: they preview the full upstream player, while this fork's player leaves out some of what they show, as noted below. This page covers using a theme, making one and sharing it. How the firmware reads the file is in `docs/architecture.md` under "Text, themes, faces".
 
 ## Using a theme
 
@@ -13,8 +13,8 @@ A theme file changes EchoPod's colours, the shape of its bars and boxes, and a f
 - Accent color lists the accents the theme offers, and is hidden for a theme that offers none. Dark and Light offer eight; a theme file can offer up to eight of its own.
 - Highlight (gradient or flat) shows for any theme whose selected row is drawn as a gradient.
 - If the file is deleted or damaged, the player goes back to the built-in theme you used last.
-- Cover Flow is drawn in the theme's colours, unless the theme asks for the dark look as Light, Paper and Olive do.
-- The cover panel on Home and the Now Playing faces (Cassette, VU meters and so on) keep their own colours.
+- This fork does not expose Cover Flow. The `cover_flow` field remains in the theme format.
+- Now Playing scenes use their script colors. Home uses the fork's icon view, without an album-art panel.
 
 The built-in themes are theme files too, kept inside the firmware: their sources are in `assets/themes`, and the editor's **Start from** list opens any of them.
 
@@ -34,7 +34,7 @@ The built-in themes are theme files too, kept inside the firmware: their sources
 
 - **A Now Playing scene:** its own drawing of the whole Now Playing screen, from a short script.
 
-- **A Home scene:** its own Home screen: the menu as a list, tiles with an icon each, or one item at a time, the album art, what's playing, anywhere on the screen. The buttons still move through the menu from top to bottom.
+- **A Home scene:** the format accepts a custom Home drawing. This fork uses its icon Home view instead.
 
 The other screens are the theme's lists, drawn in its colours, boxes, spacing, wallpaper, fonts and icons.
 
@@ -125,8 +125,8 @@ This packs every `.toml` in `my-themes` to `my-themes/packed/<file>.echotheme` a
 | `author` | Who made it, one line of at most 40 characters. Shown in the gallery. |
 | `description` | One line of at most 120 characters. Shown in the gallery. |
 | `selection` | Which box draws the selected row: `selection`, `selection_flat`, `selection_outline` or any other box name. |
-| `cover_flow` | Cover Flow's album wall is always black. `"theme"` (the default) writes its titles in the theme's `text` and `text_secondary`; `"dark"` uses the player's own light text instead. A theme whose `text` is below 7:1 or whose `text_secondary` is below 4.5:1 against black always gets the player's text there, whatever this says, so a light theme stays readable. |
-| `home_art` | `true` (the default) shows album art beside the Home menu, or below it when the player is upright; `false` gives the menu the whole screen. |
+| `cover_flow` | Legacy Cover Flow option. This fork does not expose Cover Flow. |
+| `home_art` | Legacy artwork-panel option. This fork's icon Home does not use it. |
 
 ### `[colors]`
 
@@ -273,14 +273,14 @@ header_text = "#eef1fa"
 
 ### `[home_scene]`
 
-The same for the Home screen, with the same keys: `file` or `script`, and an optional `chrome`.
+The same keys for the Home screen: `file` or `script`, and an optional `chrome`.
 
 ```toml
 [home_scene]
 file = "my-home.scene"
 ```
 
-A Home scene draws everything below the title bar, so it decides where the menu goes and what sits beside it. The player still owns the menu itself: the buttons move the highlight from one item to the next in order, and Play opens it. A theme without a Home scene shows the standard Home: the list, with the album art beside it unless `home_art = false`.
+This fork does not draw Home scenes. A packed Home scene still uses part of the shared 6,144-byte scene budget.
 
 ### `[lyrics_scene]`
 
@@ -332,7 +332,7 @@ repeat mark from 0 to 48 {
 | `tick` | Tenths of a second into the track; it moves only while playing |
 | `now` | Milliseconds since the player started |
 | `shown`, `duration` | Where the track is (the seek target while seeking) and how long it is, in milliseconds |
-| `volume` | 0 to 32 |
+| `volume` | 0 to 50 |
 | `badge` | The skip, play or pause mark to show: `none`, `play`, `pause`, `next` or `previous` |
 | `shuffle_mode`, `repeat_mode` | 0 when off, then the player's shuffle and repeat modes in Settings order |
 | `track` | The track's place in the queue |
@@ -380,7 +380,7 @@ Places and sizes are pixels on the screen. `ring` takes sixteenths of a pixel fo
 | `menu(x, y, w, h)` | On Home, the menu as a list, in the theme's rows, selected row and arrows |
 | `lyrics(font, x, y, w, h, align, sung, others)` | All the lyrics in the box, each line wrapped to its width, the line being sung in `sung` with its first row in the middle of the box and the others in `others` above and below it; `align` is `left`, `center` or `right`. Nothing while the song has no lyrics. Players older than this one stop a scene at it |
 
-On Home, the cover is the album art Home shows: the album playing, or a different album every few seconds. Song, artist and album are the track playing, and empty when nothing is.
+Home cover and track-text sources remain in the scene format. This fork does not draw Home scenes.
 
 Text takes what to show: `song`, `artist`, `album`, `lyric` (the lyric line being sung), `lyric_before` and `lyric_after` (the lines just before and after it), `lyric_before2` and `lyric_after2` (the lines two away), `codec`, `stream` (such as "24-bit · 96 kHz"), `detail` (the bit rate and the track's place), `modes`, `feedback` (the seek hint or "Volume 20"), `elapsed`, `remaining`, or your own words in quotes. It also takes a font (`title`, `body` or `small`) and, where it says `align`, one of `left`, `center` or `right`:
 
@@ -393,7 +393,7 @@ Text takes what to show: `song`, `artist`, `album`, `lyric` (the lyric line bein
 | `format(font, x, y, w, h, align, colour)` | The codec in a box, then the stream |
 | `codec(font, x, y, w, h, colour)` | The codec in a box |
 
-A scene can't run away: it stops after 20,000 steps, a mistake in a file stops only that scene, and a scene the player can't read leaves Now Playing as Standard.
+Each scene drawing stops after 20,000 steps. The packer rejects script errors. If a scene cannot load or its checksum fails, none of the theme's scenes load. Now Playing and lyrics use their standard drawings. Home keeps its icon view.
 
 ### `[fonts.title]`, `[fonts.body]` and `[fonts.small]`
 
@@ -462,7 +462,7 @@ rows = [
 ]
 ```
 
-Where it shows: lists, menus, Settings, messages and the standard Now Playing screen. Cover Flow, the Now Playing faces, the cover panel on Home and the charging screen keep their own backgrounds. After the player has been connected to a computer or has rescanned the library, the wallpaper is read from the card again, so the theme file must stay in `Themes`.
+The wallpaper appears in lists, menus, Settings, messages, and standard Now Playing. Now Playing scenes control their backgrounds, and the charging screen keeps its own. This fork has no Cover Flow or Home artwork panel. After USB or a rescan, the player reads the wallpaper again, so keep the theme file in `Themes`.
 
 In the editor, the Wallpaper section takes an image file for each screen, with a **Fade** slider and a **Repeat a small picture** box, and shows the 16-colour result.
 
@@ -500,14 +500,14 @@ chevron = [
 | `status_bluetooth_large` | 9 x 14 | | |
 | `status_bolt_large` | 8 x 14 | | |
 | `battery_large`, `battery_level_large` | 30 x 14 | | |
-| `home_music`, `home_audiobooks`, `home_podcasts`, `home_settings`, `home_diagnostics`, `home_now_playing` | 24 x 24 | On a Home the theme draws itself, wherever it puts `item_icon` (the tiles) | The colour the drawing gives |
+| `home_music`, `home_audiobooks`, `home_podcasts`, `home_settings`, `home_diagnostics`, `home_now_playing` | 24 x 24 | Legacy Home-scene `item_icon` tiles; unused by this fork's icon Home | The colour the drawing gives |
 
 - An icon may be smaller than its largest size. It is drawn centred in its place; the chevron's row makes room for its width.
 - Every row of an icon needs the same length.
 - `battery` and `battery_level` come together and at the same size. Draw the level as the battery looks when full: the player shows it from the left as far as the charge goes, so a level made of separate blocks works too.
 - The upright screen has taller status icons. With no large icon the small one is used there, centred.
 - The Now Playing faces (Cassette, VU meters and so on) keep their own icons.
-- The Home tile icons have no built-in shape: the standard Home is a list without icons, so they show only on a Home the theme draws. Audiobooks, Podcasts and Now Playing are on Home only when there is something in them, and each item keeps its own icon either way.
+- This fork's icon Home uses built-in shapes for Played, Recent, File manager, and Settings. It does not use the `home_*` theme icons. Audiobooks and Podcasts are under Settings → Music.
 - The colours, shapes and icons of a theme share 3,072 bytes. An icon takes half a byte for each pixel, so six 24 x 24 tile icons take 1,728; with every other icon redrawn too, make the tile icons 16 x 16 or smaller.
 
 In the editor, the Icons section has a grid for each one: drag to paint, Shift-drag or right-drag to erase, set how solid the brush is, or fill the grid from an image file (its transparency becomes the shape; a picture without transparency is read as dark ink on light paper). The six Home tile icons each have a ready-made one to start from, at whatever size you set; starting Home from Tiles, or adding the ready-made tiles, puts them in for you.
@@ -540,7 +540,7 @@ For a gradient, the ink is measured against the end it reads worse on. A warning
 
 **In the gallery, by hand.** Open a pull request that adds one file, `themes/<file>.toml`:
 
-- Name the file with 1 to 23 of `a-z`, `0-9`, `-` and `_`, and not the name of a file in `assets/themes`.
+- Name the file with 1 to 23 characters: a lower-case letter or number first, then lower-case letters, numbers, `-` and `_`, and not the name of a file in `assets/themes`.
 - Give it a `name`, an `author` and a `description`.
 - A picture the theme names for its wallpaper goes in `themes` beside it, as a PNG, a font file as a TTF or OTF with its licence, and a scene script as `<file>.scene`.
 - It must pack and pass the readability checks:

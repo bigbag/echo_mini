@@ -1,4 +1,4 @@
-"""Turns the listen history EchoPod keeps on a card into a .scrobbler.log for Last.fm uploaders.
+"""Turns the listen history Echo Mini Player keeps on a card into a .scrobbler.log for Last.fm uploaders.
 
 The player writes /.scrobbler.log itself whenever it connects to a computer, so this tool is
 optional: it dates the plays the player couldn't (its clock wasn't set), writes the log somewhere
@@ -42,7 +42,7 @@ CONTINUE_SLACK_MS = 5000
 HISTORY_NAME = "history.bin"
 EXPORTED_NAME = "history-exported.txt"
 LOG_NAME = ".scrobbler.log"
-CLIENT = "EchoPod"
+CLIENT = "Echo Mini Player"
 VERSION_LINE = re.compile(r'set\(ECHO_FIRMWARE_VERSION\s+"([^"]+)"')
 
 
@@ -267,7 +267,7 @@ def clock_text(timestamp):
 
 def main(arguments=None):
     parser = argparse.ArgumentParser(
-        description="Write the songs EchoPod played to a .scrobbler.log for Last.fm or "
+        description="Write the songs Echo Mini Player played to a .scrobbler.log for Last.fm or "
                     "ListenBrainz uploaders. Run it while the player is connected over USB.")
     parser.add_argument("card", help="the card's root folder, for example E:\\ or /media/card")
     parser.add_argument("--output", help="where to write the log (default: .scrobbler.log at "

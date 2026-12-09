@@ -41,7 +41,7 @@ static void print_usage(void)
 {
     fputs("usage: echo_sim [--scale N] [--frames N] [--headless] [--screenshot FILE.bmp]\n"
           "                [--keys up,down,play,menu,back,power[:long],...]\n"
-          "                [--card MUSIC_DIR] [--system-dir DIR_WITH_LIBRARY_DB]\n"
+          "                [--card MUSIC_DIR] [--system-dir SAVED_FILES_DIR]\n"
           "                [--internal INTERNAL_MUSIC_DIR]\n"
           "                [--battery PERCENT] [--charging] [--no-clock] [--clock-unset]\n"
           "                [--clock-date YYYY-MM-DD]\n",
@@ -120,7 +120,7 @@ static void refresh_title(void)
     char stats_text[TITLE_CAPACITY];
     char title[TITLE_CAPACITY * 2];
     format_frame_stats(stats_text, sizeof stats_text);
-    snprintf(title, sizeof title, "EchoPod | %s | %s", app_screen_title(), stats_text);
+    snprintf(title, sizeof title, "Echo Mini Player | %s | %s", app_screen_title(), stats_text);
     sim_display_set_title(title);
 }
 

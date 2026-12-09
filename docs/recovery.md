@@ -6,7 +6,7 @@ Maskrom writes go straight to internal storage, below the file system. A wrong c
 
 This covers only the **8 GB** model. Never write an image built for another model.
 
-The procedure follows the ReChord Linux debrick guide and the livetrack.club debrick guide. It has been used on an Echo Mini 8 GB from macOS and from Windows 11.
+The procedure follows the ReChord Linux debrick guide and the livetrack.club debrick guide. The repository does not establish which player and host combinations have been tested with this procedure.
 
 ## What you need
 
@@ -19,7 +19,7 @@ Internal storage may be wiped. If the player still shows its drive over USB, cop
 
 ## 1. Build the patched `rkdeveloptool` (once)
 
-The upstream tool needs three changes for the Echo Mini: a 5000 ms command timeout, 32 sectors per transfer, and maskrom detection for USB ID `2207:262d`. `../tools/patch_rkdeveloptool.py` makes them. It prints `ok: Echo Mini changes applied`. It refuses a source it does not recognise or one that is already patched.
+The upstream tool needs a 5000 ms command timeout, 32 sectors per transfer, and maskrom detection for USB ID `2207:262d`. `../tools/patch_rkdeveloptool.py` applies these changes and uses the device descriptor to identify this maskrom device. It prints `ok: Echo Mini changes applied`. It refuses a source it does not recognise or one that is already patched.
 
 Build it inside the ignored `tmp/` directory, not inside the repo sources:
 
@@ -38,9 +38,11 @@ mkdir -p build-clang64 && cd build-clang64
 ../configure --prefix=/clang64
 make AM_CPPFLAGS='-Wall -Wextra -Wreturn-type -fno-strict-aliasing -D_FILE_OFFSET_BITS=64 -D_LARGE_FILE $(LIBUSB1_CFLAGS)'
 ./rkdeveloptool -v
+cd ..
+cp build-clang64/rkdeveloptool.exe .
 ```
 
-The `make` line drops the upstream `-Werror`, as the MSYS2 package does. The tool prints `rkdeveloptool ver 1.32`. It needs `C:\msys64\clang64\bin` on the PATH when it runs.
+The `make` line drops the upstream `-Werror`, as the MSYS2 package does. The tool prints `rkdeveloptool ver 1.32`. The copy puts it in `tmp/rkdeveloptool`, the path used below and in [flashing](flashing.md). It needs `C:\msys64\clang64\bin` on the PATH when it runs.
 
 ### macOS
 
@@ -55,7 +57,21 @@ python3 ../../tools/patch_rkdeveloptool.py .
 ./rkdeveloptool -v
 ```
 
-Apple clang treats two run-time-sized arrays in the upstream `main.cpp` as errors. The `CXXFLAGS` work around that. On macOS the procedure was proven with the ReChord patch script, which makes the same three changes.
+Apple clang treats two run-time-sized arrays in the upstream `main.cpp` as errors. The `CXXFLAGS` work around that.
+
+### Linux
+
+Install a C++ compiler, make, git, Python 3, autoconf, automake, libtool, pkg-config, and the libusb development files with your package manager. From the repository root:
+
+```sh
+mkdir -p tmp && cd tmp
+git clone https://github.com/rockchip-linux/rkdeveloptool.git
+cd rkdeveloptool
+git checkout 304f073752fd25c854e1bcf05d8e7f925b1f4e14
+python3 ../../tools/patch_rkdeveloptool.py .
+./autogen.sh && ./configure && make
+./rkdeveloptool -v
+```
 
 ## 2. Enter maskrom
 
@@ -75,12 +91,14 @@ Only maskrom mode uses this ID, so the normal USB drives of the player stay unaf
 
 ## 3. Check the connection
 
+From `tmp/rkdeveloptool`, with only the target player connected:
+
 ```sh
 ./rkdeveloptool ld
 ./rkdeveloptool td
 ```
 
-Continue only when `ld` shows `Maskrom` and `td` says `Test Device OK.`
+Continue only when `ld` shows exactly one device in `Maskrom` mode and `td` says `Test Device OK.`
 
 ## 4. Write the stock firmware
 
@@ -93,7 +111,7 @@ Continue only when `ld` shows `Maskrom` and `td` says `Test Device OK.`
    ```
 
    `wl` writes 32 MiB in small transfers and prints about 2,000 progress lines up to 100%. Do not unplug. Do not let the computer sleep before it finishes. `rd` prints `Reset Device OK.`
-3. The player starts the stock firmware. When it stays black, unplug USB, press RST, then press Power. Settings → About shows the version you wrote.
+3. The player should start the stock firmware. When it stays black, unplug USB, press RST, then press Power. Settings → About shows the version you wrote.
 
 ## Rules
 

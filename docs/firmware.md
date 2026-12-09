@@ -1,6 +1,6 @@
 # Firmware
 
-This fork builds on EchoPod for Snowsky (FiiO) Echo Mini 8 GB and 512 MB. It changes Home navigation and file access. It also changes the APE and 24-bit decode path, core and DMA stop safety, and ownership handling. It keeps the EchoPod audio engine, drivers, and file system support. It is not made or supported by FiiO. It comes with no warranty. See [known issues](known-issues.md). For install steps see [flashing](flashing.md). For unbrick steps see [recovery](recovery.md).
+Echo Mini Player builds on EchoPod for Snowsky (FiiO) Echo Mini 8 GB and 512 MB. It changes Home navigation and file access. It also changes the APE and 24-bit decode path, core and DMA stop safety, and ownership handling. It keeps the EchoPod audio engine, drivers, and file system support. It is not made or supported by FiiO. It comes with no warranty. See [known issues](known-issues.md). For install steps see [flashing](flashing.md). For recovery steps see [recovery](recovery.md).
 
 ## What it does
 
@@ -8,7 +8,7 @@ This fork builds on EchoPod for Snowsky (FiiO) Echo Mini 8 GB and 512 MB. It cha
 - Played opens Now Playing for the current track. It does not reload or seek. An empty player shows the empty state.
 - Recent keeps five folders. Each entry stores folder, file, and position. The entries survive restart.
 - File manager browses the microSD card and Internal storage. It plays audio and reads folders directly. It does not rename, copy, or delete.
-- The default Start screen, Now Playing, opens the last file paused at its saved position. A missing file leaves Home. Select Main menu to start at Home.
+- The default Start screen, Now Playing, opens the last available saved track paused at its saved position. If resume fails, the player tries the newest Recent entry. If that also fails, it stays on Home. Select Main menu to start at Home.
 - Playback reads files and folders directly. There is no Music catalog, database, or scan. A microSD card stores settings and positions in `/.echo`.
 - USB offers Storage, DAC, or Charge only. Eject both drives before unplug. See the [user guide](user-guide.md).
 

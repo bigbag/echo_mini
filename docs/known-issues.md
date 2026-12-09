@@ -39,7 +39,7 @@ Re-check playback, pause, seek, resume, folder and playlist navigation, USB stor
 - Eject both drives before unplug. Early unplug can lose changes. The card can report as not cleanly closed, so run filesystem repair if asked.
 - First connect to a new computer can fail. Unplug and try again.
 - DAC is UAC1 only: 44.1 or 48 kHz, 16 or 24 bit, without EQ. Its audio queue targets 20 ms; total host-to-output latency is not measured. Higher rates do not fit. Screen-off DAC, media keys, and each host need separate device checks.
-- Full audio paths have a 259-byte UTF-8 limit, excluding the terminator. Count the leading slash and volume prefix. Longer paths stay visible in File manager but cannot play. Shorten them. Other files remain usable.
+- Full audio paths have a 259-byte UTF-8 limit, excluding the terminator. Count the leading slash and volume prefix. A file with a longer path can appear in File manager but cannot play. A folder with a longer path cannot open. Shorten the path. Other files remain usable.
 - macOS `._` files are ignored but take space.
 - Cover decoding has a fixed workspace. Large or unsupported images show no cover. Audio playback does not require art.
 - Small JPEG covers can show colour and detail errors when enlarged.

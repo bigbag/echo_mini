@@ -1,6 +1,6 @@
 # Making and sharing themes
 
-A theme file changes EchoPod's colours, the shape of its bars and boxes, and a few spacings. The quickest way to make one is the theme editor, a web page at https://basilskywalk.github.io/echopod/; themes other people made are in its gallery at https://basilskywalk.github.io/echopod/gallery.html. That hosted editor and gallery belong to the upstream EchoPod project: they preview the full upstream player, while this fork's player leaves out some of what they show, as noted below. This page covers using a theme, making one and sharing it. How the firmware reads the file is in `docs/architecture.md` under "Text, themes, faces".
+A theme file changes Echo Mini Player's colours, bars, boxes and spacing. Build the local editor below to preview this fork. The [hosted editor](https://basilskywalk.github.io/echopod/) and its [gallery](https://basilskywalk.github.io/echopod/gallery.html) belong to the upstream EchoPod project and preview the upstream player, not this fork. This page covers using, making and sharing a theme. See `docs/architecture.md` under "Text, themes, faces" for how the firmware reads the file.
 
 ## Using a theme
 
@@ -40,7 +40,7 @@ The other screens are the theme's lists, drawn in its colours, boxes, spacing, w
 
 ## Making a theme in the editor
 
-The editor is a web page that runs the player's own interface, so the screen in the middle is exactly what the player draws. Nothing to install and no code to write.
+The local editor runs the fork's interface in a WebAssembly preview with simulated data. Its Home view does not draw custom Home scenes or use themed Home icons, even though the editor can create them.
 
 - **One workspace.** The player's screen is in the middle. The left side is about the screen you're on: what's on it and what you can add. The right side is the theme's **Look**: Colours, Picture behind the lists, Lettering, Rows, title bar and spacing, and Icons, each opening when you click it. 
 - **Three colours** set the whole theme: Background, Text and Accent, at the top of Colours. Changing Background or Text sets the colours made from them (soft text, lines, the title bar); changing Accent sets the highlighted row. **Colour sets** recolour everything in one click, and when something is hard to read one button fixes it. All sixteen colours are still there under "Every colour, one by one".
@@ -66,9 +66,9 @@ The editor is a web page that runs the player's own interface, so the screen in 
 - A note appears when something would be hard to read (see Readability below). Undo and redo are at the top.
 - **My themes**, under Themes, keeps every theme you make in this browser, with earlier versions of the one that's open: one every ten minutes while you work, one before you open another theme over it, and any you keep yourself. "Go back to this" returns to one, and Undo comes back. Download a theme to keep it for good.
 - **Getting around.** Drag the panel's left edge to make it wider, and click a heading to fold that section away. Ctrl and the mouse wheel, or a pinch, zoom the screen; drag the space around it, or scroll, to move about. It works with touch too. The first visit asks what to begin from (the player's dark look, its light look or Paper), then gives a short tour, and "Show me around" under Themes runs it again.
-- **Put on my player**, at the top, has the three steps and **Save the theme file**, which saves the `.echotheme` file. **Save an editable copy** saves the same theme as a `.toml` text file, which is what you share in this repository. **Send to the gallery** sends that file in for you: give the theme a name of its own, say who made it and add a line about it, and it joins the gallery once it has been approved. When the theme has its own fonts, it asks where they're from.
+- **Put on my player**, at the top, has the three steps and **Save the theme file**, which saves the `.echotheme` file. **Save an editable copy** saves the theme as a `.toml` text file. If a gallery service is configured, **Send to the gallery** submits it for approval. Give the theme a name, author and description. The editor asks for font sources when the theme has its own fonts.
 
-The gallery page next to it lists the built-in samples and every theme in this repository's `themes` folder, with a picture of each, a download and an "Open in the editor" link. The heart on a theme likes it, once from each browser, and **Most liked first** puts the best-liked themes at the top.
+The local gallery lists the built-in samples and the themes in this repository's `themes` folder. A configured gallery service also enables likes and sorting by likes.
 
 ### Building the editor yourself
 
@@ -250,7 +250,7 @@ hide = true
 - While lyrics show they hide the cover and any text line they overlap, except the title. Put `lyrics` where the cover is to show lyrics in its place, or where the text is to show them in place of the text.
 - The faces (Cassette, VU meters, Turntable, LCD deck) have their own layouts.
 
-In the editor, show Now Playing, open **Now Playing layout → Places**, and drag a box on the screen, or tick a place and type its numbers. **Start from the player's layout** fills every place with where the player puts it now.
+The editor can open a theme with a Now Playing layout. Its drawing tools offer another way to change the screen.
 
 ### `[now_playing_scene]`
 
@@ -445,7 +445,7 @@ dim = 40
 - Fonts and wallpaper share 28,224 bytes of the player's memory; see Fonts above.
 - A full-screen wallpaper adds about 27 KB to the theme file for each screen.
 
-A wallpaper can also be written out, which is what the editor's **Download source** does: `palette` lists up to 16 colours and each row is one character per pixel, the colour's place in the palette as `0`-`9` then `a`-`f`. Rows need the same, even length.
+A wallpaper can also be written out, which is what the editor's **Save an editable copy** does: `palette` lists up to 16 colours and each row is one character per pixel, the colour's place in the palette as `0`-`9` then `a`-`f`. Rows need the same, even length.
 
 ```toml
 [wallpaper]
@@ -536,7 +536,7 @@ For a gradient, the ink is measured against the end it reads worse on. A warning
 
 **As a file.** The `.echotheme` file is the whole theme. Send it or post it anywhere; whoever gets it copies it into `Themes` on their card. Share the `.toml` as well if you'd like others to build on it: the editor's **Save an editable copy** writes it.
 
-**In the gallery, from the editor.** Open **Put on my player**, fill in **Made by** and **Description**, and press **Send to the gallery**. The theme needs a name no other gallery theme has, and nothing the editor marks as hard to read. A theme with its own fonts also needs to say where they're from. Sending opens a pull request in this repository for you, with no account needed; the link under the button shows how it's going. At most three themes can be sent from one place in a day.
+**Through a configured gallery service.** Open **Put on my player**, fill in **Made by** and **Description**, and press **Send to the gallery**. The theme needs a unique file name and must pass the readability checks. A theme with its own fonts also needs to say where they come from. The service opens a pull request in its configured repository. The link under the button shows its status. The default limit is three themes per address per day.
 
 **In the gallery, by hand.** Open a pull request that adds one file, `themes/<file>.toml`:
 
@@ -549,6 +549,6 @@ For a gradient, the ink is measured against the end it reads worse on. A warning
   python tools/theme_pack.py --themes themes --base assets/themes/dark.toml --definitions src/ui/include/ui --output build/themes --strict
   ```
 
-The `themes` workflow runs the same check on the pull request, builds the editor and attaches a picture of every theme to the run (the `theme-previews` artifact). For a pull request from a branch of this repository, which is what the editor's button opens, it also shows the picture of each theme the pull request adds or changes in a comment, or says there that the check didn't pass. A pull request from a fork gets no comment; its picture is in the artifact. When the pull request is merged the gallery is rebuilt with the new theme in it.
+The `themes` workflow runs the same check on the pull request, builds the editor and attaches pictures as the `theme-previews` artifact. For a pull request from a branch of this repository, it also comments with pictures of added or changed themes, or reports a failed check. Pull requests from forks get no comment. Site publication requires the `THEME_SITE` repository variable to be `on`.
 
-Sending from the editor and the likes go through a small service, kept in `web/gallery-service` with its set-up steps in the `README.md` there. For a like it keeps a random number made in your browser, and for its daily limits a scrambled form of the address the request came from; it keeps no names and no accounts.
+The optional service in `web/gallery-service` handles submissions and likes. Its README describes configuration and stored data. Its checked-in configuration points to the upstream EchoPod repository and site; configure a separate service for this fork.

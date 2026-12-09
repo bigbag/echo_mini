@@ -4,6 +4,10 @@ Replacement firmware for the Snowsky (FiiO) Echo Mini 8 GB and 512 MB.
 Based on [EchoPod by BasilSkyWalk](https://github.com/BasilSkyWalk/echopod), with an English icon interface, file browsing, Recent, and CUE playback.
 This project is not made or supported by FiiO.
 
+![Home screen](docs/images/home.png)
+
+Actual player UI, rendered by the simulator with sample files. See the [user guide](docs/user-guide.md) for controls and more screens.
+
 ## What it does
 
 - Plays MP3, FLAC, APE (format 3990), ALAC, AAC-LC, Opus, Ogg Vorbis, QOA, and WAV.

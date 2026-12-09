@@ -37,7 +37,7 @@ const OWN_SCREEN = { id: "screen", label: "This screen's colours" };
 const LOOK_LEADS = {
   wallpaper: "It's cut to 16 colours. Fade it until the text reads well.",
   fonts: "Lettering for titles, lists and small text: use a font file, a picture of your letters, or draw your own.",
-  icons: "The small pictures in the title bar and the lists, and the icons on Home tiles. Drag to draw and right-drag to erase; the theme's colours tint them.",
+  icons: "Edit icons for the title bar and lists. Home icons stay fixed in Echo Mini Player. Drag to draw and right-drag to erase.",
 };
 const SCREENS = [
   ["home", "Home"],
@@ -52,7 +52,7 @@ const DESIGNS = {
     screen: "home",
     key: "home_scene",
     title: "Home",
-    standard: "This is the player's own Home: the menu, with album art beside it.",
+    standard: "Echo Mini Player uses a fixed icon Home menu. Custom Home drawings are saved for upstream compatibility but are not shown here.",
   },
   playing: {
     screen: "playing",
@@ -109,7 +109,7 @@ const SCRIPT_WORDS = { HI: "highlight", ALU: "metal", DIM: "dim", BG: "backgroun
 const PANEL = "echopod-panel-width";
 const FOLDED = "echopod-folded";
 const LOOK_OPEN = "echopod-look";
-const SHARE_GUIDE = "https://github.com/BasilSkyWalk/echopod/blob/main/docs/themes.md#sharing-a-theme";
+const SHARE_GUIDE = "https://github.com/bigbag/echo_mini/blob/main/docs/themes.md#sharing-a-theme";
 const WELCOMED = "echopod-welcomed";
 const SEND = "Send to the gallery";
 const PANEL_DEFAULT = 420;
@@ -1200,15 +1200,15 @@ function panelShapes() {
     el("h3", {}, "Messages"),
     group(...boxFields(boxes.toast)),
     el("h3", {}, "Letter bubble"),
-    el("p", { class: "hint" }, "The big letter that shows while you scroll a long list."),
+    el("p", { class: "hint" }, "Used by upstream long lists. Echo Mini Player does not show a letter bubble."),
     group(...boxFields(boxes.section)),
     el("h3", {}, "Home"),
     state.designs.home
-      ? el("p", { class: "hint" }, "Your own Home drawing decides what goes on the Home screen. Change it on the Home screen itself.")
+      ? el("p", { class: "hint" }, "Custom Home drawings are saved for upstream compatibility. Echo Mini Player uses a fixed icon menu.")
       : group(field("Album art beside the menu", toggle(state.theme.home_art !== false, (shown) => {
         state.theme.home_art = shown;
         changed();
-      }), "Turn it off to give the menu the whole screen")),
+      }), "Upstream only. Echo Mini Player does not show Home album art.")),
     el("h3", {}, "Spacing"),
     group(...spacing),
     more,
@@ -1235,7 +1235,7 @@ function panelLegacy(section, build, openFirst = false) {
 const FONT_NAMES = { title: "Titles font", body: "List text font", small: "Small text font" };
 const LICENCES = [
   ["", "Choose one"],
-  ["mine", "I drew them, or they came with EchoPod"],
+  ["mine", "I drew them, or they came with Echo Mini Player"],
   ["open", "From a font with an open licence, like the SIL Open Font License"],
   ["unsure", "I'm not sure"],
 ];
@@ -1358,7 +1358,7 @@ function panelShare() {
     el("h3", {}, "Share it with everyone"),
     el("p", { class: "hint" }, online
       ? "Send your theme to the gallery. It doesn't appear there straight away: each theme is approved first."
-      : "The gallery's themes are kept with the EchoPod project. Save an editable copy and send it there to have yours added."),
+      : "Save an editable copy and submit it to the Echo Mini Player repository. See the sharing guide for the steps."),
     group(field("Name", name, "Also at the top of the page"), field("Made by", author, "Shown in the gallery"),
       field("Description", about, "One line for the gallery")),
     online ? el("div", { id: "person-check" }) : null,
@@ -1581,7 +1581,7 @@ function shelfParts() {
     el("h2", {}, "Add to this screen"),
     el("p", { class: "lead" }, "Click one and it lands on the screen, ready to move."),
     config.screen === "home" && !menu
-      ? el("p", { class: "notice" }, "This Home screen shows no menu. The buttons still move through Music, Settings and the rest, so add a Menu.")
+      ? el("p", { class: "notice" }, "This custom Home drawing has no menu. Echo Mini Player ignores custom Home drawings and keeps its icon menu.")
       : null,
     ...drawer.adding(config.screen),
     el("h3", { class: "keep" }, "On this screen"),
@@ -2547,7 +2547,7 @@ function welcome(returning) {
     startTour(0);
   };
   const card = el("div", { class: "welcome", role: "dialog", "aria-label": "Welcome" },
-    el("h2", {}, "Make your own EchoPod theme"),
+    el("h2", {}, "Make your own Echo Mini Player theme"),
     el("p", {}, "What would you like to begin from?"),
     el("div", { class: "starts" }, FIRST_STARTS.filter((sample) => state.schema.samples.includes(sample)).map((sample) =>
       el("button", { type: "button", onclick: () => begin(sample) },

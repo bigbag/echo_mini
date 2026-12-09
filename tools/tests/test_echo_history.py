@@ -126,7 +126,7 @@ class HistoryTest(unittest.TestCase):
             lines = self.log_lines(root)
         version = echo_history.firmware_version()
         self.assertEqual(["#AUDIOSCROBBLER/1.1\n", "#TZ/UTC\n",
-                          f"#CLIENT/EchoPod {version}\n".replace(" \n", "\n"),
+                          f"#CLIENT/Echo Mini Player {version}\n".replace(" \n", "\n"),
                           f"AC/DC\tBack In Black\tHells Bells\t1\t312\tL\t{NOW - 290}\t\n",
                           f"AC/DC\tBack In Black\tShoot to Thrill\t2\t317\tS\t{NOW - 80}\t\n"],
                          lines)
@@ -217,10 +217,11 @@ class HistoryTest(unittest.TestCase):
     def test_an_existing_log_is_added_to(self):
         with tempfile.TemporaryDirectory() as directory:
             root = self.make_card(directory, [play(1, 1, 0, 200_000)])
-            existing = "#AUDIOSCROBBLER/1.1\n#TZ/UTC\n#CLIENT/Other\nA\tB\tC\t\t100\tL\t5"
+            existing = "#AUDIOSCROBBLER/1.1\n#TZ/UTC\n#CLIENT/EchoPod\nA\tB\tC\t\t100\tL\t5"
             (root / ".scrobbler.log").write_text(existing, encoding="utf-8", newline="\n")
             self.run_tool(root)
             lines = self.log_lines(root)
+        self.assertEqual("#CLIENT/EchoPod\n", lines[2])
         self.assertEqual("A\tB\tC\t\t100\tL\t5\n", lines[3])
         self.assertIn("\tSong\t", lines[4])
 

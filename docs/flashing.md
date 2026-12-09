@@ -1,4 +1,4 @@
-# Flashing EchoPod builds
+# Flashing Echo Mini Player builds
 
 This guide covers all installs: release builds and builds you made yourself. Read it fully before you flash. Before you flash any own build, make sure you can recover the player ([recovery](recovery.md)).
 
@@ -13,18 +13,18 @@ The first install goes through the stock updater. Use the stock file name for yo
 
 Steps:
 
-1. Build the release image. The release preset writes `build/release/HIFIEC90.IMG`. For the 512 MB model, rename the copy to `MINIV898.IMG`. The build writes the same bytes under both names.
+1. Build the release image. The build writes the same bytes to `build/release/HIFIEC90.IMG` and `build/release/MINIV898.IMG`. Use the name for your model.
 2. Remove earlier `HIFIECnn.IMG`, `MINIVnnn.IMG`, and `ECHOMINI.IMG` files from the top level of internal storage. The stock updater selects the highest-numbered image.
 3. While the stock firmware runs, copy the intended image to the top level of internal storage under the stock name.
 4. Compare checksums of the copy against the build output. The two hashes must match.
 5. Unmount both volumes ("ECHO MINI" and the SD card). Eject both drives.
 6. Unplug. Take the microSD card out. Restart the player.
 
-This path has worked from stock 3.7.0 and 3.9.0 with the file copied from Windows. Never install an image built for the other model.
+The source code does not establish which stock firmware versions or host systems have been tested. Never install an image built for the other model.
 
-## Later updates with the EchoPod updater
+## Later updates with the Echo Mini Player updater
 
-The EchoPod updater takes `ECHOMINI.IMG`. It prefers that name over numbered names. This name works only after EchoPod runs. It does not work on the stock firmware.
+The Echo Mini Player updater takes `ECHOMINI.IMG`. It prefers that name over numbered names. This name works only after Echo Mini Player runs. It does not work on the stock firmware.
 
 1. Charge the player first. The updater needs a known charge reading between 3800 mV and 4400 mV, no older than 2 s. It postpones the install ("Update postponed") when the charge is low, high, unknown, or stale. Reconnect USB after charging to retry.
 2. Connect the player. It shows "Computer found". Two drives appear: internal storage ("ECHO MINI") and the SD card.
@@ -49,7 +49,7 @@ Never unplug or power off during "Installing update".
 
 ## Going back to the stock firmware
 
-Copy the stock image for your model with the EchoPod updater. The updater accepts the stock image. Check the model name first. The 8 GB updater refuses the 512 MB image, and the 512 MB updater refuses the 8 GB image.
+Copy the stock image for your model with the Echo Mini Player updater. Check the model name first. The 8 GB updater refuses the 512 MB image, and the 512 MB updater refuses the 8 GB image.
 
 1. Remove earlier update images from the top level of internal storage: `ECHOMINI.IMG`, `HIFIECnn.IMG`, and `MINIVnnn.IMG`. The updater tries `ECHOMINI.IMG` before numbered files.
 2. Copy the stock image to the top level of internal storage: `HIFIECnn.IMG` for the 8 GB model, `MINIVnnn.IMG` for the 512 MB model.
@@ -61,9 +61,9 @@ When the player does not start at all, use [maskrom recovery](recovery.md) inste
 
 ## Fallback: a direct maskrom write (experts only)
 
-Use this only when neither the stock updater nor the EchoPod updater takes the file. This writes raw slots. Verify your model layout first. Wrong sectors destroy the firmware.
+Use this only when neither the stock updater nor the Echo Mini Player updater takes the file. This writes raw slots. Verify your model layout first. Wrong sectors destroy the firmware.
 
-The commands below use the measured 8 GB layout: slot 1 at rockusb sector 0, slot 2 at sector 69632 (`0x11000`). Do not use these sector numbers for the 512 MB model or Neo. Read both first sectors before any write. Each must be 512 bytes with `RKnanoFW` at offset `0x1F8`.
+The commands below use the measured 8 GB layout: slot 1 at rockusb sector 0, slot 2 at sector 69632 (`0x11000`). Do not use these sector numbers for the 512 MB model or Neo. Confirm the slot locations from your player's layout before you write. Read both first sectors. Each must be 512 bytes with `RKnanoFW` at offset `0x1F8`. These signatures alone do not prove the slot locations.
 
 1. Build the release image and cut the slot contents:
 

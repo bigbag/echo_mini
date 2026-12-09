@@ -1,6 +1,6 @@
 # User guide
 
-This guide covers this fork only. For scope see [firmware](firmware.md). For install see [flashing](flashing.md). For unbrick see [recovery](recovery.md). For limits see [known issues](known-issues.md). The interface uses English only with Icons. There is no style selector.
+This guide covers Echo Mini Player. For scope see [firmware](firmware.md). For install see [flashing](flashing.md). For recovery see [recovery](recovery.md). For limits see [known issues](known-issues.md). The interface uses English and icons only.
 
 ## Home
 
@@ -14,17 +14,28 @@ When enabled, the clock appears on the right, just before the battery indicators
 
 File names ignore ASCII letter case. Other characters use Unicode code-point order, without locale-specific collation. Equal numeric names use the full original name as a tie-break. Large directories need another scan when the cached window changes; playback stays serviced.
 
+![File manager](images/file-manager.png)
+
+Screenshots use the player renderer in the simulator with sample files. They are not device photographs.
+
 ## Startup
 
-The default Start screen is Now Playing. It opens the last file paused at its saved position. If the resume record is unavailable, the player uses the newest Recent entry. A missing file leaves the player on Home. It does not try older Recent entries in turn.
+The default Start screen is Now Playing. It opens the last file paused at its saved position. If the resume record cannot restore a track, the player tries the newest Recent entry. If that entry also fails, the player stays on Home. It does not try older Recent entries.
 
 Start screen offers Main menu, Now Playing, and Folders. Folders opens File manager. Older Music start choices use Folders.
 
 ## Playback
 
+![Now Playing](images/now-playing.png)
+
 - Play pauses or resumes. Hold Play on Now Playing to enter seek. Then tap + or - for 5 s steps. Hold + or - for 15 s steps. Play confirms the position. Back cancels it.
-- Volume rocker use follows Settings → Buttons → Volume buttons. The default taps change volume and holds skip tracks. Right after a tap, a hold keeps changing volume.
-- Audiobook and podcast folders use 30 s forward and 15 s back jumps with held Vol+ and Vol- on Now Playing.
+- Settings → Buttons → Volume buttons selects the rocker action on Now Playing and when the screen is off:
+  - **Tap: volume, hold: skip** is the default.
+  - **Tap: skip, hold: volume** switches tracks on a tap.
+  - **Tap: volume, hold: seek** seeks in 5 s steps while held.
+- On Now Playing, a hold soon after a volume tap continues to change volume in the two tap-volume modes.
+- Settings → Buttons → Menu button → Next track makes a Menu tap skip forward on Now Playing and when the screen is off. On Now Playing, hold Menu to open Up Next. The default Menu action opens Up Next on a tap and Equalizer on a hold.
+- Put audiobooks and podcasts in a top-level `Audiobooks` or `Podcasts` folder on the microSD card. For these tracks, skip commands jump 30 s forward or 15 s back instead of switching tracks. This includes rocker and Menu skip commands. Shuffle is disabled for these tracks.
 - For books of separate files set Shuffle to Off and Repeat to Off. Start from File manager plays that file, then the rest of that folder in order, then it stops. It does not enter nearby folders.
 - Settings → Playback → Folder order selects File names, Disc / Track, Title, or Newest first. Title uses the tag title, or the name-derived title when the tag is absent. Newest first uses the file modification date; files without a date come last. Equal titles or dates use file name order. The choice applies when you open a new queue. File manager always shows natural name order. CUE and M3U keep their entry order.
 - Shuffle Songs shuffles the current queue. Repeat offers Off, One, or All. The queue stays in the playing folder or playlist when you browse elsewhere.
@@ -62,12 +73,14 @@ Start screen offers Main menu, Now Playing, and Folders. Folders opens File mana
 
 - USB mode is Storage, DAC, or Charge only. DAC is UAC1 at 44.1 or 48 kHz, 16 or 24 bit, without EQ. Music stops in DAC mode. Drives do not appear in DAC mode.
 - For copies, connect the player, copy to card or internal storage, eject both drives, then unplug. If unplug comes first, changes can be lost and the player warns.
-- Power toggles the screen, and any key lights it again. The screen also follows Settings → Display → Screen timeout (10 s through 5 min, or Never). Brightness offers levels 1 through 10.
+- Power toggles the screen. When the screen is off, Play and the volume buttons still control playback. Menu also controls playback when Menu button is set to Next track. Other keys do not turn the screen on. The screen also follows Settings → Display → Screen timeout (10 s through 5 min, or Never). Brightness offers levels 1 through 10.
 - Auto off offers Off, 1, 5, or 10 min without a key press. It never acts while music plays or while USB supplies power.
 - Hold Power to turn the player off. Settings → Buttons → Power on selects Press or Hold for the next start.
 - The player charges on USB, on or off. The charge screen shows the level for 5 s, and then it goes dark. Any key shows it again. Start with a charged battery, because firmware checks voltage before install.
 
 ## Settings kept
+
+![Settings](images/settings.png)
 
 - Shuffle, Repeat, Bluetooth, Equalizer, and Sleep timer sit at the top of Settings. Theme and Accent color stay separate. Portrait values show below labels.
 - Use Start screen to select the startup screen. See [Startup](#startup).

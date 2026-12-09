@@ -87,7 +87,7 @@ def clock(milliseconds):
 
 def main(arguments=None):
     parser = argparse.ArgumentParser(
-        description="List the audiobook and podcast bookmarks EchoPod keeps on a card.")
+        description="List the audiobook and podcast bookmarks Echo Mini Player keeps on a card.")
     parser.add_argument("card", help="the card's root folder, for example E:\\ or /media/card")
     parser.add_argument("--finished", action="store_true",
                         help="print only the paths of finished episodes and books, one per line")

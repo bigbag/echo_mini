@@ -143,7 +143,7 @@ static const FadeTiming SPLASH_TIMING = {.fade_ms = 300, .hold_ms = 200, .rising
 static const uint32_t SCREEN_ON_CLOCK_MHZ = 200;
 static const uint32_t IDLE_CLOCK_MHZ = 96;
 static const FadeTiming GOODBYE_TIMING = {.fade_ms = 600, .hold_ms = 400, .rising = false};
-static const char SPLASH_TEXT[] = "EchoPod";
+static const char SPLASH_TEXT[] = "Echo Mini Player";
 static const char GOODBYE_TEXT[] = "Goodbye";
 static const char START_CODE_MISSING[] = "Start-up code missing: reinstall the update";
 
@@ -925,7 +925,7 @@ static void report_card_files(CardFilesReport files, uint32_t now_ms)
 
 static void show_card_setup(void)
 {
-    app_show_notice("EchoPod", i18n_text(STR_BOOT_CARD_SETUP));
+    app_show_notice(SPLASH_TEXT, i18n_text(STR_BOOT_CARD_SETUP));
 }
 
 ECHO_STARTUP_CODE static void apply_language(void)
@@ -1000,7 +1000,7 @@ void app_startup_return(void)
 static void refuse_to_start(void)
 {
     bool updated = hal_system_restart_pending();
-    app_show_notice("EchoPod", updated ? i18n_text(STR_RESTART_NEEDED) : START_CODE_MISSING);
+    app_show_notice(SPLASH_TEXT, updated ? i18n_text(STR_RESTART_NEEDED) : START_CODE_MISSING);
     app.now_ms = hal_clock_milliseconds();
 }
 

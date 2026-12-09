@@ -1,15 +1,14 @@
-# EchoPod release notes
+# Release notes
 
-The numbered sections record upstream EchoPod releases.
-They can describe features and instructions that this fork changes.
+## Unreleased: Echo Mini Player
+
+These changes describe the current fork. The numbered sections below record historical upstream EchoPod releases, not current instructions.
 See [Firmware](firmware.md), [User guide](user-guide.md), and [Flashing](flashing.md) for current behavior.
-
-## Unreleased fork changes
 
 - Music, indexed lists, Favorites, Cover Flow, library scans, and echo-sync are removed. File manager opens audio directly.
 - Folder queues stay independent of the visible browser. CUE and M3U lists resolve files when opened.
 - Recent and resume use paths. Existing Recent entries and audiobook bookmarks migrate without a library database.
-- Covers and ReplayGain come from file tags. Artwork decoding uses a bounded workspace.
+- Covers come from file tags or image files beside the track. ReplayGain comes from file tags. Artwork decoding uses a bounded workspace.
 - Settings version 12 migrates old start-screen and shuffle choices.
 - Opus packets up to 120 ms are supported.
 - The player stops startup if required firmware code cannot load. Neo boot diagnostics show the failure before the player stops.

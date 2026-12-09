@@ -1,11 +1,11 @@
 # The gallery service
 
-A small Cloudflare Worker behind two things on the theme site:
+This optional Cloudflare Worker provides two features for a theme site:
 
-- **Send to the gallery** in the editor. The Worker checks the theme, then opens a pull request that adds `themes/<file>.toml`. The `themes` workflow checks and draws it as for any pull request and shows the picture in a comment, and merging it is what puts it in the gallery.
-- **Likes** in the gallery. One like for each theme from each browser, counted in a D1 database.
+- **Send to the gallery** checks a submission and opens a pull request that adds `themes/<file>.toml` to the configured repository.
+- **Likes** stores one like per theme and browser in a D1 database.
 
-The site works without it: with no service address the editor shows the by-hand steps and the gallery shows no hearts.
+Without a service address, the editor shows the manual sharing steps and the gallery shows no hearts. The checked-in `wrangler.jsonc` points to the upstream EchoPod repository and site. Change its repository, branch, index and allowed origins to operate a service for this fork.
 
 ## What it accepts
 
@@ -33,7 +33,7 @@ It only ever writes `themes/<file>.toml`, on a branch of its own named `gallery/
 - For a like: the theme, a random id the browser made, the day, and the address it came from scrambled with `VOTER_SALT`.
 - For a sent theme: the same scrambled address, the day, the file name and the pull request's number.
 
-No names, accounts or plain addresses.
+The database stores no plain addresses or accounts. Theme submissions contain the author and description supplied by the sender.
 
 ## Trying it on your own computer
 
@@ -55,7 +55,7 @@ node web/editor/test_gallery_service.mjs
 Once, by whoever runs the gallery. Wrangler runs with `npx wrangler` from this folder.
 
 1. **A GitHub App.** Create one under the account that owns the repository, with repository permissions **Contents: read and write** and **Pull requests: read and write**, no webhook, installable only on that account. Install it on this repository alone. Note the App ID, generate a private key, and take the installation's number from the address of its settings page.
-2. **A Turnstile widget.** Create one in the Cloudflare dashboard for the site's host name (`basilskywalk.github.io`). Note its site key and its secret key.
+2. **A Turnstile widget.** Create one in the Cloudflare dashboard for your site's host name. Note its site key and secret key.
 3. **The database.**
 
    ```sh
@@ -68,7 +68,7 @@ Once, by whoever runs the gallery. Wrangler runs with `npx wrangler` from this f
    npx wrangler d1 migrations apply echopod-gallery --remote
    ```
 
-4. **The settings.** Fill `GITHUB_APP_ID` and `GITHUB_INSTALLATION_ID` in `wrangler.jsonc`. Then the three secrets, each asked for when the command runs:
+4. **The settings.** Set `ALLOWED_ORIGINS`, `GALLERY_INDEX`, `GITHUB_REPOSITORY`, `GITHUB_BRANCH`, `GITHUB_APP_ID` and `GITHUB_INSTALLATION_ID` in `wrangler.jsonc` for your deployment. Then add the three secrets:
 
    ```sh
    npx wrangler secret put GITHUB_APP_PRIVATE_KEY
@@ -83,6 +83,6 @@ Once, by whoever runs the gallery. Wrangler runs with `npx wrangler` from this f
    npx wrangler deploy
    ```
 
-6. **Tell the site.** In the repository's settings, under Actions variables, set `GALLERY_SERVICE` to the Worker's address and `GALLERY_TURNSTILE` to the Turnstile site key, then run the `themes` workflow. Clearing `GALLERY_SERVICE` and running it again turns both features off.
+6. **Tell the site.** In the repository's Actions variables, set `GALLERY_SERVICE` to the Worker's address and `GALLERY_TURNSTILE` to the Turnstile site key. Set `THEME_SITE` to `on` to publish the site, then run the `themes` workflow. Clear `GALLERY_SERVICE` and run it again to turn both features off.
 
 After the first theme is sent, check that the `themes` workflow ran on its pull request and that its picture appeared in a comment. The pictures are kept on a branch of their own, `gallery-previews`, which the workflow makes the first time.

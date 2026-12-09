@@ -2999,7 +2999,7 @@ static bool log_after_a_play(bool history_on)
         (void)scrobbler_log_write(history, hal_system_version());
     }
     const char *log = (const char *)fake_hal_file_bytes(SCROBBLER_LOG_PATH, &size);
-    static const char HEADER[] = "#AUDIOSCROBBLER/1.1\n#TZ/UTC\n#CLIENT/EchoPod test\n";
+    static const char HEADER[] = "#AUDIOSCROBBLER/1.1\n#TZ/UTC\n#CLIENT/Echo Mini Player test\n";
     if (log == NULL) {
         return false;
     }

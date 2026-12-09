@@ -6,7 +6,7 @@ External components keep their own licenses. See [the library index](lib/README.
 - **[ReChord](https://github.com/brnomt/ReChord)** (GPL-3.0): Echo Mini hardware research, drivers, and recovery instructions. See [Device specifications](docs/device-specifications.md).
 - **The livetrack.club Echo Mini debrick guide**, on which the maskrom recovery steps build.
 - **[libmad](https://codeberg.org/tenacityteam/libmad)** 0.16.4, by Underbit Technologies and the Tenacity team (GPL-2.0-or-later): the MP3 decoder on the player (`lib/libmad`).
-- **[Apple Lossless Audio Codec](https://github.com/macosforge/alac)** by Apple (Apache-2.0): EchoPod's own ALAC decoder (`src/codec/alac.c`) follows its reference decoder's algorithm; no Apple code is included.
+- **[Apple Lossless Audio Codec](https://github.com/macosforge/alac)** by Apple (Apache-2.0): the project's ALAC decoder (`src/codec/alac.c`) follows its reference decoder's algorithm; no Apple code is included.
 - **[FAAD2](https://github.com/knik0/faad2)** 2.11.4, by M. Bakker, Nero AG and the FAAD2 contributors (GPL-2.0-or-later): the AAC decoder on the player and in the simulator (`lib/faad2`, built fixed-point and AAC-LC only).
 - **[Opus](https://opus-codec.org)** 1.6.1, by the Xiph.Org Foundation, Skype, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding and Erik de Castro Lopo (BSD-3-Clause): the Opus decoder on the player and in the simulator (`lib/opus`, built fixed-point, decoder only).
 - **[Tremor](https://gitlab.xiph.org/xiph/tremor)** 1.0.0 (lowmem), by the Xiph.Org Foundation (BSD-3-Clause), as patched in [echo-mini-newfw](https://github.com/berettavexee/echo-mini-newfw): the integer Ogg Vorbis decoder in `lib/tremor`, with its adapter in `src/platform/vorbis`.
@@ -20,4 +20,4 @@ External components keep their own licenses. See [the library index](lib/README.
 - **velppa ([velppa](https://github.com/velppa))**: the comparison with FiiO's 4.0.0 firmware behind 0.9.1 (issue 12), made with Claude Code.
 - **[pid.codes](https://pid.codes)**: the USB vendor ID `1209`.
 
-Snowsky and FiiO are trademarks of their owners. EchoPod isn't made, endorsed or supported by FiiO.
+Snowsky and FiiO are trademarks of their owners. Echo Mini Player is not made, endorsed or supported by FiiO.

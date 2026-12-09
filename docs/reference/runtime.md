@@ -15,12 +15,12 @@ Outer header: magic `0x76543210`, fw size `0x44C000`, build tag, fw1 end, firmwa
 | Region | Address or offset | Content |
 |---|---|---|
 | Code window | `0x2666C` bytes max | Core 0 code |
-| `.bss` end | below `0x0304C000` | Zero-init data |
+| `.data`, `.bss`, `.noinit` end | at or below `0x0304C000` | Data RAM limit |
 | Code + `.data` + `.bss` | at most 437600 bytes | Boot ROM load limit |
 | Row-0 end | `0x030771D4` | Code stays below |
 | `.data` | 8 bytes | Entry vector only |
 | High RAM window | `0x0307A000`, `0x11A00` bytes (first window of the 148 KB high-RAM area to `0x0309F000`) | Scratch, overlays, decode buffers (the glyph cache lives in `GLYPH_RAM` at `0x03091000`) |
-| Faces `.np_faces` | `0x0308BA00`–`0x0308EFFF`, `ENPF` | Now Playing faces entry |
+| Faces and startup window | `0x0308BA00`–`0x0308EFFF`, `ENPF` / `ESTP` | Now Playing faces and startup overlays |
 | Language RAM | `0x0308F000`, 8 KB | English pack |
 | Resident `.resident` | `0x03099800`, 22 KB, `ERES` | Read-only tables, image offset `0x238200` |
 | USB overlay | linked `0x0307A000`, `EUSB`, image `0x43C000`, 64 KB max | Storage, DAC, updater, scrobbler |

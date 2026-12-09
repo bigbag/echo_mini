@@ -899,7 +899,7 @@ def parse_arguments(argv):
                         help="device ELF with .code at 0x03050000 and .data at 0x03004000")
     parser.add_argument("--nm", default="arm-none-eabi-nm",
                         help="the nm that attributes the faces region's symbols to sources")
-    parser.add_argument("--brand", default="EchoPod")
+    parser.add_argument("--brand", default="ECHOMINI")
     parser.add_argument("--build-tag", help="defaults to the short git commit, + when dirty")
     parser.add_argument("--date", type=parse_date, help="YYYY-MM-DD; defaults to today")
     parser.add_argument("--usb-overlay", type=Path,

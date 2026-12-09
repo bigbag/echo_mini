@@ -72,7 +72,7 @@ If the virtual environment uses `Scripts/python.exe`, set both
 | `make test` | Build and run the CTest `fast` group. This does not check the firmware. |
 | `make check` | Check formatting, source rules, section rules, image-tool tests, and the English text pack. |
 | `make release` | Build firmware with basic Diagnostics. |
-| `make gh-release VERSION=X.Y.Z` | Tag the current commit and push the tag. GitHub builds and publishes both Echo Mini images. |
+| `make gh-release VERSION=X.Y.Z` | Tag the current commit and push the tag. GitHub builds and publishes both Echo Mini Player image names. |
 | `make device` | Build firmware with developer Diagnostics. |
 | `make size` | Report device memory regions and their limits. |
 | `make web` | Build the WebAssembly theme preview. |

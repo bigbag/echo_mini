@@ -33,7 +33,7 @@ Playback uses an absolute audio path and an optional CUE range. It does not use 
 - A raw audio file starts a queue for its parent folder.
 - A CUE source supplies track titles and CD-frame ranges.
 - An M3U source supplies ordered file paths.
-- Folder queues use File names, Disc / Track, Title, or Newest first.
+- Folder playback offers File names, Disc / Track, Title, and Newest first.
 - CUE and M3U retain source order unless the user selects shuffle.
 - Normal next/previous uses bounded current-folder enumeration. There is no recursive or background card scan.
 
@@ -109,7 +109,7 @@ Themes, glyph packs, and Now Playing scenes keep their existing formats. The Web
 
 Device modules do not allocate from the heap. Buffers have fixed capacities. The core 0 stack is 16 KiB. Queue readers share the unused cover-workspace tail. Decoding keeps sorted page keys in a bounded stack backup and restores them afterward.
 
-Image and memory limits remain hard gates. Code stays below the row-0 end. `.bss` ends below `0x0304C000`. Code, `.data`, and `.bss` together fit 437,600 bytes. `.data` holds only the 8-byte entry vector.
+Image and memory limits remain hard gates. Code stays below the row-0 end. `.data`, `.bss`, and `.noinit` end at or below `0x0304C000`. Code, `.data`, and `.bss` together fit 437,600 bytes. `.data` holds only the 8-byte entry vector.
 
 Metadata code shares the glyph table and font-cache window. A lease blocks font and theme access while that code runs. The next glyph or theme access reloads the table and resets the cache. Image decode code shares the Now Playing faces window and cannot replace active startup or face code. Neither module borrows audio memory. Their image payloads use part of the former rescan slot.
 

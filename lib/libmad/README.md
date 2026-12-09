@@ -5,6 +5,8 @@ Copyright (C) 2021-2023 Tenacity Team and Contributors
 `$Id: README,v 1.4 2004/01/23 09:41:32 rob Exp $`
 
 ---
+This repository includes selected libmad sources, not the complete upstream distribution. The root CMake build generates `mad.h` from `mad.h.in` and builds the device decoder. The standalone build and example instructions below describe upstream libmad and do not apply to this copy.
+
 
 # Introduction
 

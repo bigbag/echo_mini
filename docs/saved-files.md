@@ -18,8 +18,9 @@ Do not delete `/.echo` to fix an unreadable audio file. That directory contains 
 | `clock.bin` | Optional time and UTC-offset record. |
 | `update.bin` | Last firmware update result. |
 | `theme.bin` | Selected theme state. |
+| `history-exported.txt` | Last listening-history export position, when exported. |
 
-The engine creates missing files before use. It grows undersized files without clearing their previous contents. Files can contain unused reserved space after their records.
+At startup, the engine creates and reserves space for its state files and `theme.bin`. It grows undersized files without clearing their previous contents. Files can contain unused reserved space after their records. Other files are created when needed.
 
 ## Settings
 

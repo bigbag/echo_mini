@@ -15,6 +15,11 @@ Re-check playback, pause, seek, resume, folder and playlist navigation, USB stor
 - Confirm DMA and core 1 stop before their memory is reused.
 - Host tests do not prove power-loss safety or rollback on odd slot layouts.
 
+## Screen-off button lock
+
+The screen-off button lock works during playback on an 8 GB Echo Mini with build `c4657d0`, as confirmed by its owner. See [controls](user-guide.md#usb-and-power).
+The lock in USB DAC mode, on the 512 MB model, and on Neo still needs separate hardware checks.
+
 ## Not supported
 
 - The player has no WebM, WMA, DSD, or NTFS/ext support. Convert WebM Opus with `ffmpeg -i in.webm -c copy out.opus`.

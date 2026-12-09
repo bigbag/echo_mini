@@ -14,6 +14,7 @@ typedef struct PowerPolicy {
     uint32_t auto_off_ms;
     uint32_t awake_ms;
     bool menu_is_media;
+    bool lock_when_off;
 } PowerPolicy;
 
 typedef struct PowerKeyOutcome {

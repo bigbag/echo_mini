@@ -272,7 +272,7 @@ static void dim_when_idle(void)
 static bool user_left(void)
 {
     for (;;) {
-        AppDacKey key = app_dac_next_key();
+        AppDacKey key = app_dac_next_key(!screen_dark);
         if (key == APP_DAC_KEY_SCREEN) {
             light_screen(screen_dark);
             continue;

@@ -24,11 +24,11 @@ At startup, the engine creates and reserves space for its state files and `theme
 
 ## Settings
 
-`settings.bin` uses `EMST` magic and version 12. The record has 52 bytes. Its checksum covers bytes 0–47. Retired option slots keep their positions. Bytes 18 and 45 stay reserved.
+`settings.bin` uses `EMST` magic and version 13. The record has 52 bytes. Its checksum covers bytes 0–47. Retired option slots keep their positions. Byte 45 stores the screen-off lock (0: Off, 1: On). Bytes 18 and 46–47 stay reserved.
 
-Versions 1–11 migrate on load. Removed Music start choices become File manager. The old Views choice remains Views. Album shuffle becomes song shuffle. Other settings retain their values.
+Versions 1–12 migrate on load with the screen-off lock set to Off. Removed Music start choices become File manager. The old Views choice remains Views. Album shuffle becomes song shuffle. Other settings retain their values.
 
-Older firmware does not read version 12. It uses defaults after a downgrade.
+Older firmware does not read version 13. It uses defaults after a downgrade.
 
 ## Playback locations
 

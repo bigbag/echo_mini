@@ -40,6 +40,9 @@ void power_policy_set_timeout(PowerPolicy *policy, uint32_t timeout_ms)
 
 PowerKeyOutcome power_policy_key(PowerPolicy *policy, KeyEvent event, uint32_t now_ms)
 {
+    if (policy->lock_when_off && !policy->display_on && event.key != KEY_POWER) {
+        return outcome(true, false, false);
+    }
     policy->last_activity_ms = now_ms;
     policy->awake_ms = now_ms;
     if (event.key == KEY_POWER) {

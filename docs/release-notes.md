@@ -9,7 +9,7 @@ See [Firmware](firmware.md), [User guide](user-guide.md), and [Flashing](flashin
 - Folder queues stay independent of the visible browser. CUE and M3U lists resolve files when opened.
 - Recent and resume use paths. Existing Recent entries and audiobook bookmarks migrate without a library database.
 - Covers come from file tags or image files beside the track. ReplayGain comes from file tags. Artwork decoding uses a bounded workspace.
-- Settings version 12 migrates old start-screen and shuffle choices.
+- Settings version 13 preserves old playback choices and adds an optional screen-off button lock. The lock defaults to Off. When enabled, only Power works with the screen off, including in USB DAC mode.
 - Opus packets up to 120 ms are supported.
 - The player stops startup if required firmware code cannot load. Neo boot diagnostics show the failure before the player stops.
 - The memory test restores firmware code and UI text before it returns.

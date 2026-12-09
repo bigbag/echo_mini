@@ -35,7 +35,7 @@ static const char *const DISPLAY[] = {"Theme",
                                       "Shuffle and repeat icons"};
 static const char *const PLAYBACK[] = {"Start screen", "Lyrics", "Listen history", "Folder order"};
 static const char *const BUTTONS[] = {"Volume buttons", "Swap volume buttons", "Menu button",
-                                      "Power on"};
+                                      "Power on", "Lock when screen off"};
 static const char *const SYSTEM[] = {"Date & time", "Auto off", "USB mode", "Ask when connected"};
 
 typedef struct GroupRows {
@@ -407,6 +407,24 @@ static void folder_order_choices_can_be_selected_and_saved(void)
     }
 }
 
+static void screen_off_lock_can_be_selected_and_saved(void)
+{
+    SettingsStore store;
+    start_with_theme(&store, THEME_DARK);
+    open_group(SETTINGS_BUTTONS);
+    screens.rows[4].select(screens.rows[4].context);
+    CHECK_EQUAL(2, screens.choice.model.count(&screens.choice));
+    CHECK(strcmp("Off", screens.choice.model.label(&screens.choice, 0)) == 0);
+    CHECK(strcmp("On", screens.choice.model.label(&screens.choice, 1)) == 0);
+    CHECK_EQUAL(0, screens.choice.config.current(screens.choice.config.context));
+    screens.choice.config.choose(screens.choice.config.context, 1);
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    Settings decoded;
+    settings_encode(&store.settings, bytes);
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    CHECK_EQUAL(1, decoded.options[OPTION_SCREEN_OFF_LOCK]);
+}
+
 int main(void)
 {
     const TestCase cases[] = {
@@ -428,6 +446,7 @@ int main(void)
         TEST_CASE(hidden_rows_leave_the_other_display_rows_in_place),
         TEST_CASE(legacy_start_shows_now_playing_and_can_select_main_menu),
         TEST_CASE(folder_order_choices_can_be_selected_and_saved),
+        TEST_CASE(screen_off_lock_can_be_selected_and_saved),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

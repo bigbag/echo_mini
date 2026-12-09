@@ -85,7 +85,7 @@ Lyrics use a same-stem UTF-8 `.lrc` or `.LRC` file. Reads are bounded to 64 KiB,
 
 Resume and Recent use checksummed banks. The first new Recent bank starts after both legacy banks. A failed migration write leaves the old records readable.
 
-The settings format is version 12, 52 bytes. Versions 1–11 load through migration. Removed Music start choices become File manager. Old album shuffle becomes song shuffle. Retired option slots keep their byte positions.
+The settings format is version 13, 52 bytes. Versions 1–12 load through migration with the screen-off lock disabled. Removed Music start choices become File manager. Old album shuffle becomes song shuffle. Retired option slots keep their byte positions.
 
 Internal files use the `/:internal` prefix. Other audio paths refer to microSD. Application file writes to internal storage remain blocked. USB Storage and the updater use separate block-write paths.
 

@@ -35,7 +35,7 @@ typedef enum AppDacKey {
 } AppDacKey;
 
 uint32_t app_dac_keys_start(void);
-AppDacKey app_dac_next_key(void);
+AppDacKey app_dac_next_key(bool screen_on);
 void app_dac_keys_stop(void);
 void app_choice_show(const char *title, const StringId *options, int count, int current,
                      int cancelled);

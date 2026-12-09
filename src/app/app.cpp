@@ -278,6 +278,7 @@ static void follow_orientation(void)
         app.frame_stable = false;
     }
     app.power.menu_is_media = app.settings.settings.options[OPTION_MENU_KEY] == MENU_KEY_NEXT;
+    app.power.lock_when_off = app.settings.settings.options[OPTION_SCREEN_OFF_LOCK] != 0;
 }
 
 static Key oriented_key(HalKeyTransition transition)
@@ -579,7 +580,7 @@ static bool neo_volume_key(KeyEvent *event)
         return false;
     }
     bool volume = event->key == KEY_VOLUME_UP || event->key == KEY_VOLUME_DOWN;
-    if (!volume || !app.display_on || top_screen()->hold_volume_keys) {
+    if (!volume || !app.power.display_on || top_screen()->hold_volume_keys) {
         return false;
     }
     player_change_volume(&app.session.player(), event->key == KEY_VOLUME_UP ? 1 : -1);
@@ -879,6 +880,7 @@ ECHO_STARTUP_CODE static void start_playback(void)
 static void start_hardware(uint32_t now_ms)
 {
     power_policy_init(&app.power, settings_screen_timeout_ms(&app.settings.settings), now_ms);
+    app.power.lock_when_off = app.settings.settings.options[OPTION_SCREEN_OFF_LOCK] != 0;
     power_policy_set_auto_off(&app.power, settings_auto_off_ms(&app.settings.settings), now_ms);
     settings_store_apply_hardware(&app.settings.settings);
     equalizer_store_apply(&app.equalizer);
@@ -1104,13 +1106,17 @@ static AppDacKey dac_key_for(KeyEvent event, uint32_t now_ms)
     return key;
 }
 
-AppDacKey app_dac_next_key(void)
+ECHO_RESIDENT_CODE AppDacKey app_dac_next_key(bool screen_on)
 {
     uint32_t now_ms = hal_clock_milliseconds();
     read_input();
     key_tracker_update(&app.keys, now_ms);
     KeyEvent event;
     while (key_tracker_next_event(&app.keys, &event)) {
+        if (!screen_on && app.settings.settings.options[OPTION_SCREEN_OFF_LOCK] &&
+            event.key != KEY_POWER) {
+            continue;
+        }
         AppDacKey key = dac_key_for(event, now_ms);
         if (key != APP_DAC_KEY_NONE) {
             return key;

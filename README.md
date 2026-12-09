@@ -25,6 +25,7 @@ Actual player UI, rendered by the simulator with sample files. See the [user gui
 - Provides EQ presets, custom EQ, ReplayGain, shuffle, repeat, and a sleep timer.
 - Shows cover art and LRC lyrics. Supports themes, accent colors, and landscape or portrait layouts.
 - Offers USB Storage, USB DAC (44.1/48 kHz, 16/24-bit), Charge only, and Bluetooth headphone playback.
+- Offers an optional [screen-off button lock](docs/user-guide.md#usb-and-power). Only Power remains active on the player.
 
 A microSD card stores settings and saved positions.
 See [Firmware](docs/firmware.md) and [Known issues](docs/known-issues.md) for format and device limits.

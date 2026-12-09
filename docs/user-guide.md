@@ -73,7 +73,8 @@ Start screen offers Main menu, Now Playing, and Folders. Folders opens File mana
 
 - USB mode is Storage, DAC, or Charge only. DAC is UAC1 at 44.1 or 48 kHz, 16 or 24 bit, without EQ. Music stops in DAC mode. Drives do not appear in DAC mode.
 - For copies, connect the player, copy to card or internal storage, eject both drives, then unplug. If unplug comes first, changes can be lost and the player warns.
-- Power toggles the screen. When the screen is off, Play and the volume buttons still control playback. Menu also controls playback when Menu button is set to Next track. Other keys do not turn the screen on. The screen also follows Settings → Display → Screen timeout (10 s through 5 min, or Never). Brightness offers levels 1 through 10.
+- Power toggles the screen. With Lock when screen off set to Off, Play and the volume buttons still control playback in the dark. Menu also controls playback when Menu button is set to Next track. Other keys do not turn the screen on. The screen also follows Settings → Display → Screen timeout (10 s through 5 min, or Never). Brightness offers levels 1 through 10.
+- Settings → Buttons → Lock when screen off defaults to Off. Set it to On to block all player buttons except Power while the screen is off. A Power tap wakes the screen. Playback continues. This also blocks volume and media keys in USB DAC mode until Power wakes its screen. Headphone controls are not locked.
 - Auto off offers Off, 1, 5, or 10 min without a key press. It never acts while music plays or while USB supplies power.
 - Hold Power to turn the player off. Settings → Buttons → Power on selects Press or Hold for the next start.
 - The player charges on USB, on or off. The charge screen shows the level for 5 s, and then it goes dark. Any key shows it again. Start with a charged battery, because firmware checks voltage before install.

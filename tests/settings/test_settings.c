@@ -434,6 +434,8 @@ static void the_new_options_default_to_their_first_choice(void)
     CHECK_EQUAL(CLOCK_OFF, settings.options[OPTION_CLOCK]);
     CHECK_EQUAL(2, settings_option_count(OPTION_PLAY_MODE_ICONS));
     CHECK_EQUAL(PLAY_MODE_ICONS_OFF, settings.options[OPTION_PLAY_MODE_ICONS]);
+    CHECK_EQUAL(2, settings_option_count(OPTION_SCREEN_OFF_LOCK));
+    CHECK_EQUAL(0, settings.options[OPTION_SCREEN_OFF_LOCK]);
     CHECK_EQUAL(TIME_ZONE_UNSET, settings.options[OPTION_TIME_ZONE]);
     CHECK_EQUAL(TIME_ZONE_OPTION_COUNT, settings_option_count(OPTION_TIME_ZONE));
     CHECK_EQUAL(106, TIME_ZONE_OPTION_COUNT);
@@ -543,6 +545,40 @@ static void folder_order_modes_survive_save_and_reject_unknown_values(void)
     settings.options[OPTION_FOLDER_ORDER] = 4;
     settings_encode(&settings, bytes);
     CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+}
+
+static void screen_off_lock_round_trips_and_rejects_invalid_values(void)
+{
+    Settings settings = settings_defaults();
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    Settings decoded;
+    settings.options[OPTION_SCREEN_OFF_LOCK] = 1;
+    settings_encode(&settings, bytes);
+    CHECK_EQUAL(13, bytes[VERSION_FIELD]);
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    CHECK_EQUAL(1, decoded.options[OPTION_SCREEN_OFF_LOCK]);
+    settings.options[OPTION_SCREEN_OFF_LOCK] = 2;
+    settings_encode(&settings, bytes);
+    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+}
+
+static void older_files_ignore_the_screen_off_lock_reserved_byte(void)
+{
+    Settings settings = settings_with_every_option_at_its_top();
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    for (int version = 10; version <= 12; version++) {
+        settings_encode(&settings, bytes);
+        bytes[VERSION_FIELD] = (uint8_t)version;
+        bytes[OPTIONS_FIELD + OPTION_SCREEN_OFF_LOCK] = 0xFF;
+        put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
+        Settings decoded;
+        CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+        check_same_values(&settings, &decoded);
+        for (int option = 0; option < OPTION_SCREEN_OFF_LOCK; option++) {
+            CHECK_EQUAL(settings.options[option], decoded.options[option]);
+        }
+        CHECK_EQUAL(0, decoded.options[OPTION_SCREEN_OFF_LOCK]);
+    }
 }
 
 static void a_version_8_file_is_saved_again_in_the_current_format(void)
@@ -673,9 +709,10 @@ static void a_version_10_file_ignores_the_reserved_style_byte(void)
     Settings decoded;
     CHECK(settings_decode(bytes, sizeof bytes, &decoded));
     check_same_values(&settings, &decoded);
-    for (int option = 0; option < SETTINGS_OPTION_COUNT; option++) {
+    for (int option = 0; option < OPTION_SCREEN_OFF_LOCK; option++) {
         CHECK_EQUAL(settings.options[option], decoded.options[option]);
     }
+    CHECK_EQUAL(0, decoded.options[OPTION_SCREEN_OFF_LOCK]);
 }
 
 static void retired_styles_preserve_settings_and_are_reserved_on_save(void)
@@ -685,14 +722,16 @@ static void retired_styles_preserve_settings_and_are_reserved_on_save(void)
     const uint8_t styles[] = {0, 1, 0xFF};
     for (unsigned int index = 0; index < sizeof styles; index++) {
         settings_encode(&settings, bytes);
+        bytes[VERSION_FIELD] = 11;
         bytes[45] = styles[index];
         put_checksum(bytes, OPTIONS_CHECKSUM_FIELD);
         Settings decoded;
         CHECK(settings_decode(bytes, sizeof bytes, &decoded));
         check_same_values(&settings, &decoded);
-        for (int option = 0; option < SETTINGS_OPTION_COUNT; option++) {
+        for (int option = 0; option < OPTION_SCREEN_OFF_LOCK; option++) {
             CHECK_EQUAL(settings.options[option], decoded.options[option]);
         }
+        CHECK_EQUAL(0, decoded.options[OPTION_SCREEN_OFF_LOCK]);
         settings_encode(&decoded, bytes);
         CHECK_EQUAL(0, bytes[45]);
     }
@@ -761,6 +800,8 @@ int main(void)
         TEST_CASE(a_version_8_file_keeps_every_value_and_gets_the_new_defaults),
         TEST_CASE(a_version_9_file_keeps_settings_and_defaults_to_file_name_order),
         TEST_CASE(folder_order_modes_survive_save_and_reject_unknown_values),
+        TEST_CASE(screen_off_lock_round_trips_and_rejects_invalid_values),
+        TEST_CASE(older_files_ignore_the_screen_off_lock_reserved_byte),
         TEST_CASE(a_version_8_file_is_saved_again_in_the_current_format),
         TEST_CASE(a_short_or_corrupted_version_8_file_is_rejected),
         TEST_CASE(the_now_playing_face_stays_at_byte_41),

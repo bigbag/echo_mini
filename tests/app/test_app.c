@@ -64,6 +64,7 @@ enum {
     LIBRARY_LYRICS_ROW = 1,
     BUTTONS_SWAP_ROW = 1,
     BUTTONS_POWER_ON_ROW = 3,
+    BUTTONS_SCREEN_OFF_LOCK_ROW = 4,
     SYSTEM_DATE_TIME_ROW = 0,
     SYSTEM_USB_PROMPT_ROW = 3,
     DAC_VOLUME_WINDOW_MS = 3000,
@@ -700,7 +701,7 @@ static AppDacKey dac_tap(Key key)
 {
     dac_press(key, KEY_HOLD_MS);
     dac_release(key);
-    return app_dac_next_key();
+    return app_dac_next_key(true);
 }
 
 static void dac_keys_follow_the_swap_setting(void)
@@ -709,7 +710,7 @@ static void dac_keys_follow_the_swap_setting(void)
     app_dac_keys_start();
     CHECK_EQUAL(APP_DAC_KEY_VOLUME_UP, dac_tap(KEY_VOLUME_UP));
     CHECK_EQUAL(APP_DAC_KEY_VOLUME_DOWN, dac_tap(KEY_VOLUME_DOWN));
-    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key());
+    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key(true));
     app_dac_keys_stop();
     open_setting(SETTINGS_BUTTONS, BUTTONS_SWAP_ROW);
     CHECK(title_is("Swap volume buttons"));
@@ -788,9 +789,9 @@ static void dac_power_tap_toggles_the_screen_and_a_hold_does_nothing(void)
                 app_dac_keys_start());
     CHECK_EQUAL(APP_DAC_KEY_SCREEN, dac_tap(KEY_POWER));
     dac_press(KEY_POWER, 2500);
-    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key());
+    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key(true));
     dac_release(KEY_POWER);
-    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key());
+    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key(true));
     app_dac_keys_stop();
 }
 
@@ -799,11 +800,11 @@ static void dac_keys_skip_on_a_held_rocker_and_play_pause_on_play(void)
     start_app_with_library();
     app_dac_keys_start();
     dac_press(KEY_VOLUME_UP, 1000);
-    CHECK_EQUAL(APP_DAC_KEY_NEXT, app_dac_next_key());
+    CHECK_EQUAL(APP_DAC_KEY_NEXT, app_dac_next_key(true));
     dac_release(KEY_VOLUME_UP);
-    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key());
+    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key(true));
     dac_press(KEY_VOLUME_DOWN, 1000);
-    CHECK_EQUAL(APP_DAC_KEY_PREVIOUS, app_dac_next_key());
+    CHECK_EQUAL(APP_DAC_KEY_PREVIOUS, app_dac_next_key(true));
     dac_release(KEY_VOLUME_DOWN);
     CHECK_EQUAL(APP_DAC_KEY_PLAY_PAUSE, dac_tap(KEY_PLAY));
     CHECK_EQUAL(APP_DAC_KEY_NONE, dac_tap(KEY_MENU));
@@ -816,15 +817,15 @@ static void dac_keys_keep_changing_the_volume_when_held_right_after_a_tap(void)
     app_dac_keys_start();
     CHECK_EQUAL(APP_DAC_KEY_VOLUME_UP, dac_tap(KEY_VOLUME_UP));
     dac_press(KEY_VOLUME_UP, 1000);
-    CHECK_EQUAL(APP_DAC_KEY_VOLUME_UP, app_dac_next_key());
+    CHECK_EQUAL(APP_DAC_KEY_VOLUME_UP, app_dac_next_key(true));
     now_ms += 120;
     fake_hal_set_milliseconds(now_ms);
-    CHECK_EQUAL(APP_DAC_KEY_VOLUME_UP, app_dac_next_key());
+    CHECK_EQUAL(APP_DAC_KEY_VOLUME_UP, app_dac_next_key(true));
     dac_release(KEY_VOLUME_UP);
     now_ms += DAC_VOLUME_WINDOW_MS;
     fake_hal_set_milliseconds(now_ms);
     dac_press(KEY_VOLUME_UP, 1000);
-    CHECK_EQUAL(APP_DAC_KEY_NEXT, app_dac_next_key());
+    CHECK_EQUAL(APP_DAC_KEY_NEXT, app_dac_next_key(true));
     dac_release(KEY_VOLUME_UP);
     app_dac_keys_stop();
 }
@@ -835,7 +836,7 @@ static void dac_keys_leave_on_a_long_back_press_and_then_serve_the_screens_again
     app_dac_keys_start();
     CHECK_EQUAL(APP_DAC_KEY_NONE, dac_tap(KEY_BACK));
     dac_press(KEY_BACK, 1000);
-    CHECK_EQUAL(APP_DAC_KEY_LEAVE, app_dac_next_key());
+    CHECK_EQUAL(APP_DAC_KEY_LEAVE, app_dac_next_key(true));
     dac_release(KEY_BACK);
     app_dac_keys_stop();
     open_top_setting(0);
@@ -1199,6 +1200,107 @@ static void with_the_screen_off_media_keys_keep_working(void)
     CHECK(!fake_hal_display_on());
     tap(KEY_POWER);
     CHECK(fake_hal_display_on());
+}
+
+static void enable_screen_off_lock(void)
+{
+    open_setting(SETTINGS_BUTTONS, BUTTONS_SCREEN_OFF_LOCK_ROW);
+    CHECK(title_is("Lock when screen off"));
+    move_down(1);
+    tap(KEY_PLAY);
+}
+
+static void saved_screen_off_lock_blocks_controls_but_keeps_power(void)
+{
+    for (int timed_out = 0; timed_out < 2; timed_out++) {
+        start_app_with_library();
+        enable_screen_off_lock();
+        restart_app();
+        play_first_album_track();
+        uint8_t volume = app_player_status().volume;
+        if (timed_out) {
+            wait_ms(DEFAULT_TIMEOUT_MS);
+        } else {
+            tap(KEY_POWER);
+        }
+        CHECK(!fake_hal_display_on());
+        for (int key = 0; key < KEY_COUNT; key++) {
+            if (key == KEY_POWER) {
+                continue;
+            }
+            tap((Key)key);
+            hold((Key)key);
+            CHECK_EQUAL(volume, app_player_status().volume);
+            CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
+            CHECK(playing_path_is(HELLS_BELLS_PATH));
+            CHECK(!fake_hal_display_on());
+        }
+        tap(KEY_POWER);
+        CHECK(fake_hal_display_on());
+        tap(KEY_PLAY);
+        CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+        tap(KEY_POWER);
+        hold_power();
+        wait_ms(GOODBYE_MS);
+        CHECK_EQUAL(1, fake_hal_power_off_count());
+    }
+}
+
+static void a_held_key_stops_controlling_playback_while_locked(void)
+{
+    start_app_with_library();
+    enable_screen_off_lock();
+    play_first_album_track();
+    fake_hal_queue_transition(KEY_PLAY, true, now_ms);
+    step();
+    tap(KEY_POWER);
+    wait_ms(1000);
+    CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
+    CHECK(!fake_hal_display_on());
+    tap(KEY_POWER);
+    fake_hal_queue_transition(KEY_PLAY, false, now_ms);
+    step();
+    CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
+    tap(KEY_PLAY);
+    CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+}
+
+static void dac_screen_off_lock_filters_before_volume_gesture_state(void)
+{
+    start_app_with_library();
+    app_dac_keys_start();
+    dac_press(KEY_VOLUME_UP, KEY_HOLD_MS);
+    dac_release(KEY_VOLUME_UP);
+    CHECK_EQUAL(APP_DAC_KEY_VOLUME_UP, app_dac_next_key(false));
+    app_dac_keys_stop();
+    enable_screen_off_lock();
+    app_dac_keys_start();
+    for (int key = 0; key < KEY_COUNT; key++) {
+        if (key == KEY_POWER) {
+            continue;
+        }
+        dac_press((Key)key, KEY_HOLD_MS);
+        dac_release((Key)key);
+        CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key(false));
+        dac_press((Key)key, 1000);
+        CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key(false));
+        now_ms += 150;
+        fake_hal_set_milliseconds(now_ms);
+        CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key(false));
+        dac_release((Key)key);
+        CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key(false));
+    }
+    dac_press(KEY_VOLUME_UP, KEY_HOLD_MS);
+    dac_release(KEY_VOLUME_UP);
+    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key(false));
+    dac_press(KEY_POWER, KEY_HOLD_MS);
+    dac_release(KEY_POWER);
+    CHECK_EQUAL(APP_DAC_KEY_SCREEN, app_dac_next_key(false));
+    dac_press(KEY_VOLUME_UP, 1000);
+    CHECK_EQUAL(APP_DAC_KEY_NEXT, app_dac_next_key(true));
+    dac_release(KEY_VOLUME_UP);
+    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key(true));
+    app_dac_keys_stop();
 }
 
 static void holding_power_saves_and_turns_the_player_off(void)
@@ -4029,6 +4131,9 @@ int main(void)
         TEST_CASE(after_a_timeout_volume_changes_without_waking),
         TEST_CASE(the_timeout_setting_is_used),
         TEST_CASE(with_the_screen_off_media_keys_keep_working),
+        TEST_CASE(saved_screen_off_lock_blocks_controls_but_keeps_power),
+        TEST_CASE(a_held_key_stops_controlling_playback_while_locked),
+        TEST_CASE(dac_screen_off_lock_filters_before_volume_gesture_state),
         TEST_CASE(holding_power_saves_and_turns_the_player_off),
         TEST_CASE(a_one_second_power_hold_only_turns_the_screen_off),
         TEST_CASE(a_slightly_long_press_wakes_the_screen_without_switching_off),

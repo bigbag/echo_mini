@@ -197,9 +197,45 @@ static void menu_is_a_background_key_only_when_it_skips(void)
     CHECK(!policy.display_on);
 }
 
+static void screen_off_lock_blocks_every_non_power_gesture(void)
+{
+    for (int timed_out = 0; timed_out < 2; timed_out++) {
+        PowerPolicy policy = fresh_policy();
+        policy.lock_when_off = true;
+        policy.menu_is_media = true;
+        power_policy_set_auto_off(&policy, AUTO_OFF_MS, START_MS);
+        if (timed_out) {
+            power_policy_update(&policy, START_MS + TIMEOUT_MS);
+        } else {
+            send(&policy, KEY_POWER, KEY_GESTURE_PRESS, START_MS);
+        }
+        for (int key = 0; key < KEY_COUNT; key++) {
+            if (key == KEY_POWER) {
+                continue;
+            }
+            for (int gesture = KEY_GESTURE_PRESS; gesture <= KEY_GESTURE_REPEAT; gesture++) {
+                PowerKeyOutcome result =
+                    send(&policy, (Key)key, (KeyGesture)gesture, START_MS + TIMEOUT_MS + 1);
+                CHECK(result.consumed);
+                CHECK(!result.background);
+                CHECK(!result.shutdown);
+                CHECK(!policy.display_on);
+            }
+        }
+        CHECK(power_policy_update(&policy, START_MS + AUTO_OFF_MS));
+        CHECK(send(&policy, KEY_POWER, KEY_GESTURE_PRESS, START_MS + AUTO_OFF_MS + 1).consumed);
+        CHECK(policy.display_on);
+        CHECK(!send(&policy, KEY_PLAY, KEY_GESTURE_PRESS, START_MS + AUTO_OFF_MS + 2).consumed);
+        send(&policy, KEY_POWER, KEY_GESTURE_PRESS, START_MS + AUTO_OFF_MS + 3);
+        CHECK(
+            send(&policy, KEY_POWER, KEY_GESTURE_LONG_PRESS, START_MS + AUTO_OFF_MS + 4).shutdown);
+    }
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(screen_off_lock_blocks_every_non_power_gesture),
         TEST_CASE(menu_is_a_background_key_only_when_it_skips),
         TEST_CASE(the_display_starts_on_and_unlocked),
         TEST_CASE(the_display_turns_off_after_the_timeout),

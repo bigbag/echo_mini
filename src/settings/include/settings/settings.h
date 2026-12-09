@@ -60,6 +60,7 @@ typedef enum SettingOption {
     OPTION_REPLAY_GAIN,
     OPTION_PLAY_MODE_ICONS,
     OPTION_FOLDER_ORDER,
+    OPTION_SCREEN_OFF_LOCK,
     SETTINGS_OPTION_COUNT
 } SettingOption;
 
